@@ -1,0 +1,110 @@
+/**
+ * @file telemetry_consumer.h
+ * @brief Serial telemetry consumer — byte-by-byte state-machine parser.
+ *
+ * Usage:
+ *   1. Call telemetry_consumer_init() once at startup.
+ *   2. For every byte received from UART/serial, call
+ *      telemetry_consumer_feed_byte().
+ *   3. After feeding bytes, call telemetry_consumer_has_new_*() to check
+ *      for fresh data, then telemetry_consumer_get_*() to read it.
+ *
+ * The consumer is intentionally decoupled from any UART driver — you
+ * push bytes in; it gives you typed structs out.
+ */
+
+#ifndef TELEMETRY_CONSUMER_H
+#define TELEMETRY_CONSUMER_H
+
+#include "telemetry_protocol.h"
+#include <stdbool.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ── Consumer status codes ────────────────────────────────────────────── */
+
+typedef enum {
+  TELEM_OK = 0,           /**< Byte accepted, no packet yet           */
+  TELEM_PACKET_READY,     /**< A complete, valid packet was decoded   */
+  TELEM_ERR_CRC,          /**< CRC mismatch — packet discarded       */
+  TELEM_ERR_OVERFLOW,     /**< Payload length exceeds max             */
+  TELEM_ERR_UNKNOWN_TYPE, /**< Valid frame but unrecognized type      */
+} telemetry_status_t;
+
+/* ── Snapshot: aggregated view of all latest telemetry data ────────────
+ * Each field group has a `_valid` flag that becomes true once the first
+ * packet of that type has been successfully received.                   */
+
+typedef struct {
+  /* Dashboard */
+  telemetry_dashboard_t dashboard;
+  bool dashboard_valid;
+  uint32_t dashboard_update_count;
+
+  /* Timing */
+  telemetry_timing_t timing;
+  bool timing_valid;
+  uint32_t timing_update_count;
+
+  /* General stats */
+  uint32_t packets_received;
+  uint32_t packets_errors;
+} telemetry_snapshot_t;
+
+/* ── Public API ───────────────────────────────────────────────────────── */
+
+/**
+ * @brief  Initialise (or reset) the consumer state.
+ *         Must be called before feeding any bytes.
+ */
+void telemetry_consumer_init(void);
+
+/**
+ * @brief  Feed a single byte from the serial port.
+ * @param  byte  The received byte.
+ * @return Status code — TELEM_PACKET_READY when a full packet was decoded.
+ */
+telemetry_status_t telemetry_consumer_feed_byte(uint8_t byte);
+
+/**
+ * @brief  Check whether new dashboard data arrived since last read.
+ */
+bool telemetry_consumer_has_new_dashboard(void);
+
+/**
+ * @brief  Check whether new timing data arrived since last read.
+ */
+bool telemetry_consumer_has_new_timing(void);
+
+/**
+ * @brief  Get a read-only pointer to the latest telemetry snapshot.
+ *         The snapshot is updated in-place each time a valid packet
+ *         is decoded, so call this from the same context or protect
+ *         with a mutex if used from multiple threads/contexts.
+ */
+const telemetry_snapshot_t *telemetry_consumer_get_snapshot(void);
+
+/**
+ * @brief  Copy the latest dashboard data into the provided struct.
+ * @param  out  Destination struct (must not be NULL).
+ * @return true if valid data was copied, false if no dashboard
+ *         packet has been received yet.
+ */
+bool telemetry_consumer_get_dashboard(telemetry_dashboard_t *out);
+
+/**
+ * @brief  Copy the latest timing data into the provided struct.
+ * @param  out  Destination struct (must not be NULL).
+ * @return true if valid data was copied, false if no timing
+ *         packet has been received yet.
+ */
+bool telemetry_consumer_get_timing(telemetry_timing_t *out);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* TELEMETRY_CONSUMER_H */
