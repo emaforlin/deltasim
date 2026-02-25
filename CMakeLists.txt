@@ -1,0 +1,104 @@
+# ==============================================================================
+# SimRacing Dashboard - Monorepo CMake Configuration
+# ==============================================================================
+# Main CMakeLists.txt for the SimRacing Dashboard monorepo
+# https://github.com/yourusername/SimRacing_Dash
+# ==============================================================================
+
+cmake_minimum_required(VERSION 3.23)
+
+project(SimRacingDash
+    VERSION 1.0.0
+    DESCRIPTION "SimRacing Dashboard Monorepo"
+    LANGUAGES C CXX
+)
+
+# ==============================================================================
+# Project Options
+# ==============================================================================
+option(BUILD_SIMULATION "Build simulation project" ON)
+option(BUILD_FIRMWARE "Build firmware project" OFF)
+option(BUILD_SHARED_LIBS "Build shared libraries" OFF)
+option(ENABLE_TESTING "Enable testing" OFF)
+option(WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+option(USE_FREERTOS "Enable FreeRTOS support" OFF)
+
+# ==============================================================================
+# Global Project Configuration
+# ==============================================================================
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Uniform output directories for all targets
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
+
+# ==============================================================================
+# CMake Modules and Includes
+# ==============================================================================
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
+
+# Standard project settings (build types, colored output, etc.)
+include(StandardProjectSettings)
+
+# Compiler warnings configuration
+include(CompilerWarnings)
+
+# External dependencies (LVGL, FreeRTOS) via FetchContent
+include(ExternalDependencies)
+
+# ==============================================================================
+# Shared Libraries
+# ==============================================================================
+# Build all shared libraries (telemetry, common_ui, etc.)
+# These depend on external dependencies loaded above
+add_subdirectory(libs)
+
+# ==============================================================================
+# Projects / Applications
+# ==============================================================================
+
+if(BUILD_SIMULATION)
+    message(STATUS "Configuring simulation project...")
+    add_subdirectory(simulation)
+endif()
+
+if(BUILD_FIRMWARE)
+    message(STATUS "Configuring firmware project...")
+    # add_subdirectory(firmware)
+    message(WARNING "Firmware project not yet configured")
+endif()
+
+# ==============================================================================
+# Testing
+# ==============================================================================
+if(ENABLE_TESTING)
+    enable_testing()
+    message(STATUS "Testing enabled")
+    # add_subdirectory(tests)
+endif()
+
+# ==============================================================================
+# Summary
+# ==============================================================================
+message(STATUS "")
+message(STATUS "===========================================")
+message(STATUS "SimRacing Dashboard Configuration Summary")
+message(STATUS "===========================================")
+message(STATUS "Build type:       ${CMAKE_BUILD_TYPE}")
+message(STATUS "C Compiler:       ${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER_VERSION}")
+message(STATUS "CXX Compiler:     ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
+message(STATUS "")
+message(STATUS "Projects:")
+message(STATUS "  Simulation:     ${BUILD_SIMULATION}")
+message(STATUS "  Firmware:       ${BUILD_FIRMWARE}")
+message(STATUS "")
+message(STATUS "Options:")
+message(STATUS "  Testing:        ${ENABLE_TESTING}")
+message(STATUS "  Shared libs:    ${BUILD_SHARED_LIBS}")
+message(STATUS "  Warnings=Errors: ${WARNINGS_AS_ERRORS}")
+message(STATUS "===========================================")
+message(STATUS "")

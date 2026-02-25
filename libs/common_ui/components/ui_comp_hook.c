@@ -3,3 +3,16 @@
 // LVGL version: 9.2.2
 // Project name: SimRacingDashboard
 
+#include "../ui.h"
+
+void ui_comp_EngagedGear_create_hook(lv_obj_t * comp)
+{
+}
+
+void ui_comp_Laptimes_create_hook(lv_obj_t * comp)
+{
+}
+
+void ui_comp_Speedometer_create_hook(lv_obj_t * comp)
+{
+}
