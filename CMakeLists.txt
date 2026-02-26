@@ -67,9 +67,13 @@ if(BUILD_SIMULATION)
 endif()
 
 if(BUILD_FIRMWARE)
-    message(STATUS "Configuring firmware project...")
-    # add_subdirectory(firmware)
-    message(WARNING "Firmware project not yet configured")
+    message(STATUS "Configuring ESP-IDF firmware project...")
+    message(WARNING "ESP-IDF projects must be built separately using 'idf.py build' in the fw/ directory")
+    message(STATUS "To build firmware:")
+    message(STATUS "  cd fw/")
+    message(STATUS "  idf.py build")
+    # Note: ESP-IDF projects use their own CMake system and cannot be added as subdirectory
+    # add_subdirectory(fw)
 endif()
 
 # ==============================================================================

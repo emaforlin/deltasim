@@ -12,4 +12,3 @@ SET(SOURCES components/ui_comp_engagedgear.c
     fonts/ui_font_Roboto24.c)
 
 add_library(ui ${SOURCES})
-
