@@ -91,7 +91,7 @@ void ui_Screen1_screen_init(void)
     lv_obj_set_y(ui_SpeedValue, -204);
     lv_obj_set_align(ui_SpeedValue, LV_ALIGN_CENTER);
     lv_label_set_long_mode(ui_SpeedValue, LV_LABEL_LONG_CLIP);
-    lv_label_set_text(ui_SpeedValue, "76");
+    lv_label_set_text(ui_SpeedValue, "78");
     lv_obj_remove_flag(ui_SpeedValue, LV_OBJ_FLAG_PRESS_LOCK | LV_OBJ_FLAG_CLICK_FOCUSABLE | LV_OBJ_FLAG_GESTURE_BUBBLE |
                        LV_OBJ_FLAG_SNAPPABLE | LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_SCROLL_ELASTIC | LV_OBJ_FLAG_SCROLL_MOMENTUM |
                        LV_OBJ_FLAG_SCROLL_CHAIN);     /// Flags
