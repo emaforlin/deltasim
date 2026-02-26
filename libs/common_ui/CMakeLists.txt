@@ -1,13 +1,15 @@
-SET(SOURCES screens/ui_Screen1.c
+SET(SOURCES components/ui_comp_engagedgear.c
+    components/ui_comp_laptimes.c
+    components/ui_comp_speedometer.c
+    components/ui_comp.c
+    screens/ui_Screen1.c
     ui.c
     components/ui_comp_hook.c
-    ui_helpers.c)
-
-# Add custom font files if they exist
-file(GLOB FONT_SOURCES "fonts/*.c")
-if(FONT_SOURCES)
-    list(APPEND SOURCES ${FONT_SOURCES})
-    message(STATUS "Added font sources: ${FONT_SOURCES}")
-endif()
+    ui_helpers.c
+    fonts/ui_font_Roboto100.c
+    fonts/ui_font_Roboto150.c
+    fonts/ui_font_Roboto220.c
+    fonts/ui_font_Roboto24.c)
 
 add_library(ui ${SOURCES})
+

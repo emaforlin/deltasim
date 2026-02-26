@@ -14,11 +14,50 @@ extern "C" {
 extern void ui_Screen1_screen_init(void);
 extern void ui_Screen1_screen_destroy(void);
 extern lv_obj_t * ui_Screen1;
-extern lv_obj_t * ui_GEAR;
-extern lv_obj_t * ui_RPM;
+extern lv_obj_t * ui_Speedometer;
+extern lv_obj_t * ui_SpeedValue;
+extern lv_obj_t * ui_Principal;
+extern lv_obj_t * ui_FuelContainer;
+extern lv_obj_t * ui_FuelTitle;
+extern lv_obj_t * ui_Container20;
+extern lv_obj_t * ui_FuelBar;
+extern lv_obj_t * ui_Label15;
+extern lv_obj_t * ui_Container16;
+extern lv_obj_t * ui_Container22;
+extern lv_obj_t * ui_Label16;
+extern lv_obj_t * ui_Label17;
+extern lv_obj_t * ui_Label18;
+extern lv_obj_t * ui_Label19;
+extern lv_obj_t * ui_Container23;
+extern lv_obj_t * ui_RemainingLtsValue;
+extern lv_obj_t * ui_AvgFuelLapValue;
+extern lv_obj_t * ui_LastLapFuelValue;
+extern lv_obj_t * ui_LapsLeftValue;
+extern lv_obj_t * ui_EngagedGear;
+extern lv_obj_t * ui_GearValue;
+extern lv_obj_t * ui_TimeContainer;
+extern lv_obj_t * ui_LaptimeTitle;
+extern lv_obj_t * ui_LaptimeContainer;
+extern lv_obj_t * ui_LaptimeValue;
+extern lv_obj_t * ui_SubtitleContainer;
+extern lv_obj_t * ui_DeltaTimeTitle;
+extern lv_obj_t * ui_PreditedTimeTitle;
+extern lv_obj_t * ui_RowContainer;
+extern lv_obj_t * ui_DeltaTimeValueContainer;
+extern lv_obj_t * ui_DeltaTimeValue;
+extern lv_obj_t * ui_PredTimeValueContainer;
+extern lv_obj_t * ui_PredTimeValue;
 // CUSTOM VARIABLES
-extern lv_obj_t * uic_GEAR;
-extern lv_obj_t * uic_RPM;
+extern lv_obj_t * uic_SpeedValue;
+extern lv_obj_t * uic_FuelBar;
+extern lv_obj_t * uic_RemainingLtsValue;
+extern lv_obj_t * uic_AvgFuelLapValue;
+extern lv_obj_t * uic_LastLapFuelValue;
+extern lv_obj_t * uic_LapsLeftValue;
+extern lv_obj_t * uic_GearValue;
+extern lv_obj_t * uic_LaptimeValue;
+extern lv_obj_t * uic_DeltaTimeValue;
+extern lv_obj_t * uic_PredTimeValue;
 
 #ifdef __cplusplus
 } /*extern "C"*/

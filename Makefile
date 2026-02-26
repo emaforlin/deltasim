@@ -1,0 +1,58 @@
+.PHONY: help config build rebuild clean run run-debug simulation install test all
+
+# Configure CMake (default: Debug build)
+config:
+	@echo "Configuring CMake..."
+	cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_SIMULATION=ON
+
+config-bench:
+	@echo "Configuring CMake (Debug)..."
+	cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_SIMULATION=ON -DUSE_FREERTOS=OFF
+
+config-fw:
+	@echo "Configuring CMake (Firmware)..."
+	cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_SIMULATION=OFF -DBUILD_FIRMWARE=ON -DUSE_FREERTOS=OFF
+
+config-release:
+	@echo "Configuring CMake (Release)..."
+	cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SIMULATION=ON -DBUILD_FIRMWARE=ON
+
+# Build all targets
+build:
+	@echo "Building project..."
+	cmake --build build -j$(shell nproc)
+
+# Clean and rebuild
+rebuild: clean config build
+
+# Clean build artifacts
+clean:
+	@echo "Cleaning build artifacts..."
+	@if [ -d build ]; then cmake --build build --target clean; fi
+
+# Clean everything (including CMake cache)
+distclean:
+	@echo "Removing build directory..."
+	rm -rf build
+
+# Run the simulation
+run: build
+	@echo "Running simulation..."
+	./build/bin/simulation_main
+
+# Alias for run
+simulation: run
+
+# Install binaries
+install:
+	@echo "Installing..."
+	cmake --build build --target install
+
+# Run tests
+test:
+	@echo "Running tests..."
+	cmake --build build --target test
+
+# Full workflow: configure and build
+all: config build
+
