@@ -24,43 +24,62 @@ message(STATUS "  ✓ Telemetry library configured")
 # ==============================================================================
 # NOTA: La carpeta common_ui contiene archivos generados automáticamente por
 # herramienta externa (SquareLine Studio). Su CMakeLists.txt se sobrescribe
-# en cada exportación, por lo que definimos la librería aquí.
+# en cada exportación, creando únicamente el target 'ui'.
+# 
+# La configuración adicional (includes, linking) se hace aquí como wrapper.
 
-# Archivos generados (ajustar si cambian en futuras exportaciones)
-set(COMMON_UI_SOURCES
-    common_ui/components/ui_comp_engagedgear.c
-    common_ui/components/ui_comp_laptimes.c
-    common_ui/components/ui_comp_speedometer.c
-    common_ui/components/ui_comp.c
-    common_ui/screens/ui_Screen1.c
-    common_ui/ui.c
-    common_ui/components/ui_comp_hook.c
-    common_ui/ui_helpers.c
-    common_ui/fonts/ui_font_Roboto100.c
-    common_ui/fonts/ui_font_Roboto150.c
-    common_ui/fonts/ui_font_Roboto220.c
-    common_ui/fonts/ui_font_Roboto24.c
-)
+# Incluir el CMakeLists.txt generado (crea el target 'ui')
+add_subdirectory(common_ui)
 
-# Crear librería
-add_library(common_ui ${COMMON_UI_SOURCES})
-add_library(SimRacing::CommonUI ALIAS common_ui)
+# ============ WRAPPER: Configuración adicional del target 'ui' ============
 
-# Include directories: exponer el directorio common_ui para los headers
-target_include_directories(common_ui
+# Crear alias para otros proyectos del monorepo
+add_library(SimRacing::CommonUI ALIAS ui)
+
+# Obtener el directorio fuente de LVGL (descargado via FetchContent)
+get_target_property(LVGL_SOURCE_DIR lvgl SOURCE_DIR)
+if(LVGL_SOURCE_DIR)
+    get_filename_component(LVGL_PARENT_DIR "${LVGL_SOURCE_DIR}" DIRECTORY)
+    
+    # Crear symlink para que "lvgl/lvgl.h" funcione
+    # SquareLine Studio genera #include "lvgl/lvgl.h" 
+    # pero LVGL está en lvgl-src/lvgl.h
+    set(LVGL_SYMLINK_DIR "${LVGL_PARENT_DIR}/lvgl")
+    
+    if(NOT EXISTS "${LVGL_SYMLINK_DIR}")
+        execute_process(
+            COMMAND ${CMAKE_COMMAND} -E create_symlink 
+                    "${LVGL_SOURCE_DIR}" 
+                    "${LVGL_SYMLINK_DIR}"
+            RESULT_VARIABLE SYMLINK_RESULT
+        )
+        if(SYMLINK_RESULT EQUAL 0)
+            message(STATUS "  - Created LVGL symlink for SquareLine Studio compatibility")
+        else()
+            message(WARNING "Could not create LVGL symlink")
+        endif()
+    endif()
+    
+    # Agregar directorio padre de LVGL para que "lvgl/lvgl.h" funcione
+    target_include_directories(ui PUBLIC ${LVGL_PARENT_DIR})
+    
+    message(STATUS "  - LVGL include path: ${LVGL_PARENT_DIR}")
+else()
+    message(WARNING "Could not find LVGL SOURCE_DIR")
+endif()
+
+# Exponer el directorio common_ui para los headers
+target_include_directories(ui
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/common_ui>
         $<INSTALL_INTERFACE:include>
 )
 
 # Enlazar con LVGL
-target_link_libraries(common_ui
-    PUBLIC
-        lvgl
-)
+target_link_libraries(ui PUBLIC lvgl)
 
 # Propiedades del target
-set_target_properties(common_ui PROPERTIES
+set_target_properties(ui PROPERTIES
     C_STANDARD 99
 )
 

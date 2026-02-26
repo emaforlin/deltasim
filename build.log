@@ -1,0 +1,50 @@
+[  0%] Built target telemetry
+[  9%] Built target lvgl_demos
+[ 36%] Built target lvgl_examples
+[ 41%] Built target lvgl_thorvg
+[ 97%] Built target lvgl
+[ 97%] Building C object libs/common_ui/CMakeFiles/ui.dir/components/ui_comp_engagedgear.c.o
+[ 97%] Building C object libs/common_ui/CMakeFiles/ui.dir/components/ui_comp_laptimes.c.o
+[ 97%] Building C object libs/common_ui/CMakeFiles/ui.dir/screens/ui_Screen1.c.o
+[ 97%] Building C object libs/common_ui/CMakeFiles/ui.dir/components/ui_comp_speedometer.c.o
+[ 97%] Building C object libs/common_ui/CMakeFiles/ui.dir/ui.c.o
+In file included from [01m[K/home/emafdev/Coding/SimRacing_Dash/libs/common_ui/components/ui_comp_engagedgear.c:6[m[K:
+[01m[K/home/emafdev/Coding/SimRacing_Dash/libs/common_ui/components/../ui.h:13:10:[m[K [01;31m[Kfatal error: [m[Klvgl/lvgl.h: No such file or directory
+   13 | #include [01;31m[K"lvgl/lvgl.h"[m[K
+      |          [01;31m[K^~~~~~~~~~~~~[m[K
+compilation terminated.
+gmake[2]: *** [libs/common_ui/CMakeFiles/ui.dir/build.make:79: libs/common_ui/CMakeFiles/ui.dir/components/ui_comp_engagedgear.c.o] Error 1
+gmake[2]: *** Waiting for unfinished jobs....
+In file included from [01m[K/home/emafdev/Coding/SimRacing_Dash/libs/common_ui/components/ui_comp_laptimes.c:6[m[K:
+[01m[K/home/emafdev/Coding/SimRacing_Dash/libs/common_ui/components/../ui.h:13:10:[m[K [01;31m[Kfatal error: [m[Klvgl/lvgl.h: No such file or directory
+   13 | #include [01;31m[K"lvgl/lvgl.h"[m[K
+      |          [01;31m[K^~~~~~~~~~~~~[m[K
+compilation terminated.
+gmake[2]: *** [libs/common_ui/CMakeFiles/ui.dir/build.make:93: libs/common_ui/CMakeFiles/ui.dir/components/ui_comp_laptimes.c.o] Error 1
+In file included from [01m[K/home/emafdev/Coding/SimRacing_Dash/libs/common_ui/components/ui_comp_speedometer.c:6[m[K:
+[01m[K/home/emafdev/Coding/SimRacing_Dash/libs/common_ui/components/../ui.h:13:10:[m[K [01;31m[Kfatal error: [m[Klvgl/lvgl.h: No such file or directory
+   13 | #include [01;31m[K"lvgl/lvgl.h"[m[K
+      |          [01;31m[K^~~~~~~~~~~~~[m[K
+compilation terminated.
+[ 98%] Building C object libs/common_ui/CMakeFiles/ui.dir/components/ui_comp.c.o
+gmake[2]: *** [libs/common_ui/CMakeFiles/ui.dir/build.make:107: libs/common_ui/CMakeFiles/ui.dir/components/ui_comp_speedometer.c.o] Error 1
+In file included from [01m[K/home/emafdev/Coding/SimRacing_Dash/libs/common_ui/ui.c:6[m[K:
+[01m[K/home/emafdev/Coding/SimRacing_Dash/libs/common_ui/ui.h:13:10:[m[K [01;31m[Kfatal error: [m[Klvgl/lvgl.h: No such file or directory
+   13 | #include [01;31m[K"lvgl/lvgl.h"[m[K
+      |          [01;31m[K^~~~~~~~~~~~~[m[K
+In file included from [01m[K/home/emafdev/Coding/SimRacing_Dash/libs/common_ui/screens/ui_Screen1.c:6[m[K:
+[01m[K/home/emafdev/Coding/SimRacing_Dash/libs/common_ui/screens/../ui.h:13:10:[m[K [01;31m[Kfatal error: [m[Klvgl/lvgl.h: No such file or directory
+   13 | #include [01;31m[K"lvgl/lvgl.h"[m[K
+      |          [01;31m[K^~~~~~~~~~~~~[m[K
+compilation terminated.
+compilation terminated.
+gmake[2]: *** [libs/common_ui/CMakeFiles/ui.dir/build.make:149: libs/common_ui/CMakeFiles/ui.dir/ui.c.o] Error 1
+gmake[2]: *** [libs/common_ui/CMakeFiles/ui.dir/build.make:135: libs/common_ui/CMakeFiles/ui.dir/screens/ui_Screen1.c.o] Error 1
+In file included from [01m[K/home/emafdev/Coding/SimRacing_Dash/libs/common_ui/components/ui_comp.c:6[m[K:
+[01m[K/home/emafdev/Coding/SimRacing_Dash/libs/common_ui/components/../ui.h:13:10:[m[K [01;31m[Kfatal error: [m[Klvgl/lvgl.h: No such file or directory
+   13 | #include [01;31m[K"lvgl/lvgl.h"[m[K
+      |          [01;31m[K^~~~~~~~~~~~~[m[K
+compilation terminated.
+gmake[2]: *** [libs/common_ui/CMakeFiles/ui.dir/build.make:121: libs/common_ui/CMakeFiles/ui.dir/components/ui_comp.c.o] Error 1
+gmake[1]: *** [CMakeFiles/Makefile2:364: libs/common_ui/CMakeFiles/ui.dir/all] Error 2
+gmake: *** [Makefile:136: all] Error 2
