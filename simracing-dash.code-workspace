@@ -1,0 +1,19 @@
+{
+    "folders": [
+        {
+            "name": "Root",
+            "path": "."
+        },
+        {
+            "name": "Firmware ESP32",
+            "path": "fw/"
+        },
+    ],
+    "settings": {
+        "files.exclude": {
+            "fw/": true
+        },
+        "idf.projectPath": "${workspaceFolder:Firmware ESP32}",
+        "makefile.configureOnOpen": true
+    }
+}
