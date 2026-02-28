@@ -1,8 +1,79 @@
 import struct
+import serial
+import time
+
 
 BINARY_MAGIC = b"ACCBIN1\0"
 BINARY_VERSION = 1
 BINARY_RECORD_STRUCT = struct.Struct('<d i f i h f f f f i i')
+
+# Telemetry protocol constants
+TELEMETRY_START_BYTE_1 = 0xAA
+TELEMETRY_START_BYTE_2 = 0x55
+TELEM_PKT_DASHBOARD = 0x01
+TELEM_PKT_TIMING = 0x02
+
+# Dashboard payload: <HHHbBBBhhHB (20 bytes)
+# rpm(H) max_rpm(H) speed_kph(H) gear(b) throttle(B) brake(B) clutch(B) 
+# oil_temp(h) water_temp(h) fuel(H) flags(B)
+DASHBOARD_STRUCT = struct.Struct('<HHHbBBBhhHB')
+
+def telemetry_crc8(data):
+    """Compute CRC-8/MAXIM (poly 0x31, init 0x00)."""
+    crc = 0x00
+    for byte in data:
+        crc ^= byte
+        for _ in range(8):
+            if crc & 0x80:
+                crc = ((crc << 1) ^ 0x31) & 0xFF
+            else:
+                crc = (crc << 1) & 0xFF
+    return crc
+
+def create_telemetry_packet(packet_type, payload):
+    """Create a telemetry packet with framing and CRC."""
+    length = len(payload)
+    if length > 240:
+        raise ValueError(f"Payload too large: {length} bytes")
+    
+    # Build packet: START(2) + TYPE(1) + LENGTH(1) + PAYLOAD + CRC(1)
+    packet = bytearray()
+    packet.append(TELEMETRY_START_BYTE_1)
+    packet.append(TELEMETRY_START_BYTE_2)
+    packet.append(packet_type)
+    packet.append(length)
+    packet.extend(payload)
+    
+    # Calculate CRC over TYPE + LENGTH + PAYLOAD
+    crc_data = bytes([packet_type, length]) + payload
+    crc = telemetry_crc8(crc_data)
+    packet.append(crc)
+    
+    return bytes(packet)
+
+def acc_to_dashboard_packet(record):
+    """Convert ACC telemetry record to dashboard packet payload."""
+    # Map ACC data to dashboard fields
+    rpm = max(0, min(65535, int(record['rpm'])))
+    max_rpm = 9000  # Default, adjust based on car
+    speed_kph = max(0, min(65535, int(record['speedKmh'])))
+    gear = max(-1, min(127, record['gearRaw']))
+    throttle_pct = max(0, min(100, int(record['gas'] * 100)))
+    brake_pct = max(0, min(100, int(record['brake'] * 100)))
+    clutch_pct = 0  # Not available in ACC data
+    oil_temp_c = 0  # Not available in ACC data
+    water_temp_c = int(record['waterTemp'])
+    fuel_pct = max(0, min(1000, int(record['fuel'] * 1000)))
+    flags = 0  # No flags available
+    
+    # Pack into binary payload
+    payload = DASHBOARD_STRUCT.pack(
+        rpm, max_rpm, speed_kph, gear,
+        throttle_pct, brake_pct, clutch_pct,
+        oil_temp_c, water_temp_c, fuel_pct, flags
+    )
+    
+    return create_telemetry_packet(TELEM_PKT_DASHBOARD, payload)
 
 def read_binary_file(filename):
     """Read telemetry records from binary file and return a list of dicts."""
@@ -50,13 +121,56 @@ def read_binary_file(filename):
 
     return records
 
-def main():
-    filename = 'acc_telemetry.bin'
-    try:
-        telemetry_records = read_binary_file(filename)
-        for record in telemetry_records:
-            print(record)
-    except Exception as e:
-        print(f"Error reading binary file: {e}")
+SERIAL_PORT="/dev/pts/10"
+BAUDS=115200
 
-main()
+def main():
+    filename = 'acc_telemetry.test.bin'
+    
+    try:
+        # Read all telemetry records from file
+        telemetry_records = read_binary_file(filename)
+        print(f"Loaded {len(telemetry_records)} telemetry records")
+        
+        # Open serial port
+        try:
+            ser = serial.Serial(SERIAL_PORT, BAUDS, timeout=1)
+            print(f"Opened serial port {SERIAL_PORT} at {BAUDS} baud")
+        except serial.SerialException as e:
+            print(f"Error opening serial port: {e}")
+            print("Continuing in test mode (no serial output)...")
+            ser = None
+        
+        # Send records with timing
+        for i, record in enumerate(telemetry_records):
+            # Create dashboard packet
+            packet = acc_to_dashboard_packet(record)
+            
+            # Send to serial port
+            if ser:
+                ser.write(packet)
+                ser.flush()
+            
+            # Print progress
+            if i % 100 == 0:
+                print(f"Sent record {i}/{len(telemetry_records)}: "
+                      f"Speed={record['speedKmh']:.0f} km/h, "
+                      f"RPM={record['rpm']}, "
+                      f"Gear={record['gearRaw']}")
+            
+            # Simulate 40Hz update rate (25ms between packets)
+            time.sleep(0.025)
+        
+        print(f"\nCompleted sending {len(telemetry_records)} records")
+        
+        if ser:
+            ser.close()
+            print("Serial port closed")
+            
+    except Exception as e:
+        print(f"Error: {e}")
+        import traceback
+        traceback.print_exc()
+
+if __name__ == "__main__":
+    main()
