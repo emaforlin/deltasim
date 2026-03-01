@@ -7,7 +7,8 @@
 #define _SIMRACINGDASHBOARD_UI_H
 
 #ifdef __cplusplus
-extern "C" {
+extern "C"
+{
 #endif
 
 #include "lvgl/lvgl.h"
@@ -20,20 +21,19 @@ extern "C" {
 ///////////////////// SCREENS ////////////////////
 #include "screens/ui_Screen1.h"
 
-///////////////////// VARIABLES ////////////////////
+    ///////////////////// VARIABLES ////////////////////
 
-// EVENTS
-extern lv_obj_t * ui____initial_actions0;
+    // EVENTS
+    extern lv_obj_t *ui____initial_actions0;
 
-// FONTS
-LV_FONT_DECLARE(ui_font_Roboto100);
-LV_FONT_DECLARE(ui_font_Roboto150);
-LV_FONT_DECLARE(ui_font_Roboto220);
-LV_FONT_DECLARE(ui_font_Roboto24);
+    // FONTS
+    LV_FONT_DECLARE(ui_font_Roboto100);
+    LV_FONT_DECLARE(ui_font_Roboto150);
+    LV_FONT_DECLARE(ui_font_Roboto24);
 
-// UI INIT
-void ui_init(void);
-void ui_destroy(void);
+    // UI INIT
+    void ui_init(void);
+    void ui_destroy(void);
 
 #ifdef __cplusplus
 } /*extern "C"*/

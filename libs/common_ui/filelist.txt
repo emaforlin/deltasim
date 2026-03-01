@@ -8,5 +8,4 @@ components/ui_comp_hook.c
 ui_helpers.c
 fonts/ui_font_Roboto100.c
 fonts/ui_font_Roboto150.c
-fonts/ui_font_Roboto220.c
 fonts/ui_font_Roboto24.c

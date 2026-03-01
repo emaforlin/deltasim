@@ -8,6 +8,7 @@
 #include "telemetry_protocol.h"
 #include "telemetry_consumer.h"
 #include <stdio.h>
+#include "rgb_lcd_port.h" // Header for Waveshare RGB LCD driver
 
 // telemetry_packet_type_t global_data;
 pthread_mutex_t data_mutex = PTHREAD_MUTEX_INITIALIZER;

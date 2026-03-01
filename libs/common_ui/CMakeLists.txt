@@ -8,7 +8,6 @@ SET(SOURCES components/ui_comp_engagedgear.c
     ui_helpers.c
     fonts/ui_font_Roboto100.c
     fonts/ui_font_Roboto150.c
-    fonts/ui_font_Roboto220.c
     fonts/ui_font_Roboto24.c)
 
 add_library(ui ${SOURCES})
