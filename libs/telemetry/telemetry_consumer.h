@@ -81,9 +81,10 @@ bool telemetry_consumer_has_new_timing(void);
 
 /**
  * @brief  Get a read-only pointer to the latest telemetry snapshot.
- *         The snapshot is updated in-place each time a valid packet
- *         is decoded, so call this from the same context or protect
- *         with a mutex if used from multiple threads/contexts.
+ * @warning This returns a direct pointer without mutex protection!
+ *          Prefer using get_dashboard() or get_timing() for thread-safe
+ *          access. If you must use this pointer, manually protect access
+ *          with synchronization.
  */
 const telemetry_snapshot_t *telemetry_consumer_get_snapshot(void);
 

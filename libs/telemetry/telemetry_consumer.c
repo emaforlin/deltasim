@@ -5,6 +5,16 @@
 
 #include "telemetry_consumer.h"
 #include <string.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+
+/* Enable CRC debugging */
+#define TELEMETRY_DEBUG_CRC 1
+
+#ifdef TELEMETRY_DEBUG_CRC
+#include "esp_log.h"
+static const char *TELEM_TAG = "TELEM";
+#endif
 
 /* ── Parser states ────────────────────────────────────────────────────── */
 
@@ -36,6 +46,7 @@ typedef struct
 } consumer_ctx_t;
 
 static consumer_ctx_t ctx;
+static SemaphoreHandle_t ctx_mutex = NULL;
 
 /* ── Forward declarations (private) ──────────────────────────────────── */
 
@@ -47,6 +58,17 @@ void telemetry_consumer_init(void)
 {
   memset(&ctx, 0, sizeof(ctx));
   ctx.state = STATE_WAIT_START_1;
+  
+  /* Create mutex if not already created */
+  if (ctx_mutex == NULL)
+  {
+    ctx_mutex = xSemaphoreCreateMutex();
+    if (ctx_mutex == NULL)
+    {
+      /* Handle mutex creation failure - maybe log or halt */
+      return;
+    }
+  }
 }
 
 telemetry_status_t telemetry_consumer_feed_byte(uint8_t byte)
@@ -132,6 +154,13 @@ telemetry_status_t telemetry_consumer_feed_byte(uint8_t byte)
     if (expected_crc != ctx.pkt.crc)
     {
       ctx.snapshot.packets_errors++;
+      
+      #ifdef TELEMETRY_DEBUG_CRC
+      /* Debug: print CRC mismatch details */
+      ESP_LOGE(TELEM_TAG, "CRC fail: type=0x%02X len=%d rx=0x%02X calc=0x%02X",
+               ctx.pkt.type, ctx.pkt.length, ctx.pkt.crc, expected_crc);
+      #endif
+      
       return TELEM_ERR_CRC;
     }
 
@@ -148,87 +177,135 @@ telemetry_status_t telemetry_consumer_feed_byte(uint8_t byte)
 
 bool telemetry_consumer_has_new_dashboard(void)
 {
-  if (ctx.new_dashboard)
+  bool result = false;
+  if (ctx_mutex != NULL && xSemaphoreTake(ctx_mutex, portMAX_DELAY) == pdTRUE)
   {
-    ctx.new_dashboard = false;
-    return true;
+    if (ctx.new_dashboard)
+    {
+      ctx.new_dashboard = false;
+      result = true;
+    }
+    xSemaphoreGive(ctx_mutex);
   }
-  return false;
+  return result;
 }
 
 bool telemetry_consumer_has_new_timing(void)
 {
-  if (ctx.new_timing)
+  bool result = false;
+  if (ctx_mutex != NULL && xSemaphoreTake(ctx_mutex, portMAX_DELAY) == pdTRUE)
   {
-    ctx.new_timing = false;
-    return true;
+    if (ctx.new_timing)
+    {
+      ctx.new_timing = false;
+      result = true;
+    }
+    xSemaphoreGive(ctx_mutex);
   }
-  return false;
+  return result;
 }
 
 /* ── Getters ──────────────────────────────────────────────────────────── */
 
 const telemetry_snapshot_t *telemetry_consumer_get_snapshot(void)
 {
+  /* WARNING: This returns a pointer to the snapshot.
+   * The caller MUST use get_dashboard() or get_timing() instead
+   * for thread-safe access, or manually take ctx_mutex before
+   * accessing the returned pointer. */
   return &ctx.snapshot;
 }
 
 bool telemetry_consumer_get_dashboard(telemetry_dashboard_t *out)
 {
-  if (!ctx.snapshot.dashboard_valid || out == NULL)
+  if (out == NULL)
   {
     return false;
   }
-  memcpy(out, &ctx.snapshot.dashboard, sizeof(telemetry_dashboard_t));
-  return true;
+  
+  bool result = false;
+  if (ctx_mutex != NULL && xSemaphoreTake(ctx_mutex, portMAX_DELAY) == pdTRUE)
+  {
+    if (ctx.snapshot.dashboard_valid)
+    {
+      memcpy(out, &ctx.snapshot.dashboard, sizeof(telemetry_dashboard_t));
+      result = true;
+    }
+    xSemaphoreGive(ctx_mutex);
+  }
+  return result;
 }
 
 bool telemetry_consumer_get_timing(telemetry_timing_t *out)
 {
-  if (!ctx.snapshot.timing_valid || out == NULL)
+  if (out == NULL)
   {
     return false;
   }
-  memcpy(out, &ctx.snapshot.timing, sizeof(telemetry_timing_t));
-  return true;
+  
+  bool result = false;
+  if (ctx_mutex != NULL && xSemaphoreTake(ctx_mutex, portMAX_DELAY) == pdTRUE)
+  {
+    if (ctx.snapshot.timing_valid)
+    {
+      memcpy(out, &ctx.snapshot.timing, sizeof(telemetry_timing_t));
+      result = true;
+    }
+    xSemaphoreGive(ctx_mutex);
+  }
+  return result;
 }
 
 /* ── Private: dispatch a validated packet to the correct handler ──────── */
 
 static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt)
 {
-  ctx.snapshot.packets_received++;
-
-  switch ((telemetry_packet_type_t)pkt->type)
+  telemetry_status_t status = TELEM_OK;
+  
+  /* Lock mutex before modifying snapshot */
+  if (ctx_mutex != NULL && xSemaphoreTake(ctx_mutex, portMAX_DELAY) == pdTRUE)
   {
+    ctx.snapshot.packets_received++;
 
-  case TELEM_PKT_DASHBOARD:
-    if (pkt->length >= sizeof(telemetry_dashboard_t))
+    switch ((telemetry_packet_type_t)pkt->type)
     {
-      memcpy(&ctx.snapshot.dashboard, pkt->payload,
-             sizeof(telemetry_dashboard_t));
-      ctx.snapshot.dashboard_valid = true;
-      ctx.snapshot.dashboard_update_count++;
-      ctx.new_dashboard = true;
+
+    case TELEM_PKT_DASHBOARD:
+      if (pkt->length >= sizeof(telemetry_dashboard_t))
+      {
+        memcpy(&ctx.snapshot.dashboard, pkt->payload,
+               sizeof(telemetry_dashboard_t));
+        ctx.snapshot.dashboard_valid = true;
+        ctx.snapshot.dashboard_update_count++;
+        ctx.new_dashboard = true;
+      }
+      status = TELEM_PACKET_READY;
+      break;
+
+    case TELEM_PKT_TIMING:
+      if (pkt->length >= sizeof(telemetry_timing_t))
+      {
+        memcpy(&ctx.snapshot.timing, pkt->payload, sizeof(telemetry_timing_t));
+        ctx.snapshot.timing_valid = true;
+        ctx.snapshot.timing_update_count++;
+        ctx.new_timing = true;
+      }
+      status = TELEM_PACKET_READY;
+      break;
+
+    case TELEM_PKT_HEARTBEAT:
+      /* Heartbeat — no payload to decode, just count it */
+      status = TELEM_PACKET_READY;
+      break;
+
+    default:
+      ctx.snapshot.packets_errors++;
+      status = TELEM_ERR_UNKNOWN_TYPE;
+      break;
     }
-    return TELEM_PACKET_READY;
-
-  case TELEM_PKT_TIMING:
-    if (pkt->length >= sizeof(telemetry_timing_t))
-    {
-      memcpy(&ctx.snapshot.timing, pkt->payload, sizeof(telemetry_timing_t));
-      ctx.snapshot.timing_valid = true;
-      ctx.snapshot.timing_update_count++;
-      ctx.new_timing = true;
-    }
-    return TELEM_PACKET_READY;
-
-  case TELEM_PKT_HEARTBEAT:
-    /* Heartbeat — no payload to decode, just count it */
-    return TELEM_PACKET_READY;
-
-  default:
-    ctx.snapshot.packets_errors++;
-    return TELEM_ERR_UNKNOWN_TYPE;
+    
+    xSemaphoreGive(ctx_mutex);
   }
+  
+  return status;
 }

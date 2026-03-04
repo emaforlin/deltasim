@@ -7,6 +7,9 @@ set(EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/telemetry"
 )
 
+# Add lv_conf.h path for LVGL configuration
+include_directories("${CMAKE_CURRENT_SOURCE_DIR}")
+
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
 project(fw)

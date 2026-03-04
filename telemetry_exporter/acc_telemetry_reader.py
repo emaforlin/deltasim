@@ -13,7 +13,7 @@ TELEMETRY_START_BYTE_2 = 0x55
 TELEM_PKT_DASHBOARD = 0x01
 TELEM_PKT_TIMING = 0x02
 
-# Dashboard payload: <HHHbBBBhhHB (20 bytes)
+# Dashboard payload: <HHHbBBBhhHB (17 bytes)
 # rpm(H) max_rpm(H) speed_kph(H) gear(b) throttle(B) brake(B) clutch(B) 
 # oil_temp(h) water_temp(h) fuel(H) flags(B)
 DASHBOARD_STRUCT = struct.Struct('<HHHbBBBhhHB')
@@ -121,7 +121,7 @@ def read_binary_file(filename):
 
     return records
 
-SERIAL_PORT="/dev/pts/10"
+SERIAL_PORT="/dev/ttyCH343USB0"
 BAUDS=115200
 
 def main():
@@ -158,8 +158,8 @@ def main():
                       f"RPM={record['rpm']}, "
                       f"Gear={record['gearRaw']}")
             
-            # Simulate 40Hz update rate (25ms between packets)
-            time.sleep(0.025)
+            # Small delay to avoid overwhelming the UART buffer
+            time.sleep(0.01)  # 10ms between packets = 100 packets/second
         
         print(f"\nCompleted sending {len(telemetry_records)} records")
         
