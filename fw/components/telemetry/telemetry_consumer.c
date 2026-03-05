@@ -1,25 +1,57 @@
 /**
  * @file telemetry_consumer.c
  * @brief Byte-level state-machine parser for serial telemetry packets.
+ *
+ * Platform abstraction:
+ *   - ESP32 (ESP_PLATFORM): uses FreeRTOS semaphores and esp_log.
+ *   - Desktop / simulation: uses POSIX pthread_mutex and printf.
  */
 
 #include "telemetry_consumer.h"
+#include <stdlib.h>
 #include <string.h>
+
+/* ── Platform abstraction ─────────────────────────────────────────────── */
+
+#ifdef ESP_PLATFORM
+#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+static const char *TELEM_TAG = "TELEM";
+#define TELEM_LOGE(tag, fmt, ...) ESP_LOGE(tag, fmt, ##__VA_ARGS__)
+
+typedef SemaphoreHandle_t platform_mutex_t;
+#define MUTEX_CREATE() xSemaphoreCreateMutex()
+#define MUTEX_LOCK(m) (xSemaphoreTake((m), portMAX_DELAY) == pdTRUE)
+#define MUTEX_UNLOCK(m) xSemaphoreGive((m))
+
+#else /* Desktop / simulation */
+#include <pthread.h>
+#include <stdio.h>
+#define TELEM_TAG "TELEM"
+#define TELEM_LOGE(tag, fmt, ...)                                              \
+  fprintf(stderr, "[E][%s] " fmt "\n", tag, ##__VA_ARGS__)
+
+typedef pthread_mutex_t *platform_mutex_t;
+
+static inline platform_mutex_t mutex_create_desktop(void) {
+  pthread_mutex_t *m = malloc(sizeof(pthread_mutex_t));
+  if (m)
+    pthread_mutex_init(m, NULL);
+  return m;
+}
+#define MUTEX_CREATE() mutex_create_desktop()
+#define MUTEX_LOCK(m) ((m) != NULL && pthread_mutex_lock(m) == 0)
+#define MUTEX_UNLOCK(m) pthread_mutex_unlock(m)
+
+#endif /* ESP_PLATFORM */
 
 /* Enable CRC debugging */
 #define TELEMETRY_DEBUG_CRC 1
 
-#ifdef TELEMETRY_DEBUG_CRC
-#include "esp_log.h"
-static const char *TELEM_TAG = "TELEM";
-#endif
-
 /* ── Parser states ────────────────────────────────────────────────────── */
 
-typedef enum
-{
+typedef enum {
   STATE_WAIT_START_1,
   STATE_WAIT_START_2,
   STATE_WAIT_TYPE,
@@ -30,8 +62,7 @@ typedef enum
 
 /* ── Internal context ─────────────────────────────────────────────────── */
 
-typedef struct
-{
+typedef struct {
   /* State machine */
   parser_state_t state;
   telemetry_raw_packet_t pkt;
@@ -46,7 +77,7 @@ typedef struct
 } consumer_ctx_t;
 
 static consumer_ctx_t ctx;
-static SemaphoreHandle_t ctx_mutex = NULL;
+static platform_mutex_t ctx_mutex = NULL;
 
 /* ── Forward declarations (private) ──────────────────────────────────── */
 
@@ -54,47 +85,32 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt);
 
 /* ── Public API ───────────────────────────────────────────────────────── */
 
-void telemetry_consumer_init(void)
-{
+void telemetry_consumer_init(void) {
   memset(&ctx, 0, sizeof(ctx));
   ctx.state = STATE_WAIT_START_1;
-  
+
   /* Create mutex if not already created */
-  if (ctx_mutex == NULL)
-  {
-    ctx_mutex = xSemaphoreCreateMutex();
-    if (ctx_mutex == NULL)
-    {
-      /* Handle mutex creation failure - maybe log or halt */
-      return;
-    }
+  if (ctx_mutex == NULL) {
+    ctx_mutex = MUTEX_CREATE();
   }
 }
 
-telemetry_status_t telemetry_consumer_feed_byte(uint8_t byte)
-{
-  switch (ctx.state)
-  {
+telemetry_status_t telemetry_consumer_feed_byte(uint8_t byte) {
+  switch (ctx.state) {
 
   /* ── Sync word ───────────────────────────────────────────────────── */
   case STATE_WAIT_START_1:
-    if (byte == TELEMETRY_START_BYTE_1)
-    {
+    if (byte == TELEMETRY_START_BYTE_1) {
       ctx.state = STATE_WAIT_START_2;
     }
     return TELEM_OK;
 
   case STATE_WAIT_START_2:
-    if (byte == TELEMETRY_START_BYTE_2)
-    {
+    if (byte == TELEMETRY_START_BYTE_2) {
       ctx.state = STATE_WAIT_TYPE;
-    }
-    else if (byte == TELEMETRY_START_BYTE_1)
-    {
+    } else if (byte == TELEMETRY_START_BYTE_1) {
       /* Stay in START_2 — handles consecutive 0xAA bytes */
-    }
-    else
-    {
+    } else {
       ctx.state = STATE_WAIT_START_1;
     }
     return TELEM_OK;
@@ -106,8 +122,7 @@ telemetry_status_t telemetry_consumer_feed_byte(uint8_t byte)
     return TELEM_OK;
 
   case STATE_WAIT_LENGTH:
-    if (byte > TELEMETRY_MAX_PAYLOAD)
-    {
+    if (byte > TELEMETRY_MAX_PAYLOAD) {
       ctx.state = STATE_WAIT_START_1;
       ctx.snapshot.packets_errors++;
       return TELEM_ERR_OVERFLOW;
@@ -115,13 +130,10 @@ telemetry_status_t telemetry_consumer_feed_byte(uint8_t byte)
     ctx.pkt.length = byte;
     ctx.payload_idx = 0;
 
-    if (byte == 0)
-    {
+    if (byte == 0) {
       /* Zero-length payload (e.g. heartbeat) → go straight to CRC */
       ctx.state = STATE_WAIT_CRC;
-    }
-    else
-    {
+    } else {
       ctx.state = STATE_READING_PAYLOAD;
     }
     return TELEM_OK;
@@ -129,15 +141,13 @@ telemetry_status_t telemetry_consumer_feed_byte(uint8_t byte)
   /* ── Payload accumulation ────────────────────────────────────────── */
   case STATE_READING_PAYLOAD:
     ctx.pkt.payload[ctx.payload_idx++] = byte;
-    if (ctx.payload_idx >= ctx.pkt.length)
-    {
+    if (ctx.payload_idx >= ctx.pkt.length) {
       ctx.state = STATE_WAIT_CRC;
     }
     return TELEM_OK;
 
   /* ── CRC validation & dispatch ───────────────────────────────────── */
-  case STATE_WAIT_CRC:
-  {
+  case STATE_WAIT_CRC: {
     ctx.pkt.crc = byte;
     ctx.state = STATE_WAIT_START_1; /* Always reset after CRC */
 
@@ -145,22 +155,20 @@ telemetry_status_t telemetry_consumer_feed_byte(uint8_t byte)
     uint8_t crc_buf[2 + TELEMETRY_MAX_PAYLOAD];
     crc_buf[0] = ctx.pkt.type;
     crc_buf[1] = ctx.pkt.length;
-    if (ctx.pkt.length > 0)
-    {
+    if (ctx.pkt.length > 0) {
       memcpy(&crc_buf[2], ctx.pkt.payload, ctx.pkt.length);
     }
 
     uint8_t expected_crc = telemetry_crc8(crc_buf, 2 + ctx.pkt.length);
-    if (expected_crc != ctx.pkt.crc)
-    {
+    if (expected_crc != ctx.pkt.crc) {
       ctx.snapshot.packets_errors++;
-      
-      #ifdef TELEMETRY_DEBUG_CRC
-      /* Debug: print CRC mismatch details */
-      ESP_LOGE(TELEM_TAG, "CRC fail: type=0x%02X len=%d rx=0x%02X calc=0x%02X",
-               ctx.pkt.type, ctx.pkt.length, ctx.pkt.crc, expected_crc);
-      #endif
-      
+
+#ifdef TELEMETRY_DEBUG_CRC
+      TELEM_LOGE(TELEM_TAG,
+                 "CRC fail: type=0x%02X len=%d rx=0x%02X calc=0x%02X",
+                 ctx.pkt.type, ctx.pkt.length, ctx.pkt.crc, expected_crc);
+#endif
+
       return TELEM_ERR_CRC;
     }
 
@@ -175,40 +183,33 @@ telemetry_status_t telemetry_consumer_feed_byte(uint8_t byte)
 
 /* ── "New data" checks ────────────────────────────────────────────────── */
 
-bool telemetry_consumer_has_new_dashboard(void)
-{
+bool telemetry_consumer_has_new_dashboard(void) {
   bool result = false;
-  if (ctx_mutex != NULL && xSemaphoreTake(ctx_mutex, portMAX_DELAY) == pdTRUE)
-  {
-    if (ctx.new_dashboard)
-    {
+  if (MUTEX_LOCK(ctx_mutex)) {
+    if (ctx.new_dashboard) {
       ctx.new_dashboard = false;
       result = true;
     }
-    xSemaphoreGive(ctx_mutex);
+    MUTEX_UNLOCK(ctx_mutex);
   }
   return result;
 }
 
-bool telemetry_consumer_has_new_timing(void)
-{
+bool telemetry_consumer_has_new_timing(void) {
   bool result = false;
-  if (ctx_mutex != NULL && xSemaphoreTake(ctx_mutex, portMAX_DELAY) == pdTRUE)
-  {
-    if (ctx.new_timing)
-    {
+  if (MUTEX_LOCK(ctx_mutex)) {
+    if (ctx.new_timing) {
       ctx.new_timing = false;
       result = true;
     }
-    xSemaphoreGive(ctx_mutex);
+    MUTEX_UNLOCK(ctx_mutex);
   }
   return result;
 }
 
 /* ── Getters ──────────────────────────────────────────────────────────── */
 
-const telemetry_snapshot_t *telemetry_consumer_get_snapshot(void)
-{
+const telemetry_snapshot_t *telemetry_consumer_get_snapshot(void) {
   /* WARNING: This returns a pointer to the snapshot.
    * The caller MUST use get_dashboard() or get_timing() instead
    * for thread-safe access, or manually take ctx_mutex before
@@ -216,63 +217,51 @@ const telemetry_snapshot_t *telemetry_consumer_get_snapshot(void)
   return &ctx.snapshot;
 }
 
-bool telemetry_consumer_get_dashboard(telemetry_dashboard_t *out)
-{
-  if (out == NULL)
-  {
+bool telemetry_consumer_get_dashboard(telemetry_dashboard_t *out) {
+  if (out == NULL) {
     return false;
   }
-  
+
   bool result = false;
-  if (ctx_mutex != NULL && xSemaphoreTake(ctx_mutex, portMAX_DELAY) == pdTRUE)
-  {
-    if (ctx.snapshot.dashboard_valid)
-    {
+  if (MUTEX_LOCK(ctx_mutex)) {
+    if (ctx.snapshot.dashboard_valid) {
       memcpy(out, &ctx.snapshot.dashboard, sizeof(telemetry_dashboard_t));
       result = true;
     }
-    xSemaphoreGive(ctx_mutex);
+    MUTEX_UNLOCK(ctx_mutex);
   }
   return result;
 }
 
-bool telemetry_consumer_get_timing(telemetry_timing_t *out)
-{
-  if (out == NULL)
-  {
+bool telemetry_consumer_get_timing(telemetry_timing_t *out) {
+  if (out == NULL) {
     return false;
   }
-  
+
   bool result = false;
-  if (ctx_mutex != NULL && xSemaphoreTake(ctx_mutex, portMAX_DELAY) == pdTRUE)
-  {
-    if (ctx.snapshot.timing_valid)
-    {
+  if (MUTEX_LOCK(ctx_mutex)) {
+    if (ctx.snapshot.timing_valid) {
       memcpy(out, &ctx.snapshot.timing, sizeof(telemetry_timing_t));
       result = true;
     }
-    xSemaphoreGive(ctx_mutex);
+    MUTEX_UNLOCK(ctx_mutex);
   }
   return result;
 }
 
 /* ── Private: dispatch a validated packet to the correct handler ──────── */
 
-static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt)
-{
+static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
   telemetry_status_t status = TELEM_OK;
-  
+
   /* Lock mutex before modifying snapshot */
-  if (ctx_mutex != NULL && xSemaphoreTake(ctx_mutex, portMAX_DELAY) == pdTRUE)
-  {
+  if (MUTEX_LOCK(ctx_mutex)) {
     ctx.snapshot.packets_received++;
 
-    switch ((telemetry_packet_type_t)pkt->type)
-    {
+    switch ((telemetry_packet_type_t)pkt->type) {
 
     case TELEM_PKT_DASHBOARD:
-      if (pkt->length >= sizeof(telemetry_dashboard_t))
-      {
+      if (pkt->length >= sizeof(telemetry_dashboard_t)) {
         memcpy(&ctx.snapshot.dashboard, pkt->payload,
                sizeof(telemetry_dashboard_t));
         ctx.snapshot.dashboard_valid = true;
@@ -283,8 +272,7 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt)
       break;
 
     case TELEM_PKT_TIMING:
-      if (pkt->length >= sizeof(telemetry_timing_t))
-      {
+      if (pkt->length >= sizeof(telemetry_timing_t)) {
         memcpy(&ctx.snapshot.timing, pkt->payload, sizeof(telemetry_timing_t));
         ctx.snapshot.timing_valid = true;
         ctx.snapshot.timing_update_count++;
@@ -303,9 +291,9 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt)
       status = TELEM_ERR_UNKNOWN_TYPE;
       break;
     }
-    
-    xSemaphoreGive(ctx_mutex);
+
+    MUTEX_UNLOCK(ctx_mutex);
   }
-  
+
   return status;
 }

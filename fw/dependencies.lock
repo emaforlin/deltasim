@@ -28,6 +28,6 @@ direct_dependencies:
 - espressif/esp_lvgl_port
 - idf
 - lvgl/lvgl
-manifest_hash: ed4ffb795db669602bc083400b382fe2e7c7cf63064b0feea0758014492de3fd
+manifest_hash: eadac5ea7c3c9de087baea4f9c0348e635312fd4a96c8a2fda8b7bbe8b09cf32
 target: esp32s3
 version: 2.0.0

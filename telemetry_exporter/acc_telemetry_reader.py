@@ -121,7 +121,7 @@ def read_binary_file(filename):
 
     return records
 
-SERIAL_PORT="/dev/ttyCH343USB0"
+SERIAL_PORT="/dev/ttyACM0"
 BAUDS=115200
 
 def main():

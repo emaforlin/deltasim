@@ -53,9 +53,9 @@ include(ExternalDependencies)
 # ==============================================================================
 # Shared Libraries
 # ==============================================================================
-# Build all shared libraries (telemetry, common_ui, etc.)
-# These depend on external dependencies loaded above
-add_subdirectory(libs)
+# Build shared libraries (telemetry, common_ui) sourced from fw/components/.
+# Libraries depend on external dependencies loaded above.
+include(SharedLibraries)
 
 # ==============================================================================
 # Projects / Applications
