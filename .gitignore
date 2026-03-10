@@ -22,8 +22,8 @@
 *.log
 
 # Build artifacts and directories
-**/build/
-build/
+**/build*/
+build*/
 demo/
 *.o
 *.a
