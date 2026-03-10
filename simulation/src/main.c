@@ -65,7 +65,7 @@ int main(int argc, char **argv) {
   lv_init();
 
   /* Initialize the display via SDL */
-  sdl_hal_init(800, 480);
+  sdl_hal_init(1024, 600);
 
   /* Initialize the SquareLine Studio UI */
   ui_init();
