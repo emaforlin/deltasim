@@ -93,8 +93,8 @@ int main(int argc, char **argv) {
       else
         snprintf(gear_text, sizeof(gear_text), "%d", snap->dashboard.gear);
 
-      lv_label_set_text(uic_SpeedValue, speed_kph);
-      lv_label_set_text(uic_GearValue, gear_text);
+      lv_label_set_text(uic_SpeedVal, speed_kph);
+      lv_label_set_text(uic_GearVal, gear_text);
     }
 
     pthread_mutex_unlock(&data_mutex);
