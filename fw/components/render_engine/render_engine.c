@@ -1,0 +1,36 @@
+#include "render_engine.h"
+#include <stdio.h>
+#include <string.h>
+
+void render_engine_init(render_engine_t *engine) {
+	engine->count = 0;
+	engine->bindings = NULL;
+}
+
+void render_engine_bind(render_engine_t *engine, lv_obj_t *target,
+						render_fmt_fn_t formatter) {
+	if (engine->count < 16) {
+		engine->bindings[engine->count].target = target;
+		engine->bindings[engine->count].formatter = formatter;
+		engine->count++;
+	}
+}
+
+void render_engine_update(render_engine_t *engine,
+						  const telemetry_dashboard_t *dash) {
+
+	char tmp[RENDER_MAX_TEXT_LEN];
+
+	for (size_t i = 0; i < engine->count; i++) {
+		render_binding_t *b = &engine->bindings[i];
+
+		if (!b->formatter(dash, tmp, sizeof(tmp))) {
+			continue;
+		}
+
+		if (strcmp(tmp, b->cache) != 0) {
+			lv_label_set_text(b->target, tmp);
+			strncpy(b->cache, tmp, sizeof(b->cache));
+		}
+	}
+}
