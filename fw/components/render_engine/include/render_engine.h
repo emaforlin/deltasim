@@ -5,6 +5,7 @@
 #include "telemetry_protocol.h"
 
 #define RENDER_MAX_TEXT_LEN 16
+#define RENDER_MAX_BINDINGS 16
 
 typedef bool (*render_fmt_fn_t)(const telemetry_dashboard_t *dash, char *buf,
 								size_t buf_len);
@@ -16,7 +17,7 @@ typedef struct {
 } render_binding_t;
 
 typedef struct {
-	render_binding_t *bindings;
+	render_binding_t bindings[RENDER_MAX_BINDINGS];
 	size_t count;
 } render_engine_t;
 

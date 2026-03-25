@@ -4,12 +4,12 @@
 
 void render_engine_init(render_engine_t *engine) {
 	engine->count = 0;
-	engine->bindings = NULL;
+	memset(engine->bindings, 0, sizeof(engine->bindings));
 }
 
 void render_engine_bind(render_engine_t *engine, lv_obj_t *target,
 						render_fmt_fn_t formatter) {
-	if (engine->count < 16) {
+	if (engine->count < RENDER_MAX_BINDINGS) {
 		engine->bindings[engine->count].target = target;
 		engine->bindings[engine->count].formatter = formatter;
 		engine->count++;
