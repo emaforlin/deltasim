@@ -9,9 +9,10 @@ void render_engine_init(render_engine_t *engine) {
 
 void render_engine_bind(render_engine_t *engine, lv_obj_t *target,
 						render_fmt_fn_t formatter) {
+	render_binding_t b = {.target = target, .formatter = formatter};
+
 	if (engine->count < RENDER_MAX_BINDINGS) {
-		engine->bindings[engine->count].target = target;
-		engine->bindings[engine->count].formatter = formatter;
+		engine->bindings[engine->count] = b;
 		engine->count++;
 	}
 }
@@ -30,7 +31,7 @@ void render_engine_update(render_engine_t *engine,
 
 		if (strcmp(tmp, b->cache) != 0) {
 			lv_label_set_text(b->target, tmp);
-			strncpy(b->cache, tmp, sizeof(b->cache));
+			memcpy(b->cache, tmp, sizeof(b->cache));
 		}
 	}
 }
