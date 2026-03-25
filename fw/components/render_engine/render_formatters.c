@@ -35,6 +35,6 @@ bool fmt_brake(const telemetry_dashboard_t *d, char *buf, size_t len) {
 }
 
 bool fmt_clutch(const telemetry_dashboard_t *d, char *buf, size_t len) {
-	snprintf(buf, len, "%d", 1 - d->clutch_pct);
+	snprintf(buf, len, "%d", d->clutch_pct);
 	return true;
 }
