@@ -48,9 +48,9 @@ void uart_task(void *pvParameters) {
 
 	ESP_LOGI(UART_TASK_TAG, "UART task started");
 
-	uint32_t packets_ok = 0;
-	uint32_t packets_crc_fail = 0;
-	uint32_t last_stats_time = 0;
+	// uint32_t packets_ok = 0;
+	// uint32_t packets_crc_fail = 0;
+	// uint32_t last_stats_time = 0;
 
 	while (1) {
 		// Read data from the UART
@@ -86,16 +86,16 @@ void uart_task(void *pvParameters) {
 		}
 
 		// Print statistics every 5 seconds
-		uint32_t now = xTaskGetTickCount() * portTICK_PERIOD_MS;
-		if (now - last_stats_time >= 5000) {
-			ESP_LOGI(
-				UART_TASK_TAG, "Stats: OK=%lu, CRC_FAIL=%lu (%.1f%% success)",
-				packets_ok, packets_crc_fail,
-				packets_ok > 0
-					? (100.0f * packets_ok / (packets_ok + packets_crc_fail))
-					: 0.0f);
-			last_stats_time = now;
-		}
+		// uint32_t now = xTaskGetTickCount() * portTICK_PERIOD_MS;
+		// if (now - last_stats_time >= 5000) {
+		// 	ESP_LOGI(
+		// 		UART_TASK_TAG, "Stats: OK=%lu, CRC_FAIL=%lu (%.1f%% success)",
+		// 		packets_ok, packets_crc_fail,
+		// 		packets_ok > 0
+		// 			? (100.0f * packets_ok / (packets_ok + packets_crc_fail))
+		// 			: 0.0f);
+		// 	last_stats_time = now;
+		// }
 
 		// Yield to allow IDLE task to run and reset watchdog
 		vTaskDelay(pdMS_TO_TICKS(1));
@@ -184,9 +184,8 @@ void ui_task(void *pvParameters) {
 
 		// 	lvgl_port_unlock();
 		// }
+		vTaskDelay(pdMS_TO_TICKS(10));
 	}
-
-	vTaskDelay(pdMS_TO_TICKS(50));
 }
 
 void app_main(void) {
@@ -227,6 +226,6 @@ void app_main(void) {
 	ESP_LOGI(TAG, "Initialization complete!");
 
 	while (1) {
-		vTaskDelay(pdMS_TO_TICKS(1000));
+		vTaskDelay(pdMS_TO_TICKS(1));
 	}
 }
