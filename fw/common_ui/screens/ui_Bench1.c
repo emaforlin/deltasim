@@ -145,7 +145,7 @@ void ui_Bench1_screen_init(void) {
 	lv_obj_set_width(ui_SpeedVal, LV_SIZE_CONTENT);	 /// 1
 	lv_obj_set_height(ui_SpeedVal, LV_SIZE_CONTENT); /// 1
 	lv_obj_set_align(ui_SpeedVal, LV_ALIGN_CENTER);
-	// lv_label_set_text(ui_SpeedVal, "n/a");
+	lv_label_set_text(ui_SpeedVal, "n/a");
 	lv_obj_set_style_text_font(ui_SpeedVal, &lv_font_montserrat_28,
 							   LV_PART_MAIN | LV_STATE_DEFAULT);
 
@@ -182,7 +182,7 @@ void ui_Bench1_screen_init(void) {
 	lv_obj_set_width(ui_RPMVal, LV_SIZE_CONTENT);  /// 1
 	lv_obj_set_height(ui_RPMVal, LV_SIZE_CONTENT); /// 1
 	lv_obj_set_align(ui_RPMVal, LV_ALIGN_CENTER);
-	// lv_label_set_text(ui_RPMVal, "n/a");
+	lv_label_set_text(ui_RPMVal, "n/a");
 	lv_obj_set_style_text_font(ui_RPMVal, &lv_font_montserrat_28,
 							   LV_PART_MAIN | LV_STATE_DEFAULT);
 
@@ -219,7 +219,7 @@ void ui_Bench1_screen_init(void) {
 	lv_obj_set_width(ui_GearVal, LV_SIZE_CONTENT);	/// 1
 	lv_obj_set_height(ui_GearVal, LV_SIZE_CONTENT); /// 1
 	lv_obj_set_align(ui_GearVal, LV_ALIGN_CENTER);
-	// lv_label_set_text(ui_GearVal, "n/a");
+	lv_label_set_text(ui_GearVal, "n/a");
 	lv_obj_set_style_text_font(ui_GearVal, &lv_font_montserrat_28,
 							   LV_PART_MAIN | LV_STATE_DEFAULT);
 
@@ -256,7 +256,7 @@ void ui_Bench1_screen_init(void) {
 	lv_obj_set_width(ui_GasVal, LV_SIZE_CONTENT);  /// 1
 	lv_obj_set_height(ui_GasVal, LV_SIZE_CONTENT); /// 1
 	lv_obj_set_align(ui_GasVal, LV_ALIGN_CENTER);
-	// lv_label_set_text(ui_GasVal, "n/a");
+	lv_label_set_text(ui_GasVal, "n/a");
 	lv_obj_set_style_text_font(ui_GasVal, &lv_font_montserrat_28,
 							   LV_PART_MAIN | LV_STATE_DEFAULT);
 
@@ -293,7 +293,7 @@ void ui_Bench1_screen_init(void) {
 	lv_obj_set_width(ui_BrakeVal, LV_SIZE_CONTENT);	 /// 1
 	lv_obj_set_height(ui_BrakeVal, LV_SIZE_CONTENT); /// 1
 	lv_obj_set_align(ui_BrakeVal, LV_ALIGN_CENTER);
-	// lv_label_set_text(ui_BrakeVal, "n/a");
+	lv_label_set_text(ui_BrakeVal, "n/a");
 	lv_obj_set_style_text_font(ui_BrakeVal, &lv_font_montserrat_28,
 							   LV_PART_MAIN | LV_STATE_DEFAULT);
 
@@ -330,7 +330,7 @@ void ui_Bench1_screen_init(void) {
 	lv_obj_set_width(ui_ClutchVal, LV_SIZE_CONTENT);  /// 1
 	lv_obj_set_height(ui_ClutchVal, LV_SIZE_CONTENT); /// 1
 	lv_obj_set_align(ui_ClutchVal, LV_ALIGN_CENTER);
-	// lv_label_set_text(ui_ClutchVal, "n/a");
+	lv_label_set_text(ui_ClutchVal, "n/a");
 	lv_obj_set_style_text_font(ui_ClutchVal, &lv_font_montserrat_28,
 							   LV_PART_MAIN | LV_STATE_DEFAULT);
 
@@ -380,7 +380,7 @@ void ui_Bench1_screen_init(void) {
 	lv_obj_set_width(ui_FuelVal, LV_SIZE_CONTENT);	/// 1
 	lv_obj_set_height(ui_FuelVal, LV_SIZE_CONTENT); /// 1
 	lv_obj_set_align(ui_FuelVal, LV_ALIGN_CENTER);
-	// lv_label_set_text(ui_FuelVal, "n/a");
+	lv_label_set_text(ui_FuelVal, "n/a");
 	lv_obj_set_style_text_font(ui_FuelVal, &lv_font_montserrat_28,
 							   LV_PART_MAIN | LV_STATE_DEFAULT);
 
@@ -417,7 +417,7 @@ void ui_Bench1_screen_init(void) {
 	lv_obj_set_width(ui_WaterTVal, LV_SIZE_CONTENT);  /// 1
 	lv_obj_set_height(ui_WaterTVal, LV_SIZE_CONTENT); /// 1
 	lv_obj_set_align(ui_WaterTVal, LV_ALIGN_CENTER);
-	// lv_label_set_text(ui_WaterTVal, "n/a");
+	lv_label_set_text(ui_WaterTVal, "n/a");
 	lv_obj_set_style_text_font(ui_WaterTVal, &lv_font_montserrat_28,
 							   LV_PART_MAIN | LV_STATE_DEFAULT);
 
@@ -454,7 +454,7 @@ void ui_Bench1_screen_init(void) {
 	lv_obj_set_width(ui_BrakeTVal1, LV_SIZE_CONTENT);  /// 1
 	lv_obj_set_height(ui_BrakeTVal1, LV_SIZE_CONTENT); /// 1
 	lv_obj_set_align(ui_BrakeTVal1, LV_ALIGN_CENTER);
-	// lv_label_set_text(ui_BrakeTVal1, "n/a");
+	lv_label_set_text(ui_BrakeTVal1, "n/a");
 	lv_obj_set_style_text_font(ui_BrakeTVal1, &lv_font_montserrat_28,
 							   LV_PART_MAIN | LV_STATE_DEFAULT);
 
@@ -491,7 +491,7 @@ void ui_Bench1_screen_init(void) {
 	lv_obj_set_width(ui_BrakeTVal2, LV_SIZE_CONTENT);  /// 1
 	lv_obj_set_height(ui_BrakeTVal2, LV_SIZE_CONTENT); /// 1
 	lv_obj_set_align(ui_BrakeTVal2, LV_ALIGN_CENTER);
-	// lv_label_set_text(ui_BrakeTVal2, "n/a");
+	lv_label_set_text(ui_BrakeTVal2, "n/a");
 	lv_obj_set_style_text_font(ui_BrakeTVal2, &lv_font_montserrat_28,
 							   LV_PART_MAIN | LV_STATE_DEFAULT);
 
@@ -528,7 +528,7 @@ void ui_Bench1_screen_init(void) {
 	lv_obj_set_width(ui_BrakeTVal3, LV_SIZE_CONTENT);  /// 1
 	lv_obj_set_height(ui_BrakeTVal3, LV_SIZE_CONTENT); /// 1
 	lv_obj_set_align(ui_BrakeTVal3, LV_ALIGN_CENTER);
-	// lv_label_set_text(ui_BrakeTVal3, "n/a");
+	lv_label_set_text(ui_BrakeTVal3, "n/a");
 	lv_obj_set_style_text_font(ui_BrakeTVal3, &lv_font_montserrat_28,
 							   LV_PART_MAIN | LV_STATE_DEFAULT);
 
@@ -565,7 +565,7 @@ void ui_Bench1_screen_init(void) {
 	lv_obj_set_width(ui_BrakeTVal4, LV_SIZE_CONTENT);  /// 1
 	lv_obj_set_height(ui_BrakeTVal4, LV_SIZE_CONTENT); /// 1
 	lv_obj_set_align(ui_BrakeTVal4, LV_ALIGN_CENTER);
-	// lv_label_set_text(ui_BrakeTVal4, "n/a");
+	lv_label_set_text(ui_BrakeTVal4, "n/a");
 	lv_obj_set_style_text_font(ui_BrakeTVal4, &lv_font_montserrat_28,
 							   LV_PART_MAIN | LV_STATE_DEFAULT);
 

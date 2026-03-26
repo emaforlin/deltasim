@@ -38,3 +38,8 @@ bool fmt_clutch(const telemetry_dashboard_t *d, char *buf, size_t len) {
 	snprintf(buf, len, "%d", d->clutch_pct);
 	return true;
 }
+
+bool fmt_fuel(const telemetry_dashboard_t *d, char *buf, size_t len) {
+	snprintf(buf, len, "%d", d->fuel_pct);
+	return true;
+}

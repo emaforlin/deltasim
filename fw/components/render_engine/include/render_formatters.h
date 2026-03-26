@@ -12,5 +12,6 @@ bool fmt_gear(const telemetry_dashboard_t *d, char *buf, size_t len);
 bool fmt_throttle(const telemetry_dashboard_t *d, char *buf, size_t len);
 bool fmt_brake(const telemetry_dashboard_t *d, char *buf, size_t len);
 bool fmt_clutch(const telemetry_dashboard_t *d, char *buf, size_t len);
+bool fmt_fuel(const telemetry_dashboard_t *d, char *buf, size_t len);
 
 #endif /* RENDER_FORMATTERS_H */
