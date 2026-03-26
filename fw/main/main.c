@@ -11,7 +11,6 @@
 #include "telemetry_consumer.h"
 #include "telemetry_protocol.h"
 #include "ui.h"
-#include <stdio.h>
 #include <stdlib.h>
 
 static const char *TAG = "MAIN";
@@ -177,7 +176,5 @@ void app_main(void) {
 
 	ESP_LOGI(TAG, "Initialization complete!");
 
-	while (1) {
-		vTaskDelay(pdMS_TO_TICKS(1));
-	}
+	vTaskDelay(portMAX_DELAY);
 }
