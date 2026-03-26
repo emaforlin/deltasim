@@ -1,5 +1,4 @@
 #include "render_engine.h"
-#include <stdio.h>
 #include <string.h>
 
 void render_engine_init(render_engine_t *engine) {
