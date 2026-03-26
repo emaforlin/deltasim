@@ -4,14 +4,15 @@
 #include "i2c.h"
 #include "io_extension.h"
 #include "lvgl_port.h"
+#include "render_engine.h"
+#include "render_formatters.h"
 #include "rgb_lcd_port.h"
 #include "screens/ui_Bench1.h"
 #include "telemetry_consumer.h"
 #include "telemetry_protocol.h"
 #include "ui.h"
-#include "widgets/label/lv_label.h"
 #include <stdio.h>
-#include <string.h>
+#include <stdlib.h>
 
 static const char *TAG = "MAIN";
 static const char *UART_TASK_TAG = "UART_READ";
@@ -48,9 +49,9 @@ void uart_task(void *pvParameters) {
 
 	ESP_LOGI(UART_TASK_TAG, "UART task started");
 
-	uint32_t packets_ok = 0;
-	uint32_t packets_crc_fail = 0;
-	uint32_t last_stats_time = 0;
+	// uint32_t packets_ok = 0;
+	// uint32_t packets_crc_fail = 0;
+	// uint32_t last_stats_time = 0;
 
 	while (1) {
 		// Read data from the UART
@@ -86,16 +87,16 @@ void uart_task(void *pvParameters) {
 		}
 
 		// Print statistics every 5 seconds
-		uint32_t now = xTaskGetTickCount() * portTICK_PERIOD_MS;
-		if (now - last_stats_time >= 5000) {
-			ESP_LOGI(
-				UART_TASK_TAG, "Stats: OK=%lu, CRC_FAIL=%lu (%.1f%% success)",
-				packets_ok, packets_crc_fail,
-				packets_ok > 0
-					? (100.0f * packets_ok / (packets_ok + packets_crc_fail))
-					: 0.0f);
-			last_stats_time = now;
-		}
+		// uint32_t now = xTaskGetTickCount() * portTICK_PERIOD_MS;
+		// if (now - last_stats_time >= 5000) {
+		// 	ESP_LOGI(
+		// 		UART_TASK_TAG, "Stats: OK=%lu, CRC_FAIL=%lu (%.1f%% success)",
+		// 		packets_ok, packets_crc_fail,
+		// 		packets_ok > 0
+		// 			? (100.0f * packets_ok / (packets_ok + packets_crc_fail))
+		// 			: 0.0f);
+		// 	last_stats_time = now;
+		// }
 
 		// Yield to allow IDLE task to run and reset watchdog
 		vTaskDelay(pdMS_TO_TICKS(1));
@@ -109,71 +110,33 @@ void uart_task(void *pvParameters) {
 void ui_task(void *pvParameters) {
 	ESP_LOGI(UI_TASK_TAG, "UI task started");
 
-	// Initialize UI once
+	// // 1. Init UI
 	if (lvgl_port_lock(-1)) {
 		ui_init();
 		lvgl_port_unlock();
 	}
 
-	// Update UI with telemetry data periodically
+	// 2. Register bindings
+	render_engine_t engine;
+	render_engine_init(&engine);
+
+	render_engine_bind(&engine, uic_RPMVal, fmt_rpm);
+	render_engine_bind(&engine, uic_SpeedVal, fmt_speed);
+	render_engine_bind(&engine, uic_GearVal, fmt_gear);
+	render_engine_bind(&engine, uic_GasVal, fmt_throttle);
+	render_engine_bind(&engine, uic_BrakeVal, fmt_brake);
+	render_engine_bind(&engine, uic_ClutchVal, fmt_clutch);
+
+	// 3. Loop
 	while (1) {
 		telemetry_dashboard_t dash;
-
-		// Try to get dashboard data
 		if (telemetry_consumer_get_dashboard(&dash)) {
-			// Lock LVGL before updating widgets
 			if (lvgl_port_lock(10)) {
-				// Update gear only if changed
-				if (dash.gear) {
-					if (dash.gear == -1) {
-						lv_label_set_text(uic_GearVal, "R");
-					} else {
-						char gearVal[5];
-						snprintf(gearVal, sizeof(gearVal), "%d", dash.gear);
-						lv_label_set_text(uic_GearVal, gearVal);
-					}
-				} else {
-					lv_label_set_text(uic_GearVal, "N");
-				}
-
-				if (dash.speed_kph) {
-					char speedVal[6];
-					snprintf(speedVal, sizeof(speedVal), "%d", dash.speed_kph);
-					lv_label_set_text(uic_SpeedVal, speedVal);
-				}
-
-				if (dash.rpm) {
-					char rpmVal[6];
-					snprintf(rpmVal, sizeof(rpmVal), "%d", dash.rpm);
-					lv_label_set_text(uic_RPMVal, rpmVal);
-				}
-
-				if (dash.throttle_pct) {
-					char throttleVal[6];
-					snprintf(throttleVal, sizeof(throttleVal), "%d",
-							 dash.throttle_pct);
-					lv_label_set_text(uic_GasVal, throttleVal);
-				}
-
-				if (dash.brake_pct) {
-					char brakeVal[6];
-					snprintf(brakeVal, sizeof(brakeVal), "%d", dash.brake_pct);
-					lv_label_set_text(uic_BrakeVal, brakeVal);
-				}
-
-				if (dash.clutch_pct) {
-					char clutchVal[6];
-					snprintf(clutchVal, sizeof(clutchVal), "%d",
-							 dash.clutch_pct);
-					lv_label_set_text(uic_ClutchVal, clutchVal);
-				}
-
+				render_engine_update(&engine, &dash);
 				lvgl_port_unlock();
 			}
 		}
-
-		// Update every 50ms (20 Hz) - good balance for telemetry
-		vTaskDelay(pdMS_TO_TICKS(50));
+		vTaskDelay(pdMS_TO_TICKS(10));
 	}
 }
 
@@ -215,6 +178,6 @@ void app_main(void) {
 	ESP_LOGI(TAG, "Initialization complete!");
 
 	while (1) {
-		vTaskDelay(pdMS_TO_TICKS(1000));
+		vTaskDelay(pdMS_TO_TICKS(1));
 	}
 }
