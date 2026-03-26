@@ -106,6 +106,12 @@ void uart_task(void *pvParameters) {
 	uart_driver_delete(ECHO_UART_PORT_NUM);
 }
 
+static void update_lv_label(render_target_t target, const char *new_text) {
+	if (target) {
+		lv_label_set_text((lv_obj_t *)target, new_text);
+	}
+}
+
 void ui_task(void *pvParameters) {
 	ESP_LOGI(UI_TASK_TAG, "UI task started");
 
@@ -119,12 +125,12 @@ void ui_task(void *pvParameters) {
 	render_engine_t engine;
 	render_engine_init(&engine);
 
-	render_engine_bind(&engine, uic_RPMVal, fmt_rpm);
-	render_engine_bind(&engine, uic_SpeedVal, fmt_speed);
-	render_engine_bind(&engine, uic_GearVal, fmt_gear);
-	render_engine_bind(&engine, uic_GasVal, fmt_throttle);
-	render_engine_bind(&engine, uic_BrakeVal, fmt_brake);
-	render_engine_bind(&engine, uic_ClutchVal, fmt_clutch);
+	render_engine_bind(&engine, uic_RPMVal, fmt_rpm, update_lv_label);
+	render_engine_bind(&engine, uic_SpeedVal, fmt_speed, update_lv_label);
+	render_engine_bind(&engine, uic_GearVal, fmt_gear, update_lv_label);
+	render_engine_bind(&engine, uic_GasVal, fmt_throttle, update_lv_label);
+	render_engine_bind(&engine, uic_BrakeVal, fmt_brake, update_lv_label);
+	render_engine_bind(&engine, uic_ClutchVal, fmt_clutch, update_lv_label);
 
 	// 3. Loop
 	while (1) {

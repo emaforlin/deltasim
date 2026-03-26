@@ -6,9 +6,9 @@ void render_engine_init(render_engine_t *engine) {
 	memset(engine->bindings, 0, sizeof(engine->bindings));
 }
 
-void render_engine_bind(render_engine_t *engine, lv_obj_t *target,
-						render_fmt_fn_t formatter) {
-	render_binding_t b = {.target = target, .formatter = formatter, .cache = {0}};
+void render_engine_bind(render_engine_t *engine, render_target_t target,
+						render_fmt_fn_t formatter, update_cb_t update_cb) {
+	render_binding_t b = {.target = target, .formatter = formatter, .update_cb = update_cb, .cache = {0}};
 
 	if (engine->count < RENDER_MAX_BINDINGS) {
 		engine->bindings[engine->count] = b;
@@ -29,7 +29,9 @@ void render_engine_update(render_engine_t *engine,
 		}
 
 		if (strcmp(tmp, b->cache) != 0) {
-			lv_label_set_text(b->target, tmp);
+			if (b->update_cb) {
+				b->update_cb(b->target, tmp);
+			}
 			size_t cache_size = sizeof(b->cache);
 			size_t max_copy = cache_size > 0 ? cache_size - 1 : 0;
 			if (max_copy > sizeof(tmp) - 1) {
