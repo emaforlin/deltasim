@@ -11,7 +11,6 @@
 #include "telemetry_consumer.h"
 #include "telemetry_protocol.h"
 #include "ui.h"
-#include <stdio.h>
 #include <stdlib.h>
 
 static const char *TAG = "MAIN";
