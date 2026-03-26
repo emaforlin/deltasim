@@ -177,7 +177,5 @@ void app_main(void) {
 
 	ESP_LOGI(TAG, "Initialization complete!");
 
-	while (1) {
-		vTaskDelay(pdMS_TO_TICKS(1));
-	}
+	vTaskDelay(portMAX_DELAY);
 }
