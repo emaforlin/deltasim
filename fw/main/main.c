@@ -135,55 +135,6 @@ void ui_task(void *pvParameters) {
 				lvgl_port_unlock();
 			}
 		}
-		// // Lock LVGL before updating widgets
-		// if (lvgl_port_lock(10)) {
-		// 	// Update gear only if changed
-		// 	if (dash.gear) {
-		// 		if (dash.gear == -1) {
-		// 			lv_label_set_text(uic_GearVal, "R");
-		// 		} else {
-		// 			char gearVal[5];
-		// 			snprintf(gearVal, sizeof(gearVal), "%d", dash.gear);
-		// 			lv_label_set_text(uic_GearVal, gearVal);
-		// 		}
-		// 	} else {
-		// 		lv_label_set_text(uic_GearVal, "N");
-		// 	}
-
-		// 	if (dash.speed_kph) {
-		// 		char speedVal[6];
-		// 		snprintf(speedVal, sizeof(speedVal), "%d", dash.speed_kph);
-		// 		lv_label_set_text(uic_SpeedVal, speedVal);
-		// 	}
-
-		// 	if (dash.rpm) {
-		// 		char rpmVal[6];
-		// 		snprintf(rpmVal, sizeof(rpmVal), "%d", dash.rpm);
-		// 		lv_label_set_text(uic_RPMVal, rpmVal);
-		// 	}
-
-		// 	if (dash.throttle_pct) {
-		// 		char throttleVal[6];
-		// 		snprintf(throttleVal, sizeof(throttleVal), "%d",
-		// 				 dash.throttle_pct);
-		// 		lv_label_set_text(uic_GasVal, throttleVal);
-		// 	}
-
-		// 	if (dash.brake_pct) {
-		// 		char brakeVal[6];
-		// 		snprintf(brakeVal, sizeof(brakeVal), "%d", dash.brake_pct);
-		// 		lv_label_set_text(uic_BrakeVal, brakeVal);
-		// 	}
-
-		// 	if (dash.clutch_pct) {
-		// 		char clutchVal[6];
-		// 		snprintf(clutchVal, sizeof(clutchVal), "%d",
-		// 				 dash.clutch_pct);
-		// 		lv_label_set_text(uic_ClutchVal, clutchVal);
-		// 	}
-
-		// 	lvgl_port_unlock();
-		// }
 		vTaskDelay(pdMS_TO_TICKS(10));
 	}
 }
