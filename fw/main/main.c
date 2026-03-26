@@ -12,6 +12,7 @@
 #include "telemetry_protocol.h"
 #include "ui.h"
 #include <stdio.h>
+#include <stdlib.h>
 
 static const char *TAG = "MAIN";
 static const char *UART_TASK_TAG = "UART_READ";
