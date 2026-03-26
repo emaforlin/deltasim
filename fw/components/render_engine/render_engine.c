@@ -8,7 +8,7 @@ void render_engine_init(render_engine_t *engine) {
 
 void render_engine_bind(render_engine_t *engine, lv_obj_t *target,
 						render_fmt_fn_t formatter) {
-	render_binding_t b = {.target = target, .formatter = formatter};
+	render_binding_t b = {.target = target, .formatter = formatter, .cache = {0}};
 
 	if (engine->count < RENDER_MAX_BINDINGS) {
 		engine->bindings[engine->count] = b;
