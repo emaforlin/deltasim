@@ -30,7 +30,16 @@ void render_engine_update(render_engine_t *engine,
 
 		if (strcmp(tmp, b->cache) != 0) {
 			lv_label_set_text(b->target, tmp);
-			memcpy(b->cache, tmp, sizeof(b->cache));
+			size_t cache_size = sizeof(b->cache);
+			size_t max_copy = cache_size > 0 ? cache_size - 1 : 0;
+			if (max_copy > sizeof(tmp) - 1) {
+				max_copy = sizeof(tmp) - 1;
+			}
+			size_t len = strnlen(tmp, max_copy);
+			if (cache_size > 0) {
+				memcpy(b->cache, tmp, len);
+				b->cache[len] = '\0';
+			}
 		}
 	}
 }
