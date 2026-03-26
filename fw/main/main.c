@@ -48,9 +48,9 @@ void uart_task(void *pvParameters) {
 
 	ESP_LOGI(UART_TASK_TAG, "UART task started");
 
-	// uint32_t packets_ok = 0;
-	// uint32_t packets_crc_fail = 0;
-	// uint32_t last_stats_time = 0;
+	uint32_t packets_ok = 0;
+	uint32_t packets_crc_fail = 0;
+	uint32_t last_stats_time = 0;
 
 	while (1) {
 		// Read data from the UART
@@ -59,43 +59,44 @@ void uart_task(void *pvParameters) {
 
 		if (n > 0) {
 			for (int i = 0; i < n; i++) {
-				telemetry_consumer_feed_byte(buffer[i]);
-				// if (status == TELEM_PACKET_READY) {
-				// 	packets_ok++;
-				// 	// telemetry_dashboard_t dash;
-				// 	// if (telemetry_consumer_get_dashboard(&dash)) {
-				// 	// 	// Only log if data has changed (to reduce spam)
-				// 	// 	static uint16_t last_rpm = 0;
-				// 	// 	static uint16_t last_speed = 0;
-				// 	// 	if (dash.rpm != last_rpm ||
-				// 	// 		dash.speed_kph != last_speed) {
-				// 	// 		ESP_LOGI(
-				// 	// 			UART_TASK_TAG,
-				// 	// 			"Dashboard: RPM=%d, Speed=%d km/h, Gear=%d",
-				// 	// 			dash.rpm, dash.speed_kph, dash.gear);
-				// 	// 		last_rpm = dash.rpm;
-				// 	// 		last_speed = dash.speed_kph;
-				// 	// 	}
-				// 	// }
-				// } else if (status == TELEM_ERR_CRC) {
-				// 	packets_crc_fail++;
-				// } else if (status == TELEM_ERR_UNKNOWN_TYPE) {
-				// 	ESP_LOGW(UART_TASK_TAG, "unknown packet type");
-				// }
+				telemetry_status_t status =
+					telemetry_consumer_feed_byte(buffer[i]);
+				if (status == TELEM_PACKET_READY) {
+					packets_ok++;
+					telemetry_dashboard_t dash;
+					if (telemetry_consumer_get_dashboard(&dash)) {
+						// Only log if data has changed (to reduce spam)
+						static uint16_t last_rpm = 0;
+						static uint16_t last_speed = 0;
+						if (dash.rpm != last_rpm ||
+							dash.speed_kph != last_speed) {
+							ESP_LOGI(
+								UART_TASK_TAG,
+								"Dashboard: RPM=%d, Speed=%d km/h, Gear=%d",
+								dash.rpm, dash.speed_kph, dash.gear);
+							last_rpm = dash.rpm;
+							last_speed = dash.speed_kph;
+						}
+					}
+				} else if (status == TELEM_ERR_CRC) {
+					packets_crc_fail++;
+				} else if (status == TELEM_ERR_UNKNOWN_TYPE) {
+					ESP_LOGW(UART_TASK_TAG, "unknown packet type");
+				}
 			}
 		}
 
 		// Print statistics every 5 seconds
-		// uint32_t now = xTaskGetTickCount() * portTICK_PERIOD_MS;
-		// if (now - last_stats_time >= 5000) {
-		// 	ESP_LOGI(
-		// 		UART_TASK_TAG, "Stats: OK=%lu, CRC_FAIL=%lu (%.1f%% success)",
-		// 		packets_ok, packets_crc_fail,
-		// 		packets_ok > 0
-		// 			? (100.0f * packets_ok / (packets_ok + packets_crc_fail))
-		// 			: 0.0f);
-		// 	last_stats_time = now;
-		// }
+		uint32_t now = xTaskGetTickCount() * portTICK_PERIOD_MS;
+		if (now - last_stats_time >= 5000) {
+			ESP_LOGI(
+				UART_TASK_TAG, "Stats: OK=%lu, CRC_FAIL=%lu (%.1f%% success)",
+				packets_ok, packets_crc_fail,
+				packets_ok > 0
+					? (100.0f * packets_ok / (packets_ok + packets_crc_fail))
+					: 0.0f);
+			last_stats_time = now;
+		}
 
 		// Yield to allow IDLE task to run and reset watchdog
 		vTaskDelay(pdMS_TO_TICKS(1));
@@ -131,6 +132,7 @@ void ui_task(void *pvParameters) {
 	render_engine_bind(&engine, uic_GasVal, fmt_throttle, update_lv_label);
 	render_engine_bind(&engine, uic_BrakeVal, fmt_brake, update_lv_label);
 	render_engine_bind(&engine, uic_ClutchVal, fmt_clutch, update_lv_label);
+	render_engine_bind(&engine, uic_FuelVal, fmt_fuel, update_lv_label);
 
 	// 3. Loop
 	while (1) {
