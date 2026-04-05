@@ -8,10 +8,12 @@ void render_engine_init(render_engine_t *engine) {
 
 void render_engine_bind(render_engine_t *engine, render_target_t target,
 						telemetry_packet_type_t packet_type,
-						render_fmt_fn_t formatter, update_cb_t update_cb) {
+						render_fmt_fn_t formatter, const void *ctx,
+						update_cb_t update_cb) {
 	render_binding_t b = {.target = target,
 						  .formatter = formatter,
 						  .update_cb = update_cb,
+						  .ctx = ctx,
 						  .packet_type = packet_type,
 						  .cache = {0}};
 
@@ -34,7 +36,7 @@ void render_engine_update(render_engine_t *engine,
 			continue;
 		}
 
-		if (!b->formatter(data, tmp, sizeof(tmp))) {
+		if (!b->formatter(data, b->ctx, tmp, sizeof(tmp))) {
 			continue;
 		}
 

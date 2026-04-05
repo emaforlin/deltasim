@@ -4,14 +4,21 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-/* ── Powertrain formatter functions ── */
-bool fmt_rpm(const void *d, char *buf, size_t len);
-bool fmt_speed(const void *d, char *buf, size_t len);
-bool fmt_gear(const void *d, char *buf, size_t len);
-bool fmt_throttle(const void *d, char *buf, size_t len);
-bool fmt_brake(const void *d, char *buf, size_t len);
-bool fmt_clutch(const void *d, char *buf, size_t len);
-bool fmt_fuel(const void *d, char *buf, size_t len);
+/* ── Generic formatters (reusable via offsetof) ──
+ * ctx = (const void *)(size_t)offsetof(struct, field)
+ *
+ * Example usage:
+ *   render_engine_bind(&engine, target, TELEM_PKT_POWERTRAIN,
+ *       fmt_uint8, (const void *)offsetof(telemetry_powertrain_t,
+ * throttle_pct), update_lv_label);
+ */
+bool fmt_uint8(const void *d, const void *ctx, char *buf, size_t len);
+bool fmt_uint16(const void *d, const void *ctx, char *buf, size_t len);
+bool fmt_int16(const void *d, const void *ctx, char *buf, size_t len);
+bool fmt_float0(const void *d, const void *ctx, char *buf, size_t len);
+bool fmt_float1(const void *d, const void *ctx, char *buf, size_t len);
+
+/* ── Specialized formatters (ctx ignored) ── */
+bool fmt_gear(const void *d, const void *ctx, char *buf, size_t len);
 
 #endif /* RENDER_FORMATTERS_H */
-

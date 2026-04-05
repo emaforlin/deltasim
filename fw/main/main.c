@@ -11,6 +11,7 @@
 #include "telemetry_consumer.h"
 #include "telemetry_protocol.h"
 #include "ui.h"
+#include <stddef.h>
 #include <stdlib.h>
 
 static const char *TAG = "MAIN";
@@ -126,13 +127,34 @@ void ui_task(void *pvParameters) {
 	render_engine_t engine;
 	render_engine_init(&engine);
 
-	render_engine_bind(&engine, uic_RPMVal, TELEM_PKT_POWERTRAIN, fmt_rpm, update_lv_label);
-	render_engine_bind(&engine, uic_SpeedVal, TELEM_PKT_POWERTRAIN, fmt_speed, update_lv_label);
-	render_engine_bind(&engine, uic_GearVal, TELEM_PKT_POWERTRAIN, fmt_gear, update_lv_label);
-	render_engine_bind(&engine, uic_GasVal, TELEM_PKT_POWERTRAIN, fmt_throttle, update_lv_label);
-	render_engine_bind(&engine, uic_BrakeVal, TELEM_PKT_POWERTRAIN, fmt_brake, update_lv_label);
-	render_engine_bind(&engine, uic_ClutchVal, TELEM_PKT_POWERTRAIN, fmt_clutch, update_lv_label);
-	render_engine_bind(&engine, uic_FuelVal, TELEM_PKT_POWERTRAIN, fmt_fuel, update_lv_label);
+	render_engine_bind(&engine, uic_RPMVal, TELEM_PKT_POWERTRAIN, fmt_uint16,
+					   (const void *)offsetof(telemetry_powertrain_t, rpm),
+					   update_lv_label);
+	render_engine_bind(
+		&engine, uic_SpeedVal, TELEM_PKT_POWERTRAIN, fmt_uint16,
+		(const void *)offsetof(telemetry_powertrain_t, speed_kph),
+		update_lv_label);
+	render_engine_bind(&engine, uic_GearVal, TELEM_PKT_POWERTRAIN, fmt_gear,
+					   NULL, update_lv_label);
+	render_engine_bind(
+		&engine, uic_GasVal, TELEM_PKT_POWERTRAIN, fmt_uint8,
+		(const void *)offsetof(telemetry_powertrain_t, throttle_pct),
+		update_lv_label);
+	render_engine_bind(
+		&engine, uic_BrakeVal, TELEM_PKT_POWERTRAIN, fmt_uint8,
+		(const void *)offsetof(telemetry_powertrain_t, brake_pct),
+		update_lv_label);
+	render_engine_bind(
+		&engine, uic_ClutchVal, TELEM_PKT_POWERTRAIN, fmt_uint8,
+		(const void *)offsetof(telemetry_powertrain_t, clutch_pct),
+		update_lv_label);
+	render_engine_bind(&engine, uic_FuelVal, TELEM_PKT_POWERTRAIN, fmt_float1,
+					   (const void *)offsetof(telemetry_powertrain_t, fuel_kg),
+					   update_lv_label);
+	render_engine_bind(
+		&engine, uic_WaterTVal, TELEM_PKT_POWERTRAIN, fmt_float1,
+		(const void *)offsetof(telemetry_powertrain_t, water_temp_c),
+		update_lv_label);
 
 	// 3. Loop
 	while (1) {
