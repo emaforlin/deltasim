@@ -63,21 +63,21 @@ void uart_task(void *pvParameters) {
 					telemetry_consumer_feed_byte(buffer[i]);
 				if (status == TELEM_PACKET_READY) {
 					packets_ok++;
-					telemetry_dashboard_t dash;
-					if (telemetry_consumer_get_dashboard(&dash)) {
-						// Only log if data has changed (to reduce spam)
-						static uint16_t last_rpm = 0;
-						static uint16_t last_speed = 0;
-						if (dash.rpm != last_rpm ||
-							dash.speed_kph != last_speed) {
-							ESP_LOGI(
-								UART_TASK_TAG,
-								"Dashboard: RPM=%d, Speed=%d km/h, Gear=%d",
-								dash.rpm, dash.speed_kph, dash.gear);
-							last_rpm = dash.rpm;
-							last_speed = dash.speed_kph;
-						}
-					}
+					// telemetry_dashboard_t dash;
+					// if (telemetry_consumer_get_dashboard(&dash)) {
+					// 	// Only log if data has changed (to reduce spam)
+					// 	static uint16_t last_rpm = 0;
+					// 	static uint16_t last_speed = 0;
+					// 	if (dash.rpm != last_rpm ||
+					// 		dash.speed_kph != last_speed) {
+					// 		ESP_LOGI(
+					// 			UART_TASK_TAG,
+					// 			"Dashboard: RPM=%d, Speed=%d km/h, Gear=%d",
+					// 			dash.rpm, dash.speed_kph, dash.gear);
+					// 		last_rpm = dash.rpm;
+					// 		last_speed = dash.speed_kph;
+					// 	}
+					// }
 				} else if (status == TELEM_ERR_CRC) {
 					packets_crc_fail++;
 				} else if (status == TELEM_ERR_UNKNOWN_TYPE) {
@@ -126,23 +126,40 @@ void ui_task(void *pvParameters) {
 	render_engine_t engine;
 	render_engine_init(&engine);
 
-	render_engine_bind(&engine, uic_RPMVal, fmt_rpm, update_lv_label);
-	render_engine_bind(&engine, uic_SpeedVal, fmt_speed, update_lv_label);
-	render_engine_bind(&engine, uic_GearVal, fmt_gear, update_lv_label);
-	render_engine_bind(&engine, uic_GasVal, fmt_throttle, update_lv_label);
-	render_engine_bind(&engine, uic_BrakeVal, fmt_brake, update_lv_label);
-	render_engine_bind(&engine, uic_ClutchVal, fmt_clutch, update_lv_label);
-	render_engine_bind(&engine, uic_FuelVal, fmt_fuel, update_lv_label);
+	render_engine_bind(&engine, uic_RPMVal, TELEM_PKT_POWERTRAIN, fmt_rpm, update_lv_label);
+	render_engine_bind(&engine, uic_SpeedVal, TELEM_PKT_POWERTRAIN, fmt_speed, update_lv_label);
+	render_engine_bind(&engine, uic_GearVal, TELEM_PKT_POWERTRAIN, fmt_gear, update_lv_label);
+	render_engine_bind(&engine, uic_GasVal, TELEM_PKT_POWERTRAIN, fmt_throttle, update_lv_label);
+	render_engine_bind(&engine, uic_BrakeVal, TELEM_PKT_POWERTRAIN, fmt_brake, update_lv_label);
+	render_engine_bind(&engine, uic_ClutchVal, TELEM_PKT_POWERTRAIN, fmt_clutch, update_lv_label);
+	render_engine_bind(&engine, uic_FuelVal, TELEM_PKT_POWERTRAIN, fmt_fuel, update_lv_label);
 
 	// 3. Loop
 	while (1) {
-		telemetry_dashboard_t dash;
-		if (telemetry_consumer_get_dashboard(&dash)) {
-			if (lvgl_port_lock(10)) {
-				render_engine_update(&engine, &dash);
-				lvgl_port_unlock();
-			}
+		bool needs_render = false;
+
+		telemetry_powertrain_t powertrain;
+		if (telemetry_consumer_get_powertrain(&powertrain)) {
+			needs_render = true;
 		}
+
+		telemetry_session_t session;
+		if (telemetry_consumer_get_session(&session)) {
+			needs_render = true;
+		}
+
+		telemetry_electronics_t electronics;
+		if (telemetry_consumer_get_electronics(&electronics)) {
+			needs_render = true;
+		}
+
+		if (needs_render && lvgl_port_lock(10)) {
+			render_engine_update(&engine, TELEM_PKT_POWERTRAIN, &powertrain);
+			render_engine_update(&engine, TELEM_PKT_SESSION, &session);
+			render_engine_update(&engine, TELEM_PKT_ELECTRONICS, &electronics);
+			lvgl_port_unlock();
+		}
+
 		vTaskDelay(pdMS_TO_TICKS(10));
 	}
 }

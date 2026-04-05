@@ -7,8 +7,13 @@ void render_engine_init(render_engine_t *engine) {
 }
 
 void render_engine_bind(render_engine_t *engine, render_target_t target,
+						telemetry_packet_type_t packet_type,
 						render_fmt_fn_t formatter, update_cb_t update_cb) {
-	render_binding_t b = {.target = target, .formatter = formatter, .update_cb = update_cb, .cache = {0}};
+	render_binding_t b = {.target = target,
+						  .formatter = formatter,
+						  .update_cb = update_cb,
+						  .packet_type = packet_type,
+						  .cache = {0}};
 
 	if (engine->count < RENDER_MAX_BINDINGS) {
 		engine->bindings[engine->count] = b;
@@ -17,14 +22,19 @@ void render_engine_bind(render_engine_t *engine, render_target_t target,
 }
 
 void render_engine_update(render_engine_t *engine,
-						  const telemetry_dashboard_t *dash) {
+						  telemetry_packet_type_t packet_type,
+						  const void *data) {
 
 	char tmp[RENDER_MAX_TEXT_LEN];
 
 	for (size_t i = 0; i < engine->count; i++) {
 		render_binding_t *b = &engine->bindings[i];
 
-		if (!b->formatter(dash, tmp, sizeof(tmp))) {
+		if (b->packet_type != packet_type) {
+			continue;
+		}
+
+		if (!b->formatter(data, tmp, sizeof(tmp))) {
 			continue;
 		}
 
@@ -45,3 +55,4 @@ void render_engine_update(render_engine_t *engine,
 		}
 	}
 }
+

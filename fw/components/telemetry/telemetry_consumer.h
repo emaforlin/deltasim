@@ -27,11 +27,11 @@ extern "C" {
 /* ── Consumer status codes ────────────────────────────────────────────── */
 
 typedef enum {
-  TELEM_OK = 0,           /**< Byte accepted, no packet yet           */
-  TELEM_PACKET_READY,     /**< A complete, valid packet was decoded   */
-  TELEM_ERR_CRC,          /**< CRC mismatch — packet discarded       */
-  TELEM_ERR_OVERFLOW,     /**< Payload length exceeds max             */
-  TELEM_ERR_UNKNOWN_TYPE, /**< Valid frame but unrecognized type      */
+	TELEM_OK = 0,			/**< Byte accepted, no packet yet           */
+	TELEM_PACKET_READY,		/**< A complete, valid packet was decoded   */
+	TELEM_ERR_CRC,			/**< CRC mismatch — packet discarded       */
+	TELEM_ERR_OVERFLOW,		/**< Payload length exceeds max             */
+	TELEM_ERR_UNKNOWN_TYPE, /**< Valid frame but unrecognized type      */
 } telemetry_status_t;
 
 /* ── Snapshot: aggregated view of all latest telemetry data ────────────
@@ -39,19 +39,24 @@ typedef enum {
  * packet of that type has been successfully received.                   */
 
 typedef struct {
-  /* Dashboard */
-  telemetry_dashboard_t dashboard;
-  bool dashboard_valid;
-  uint32_t dashboard_update_count;
+	/* Dashboard */
+	telemetry_powertrain_t powertrain;
+	bool powertrain_valid;
+	uint32_t powertrain_update_count;
 
-  /* Timing */
-  telemetry_timing_t timing;
-  bool timing_valid;
-  uint32_t timing_update_count;
+	/* Timing */
+	telemetry_session_t session;
+	bool session_valid;
+	uint32_t session_update_count;
 
-  /* General stats */
-  uint32_t packets_received;
-  uint32_t packets_errors;
+	/* Electronics */
+	telemetry_electronics_t electronics;
+	bool electronics_valid;
+	uint32_t electronics_update_count;
+
+	/* General stats */
+	uint32_t packets_received;
+	uint32_t packets_errors;
 } telemetry_snapshot_t;
 
 /* ── Public API ───────────────────────────────────────────────────────── */
@@ -89,20 +94,28 @@ bool telemetry_consumer_has_new_timing(void);
 const telemetry_snapshot_t *telemetry_consumer_get_snapshot(void);
 
 /**
- * @brief  Copy the latest dashboard data into the provided struct.
+ * @brief  Copy the latest powertrain data into the provided struct.
  * @param  out  Destination struct (must not be NULL).
- * @return true if valid data was copied, false if no dashboard
+ * @return true if valid data was copied, false if no powertrain
  *         packet has been received yet.
  */
-bool telemetry_consumer_get_dashboard(telemetry_dashboard_t *out);
+bool telemetry_consumer_get_powertrain(telemetry_powertrain_t *out);
 
 /**
- * @brief  Copy the latest timing data into the provided struct.
+ * @brief  Copy the latest session data into the provided struct.
  * @param  out  Destination struct (must not be NULL).
- * @return true if valid data was copied, false if no timing
+ * @return true if valid data was copied, false if no session
  *         packet has been received yet.
  */
-bool telemetry_consumer_get_timing(telemetry_timing_t *out);
+bool telemetry_consumer_get_session(telemetry_session_t *out);
+
+/**
+ * @brief  Copy the latest electronics data into the provided struct.
+ * @param  out  Destination struct (must not be NULL).
+ * @return true if valid data was copied, false if no electronics
+ *         packet has been received yet.
+ */
+bool telemetry_consumer_get_electronics(telemetry_electronics_t *out);
 
 #ifdef __cplusplus
 }

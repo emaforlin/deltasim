@@ -216,15 +216,16 @@ const telemetry_snapshot_t *telemetry_consumer_get_snapshot(void) {
 	return &ctx.snapshot;
 }
 
-bool telemetry_consumer_get_dashboard(telemetry_dashboard_t *out) {
+bool telemetry_consumer_get_powertrain(telemetry_powertrain_t *out) {
 	if (out == NULL) {
 		return false;
 	}
 
 	bool result = false;
 	if (MUTEX_LOCK(ctx_mutex)) {
-		if (ctx.snapshot.dashboard_valid) {
-			memcpy(out, &ctx.snapshot.dashboard, sizeof(telemetry_dashboard_t));
+		if (ctx.snapshot.powertrain_valid) {
+			memcpy(out, &ctx.snapshot.powertrain,
+				   sizeof(telemetry_powertrain_t));
 			result = true;
 		}
 		MUTEX_UNLOCK(ctx_mutex);
@@ -232,15 +233,32 @@ bool telemetry_consumer_get_dashboard(telemetry_dashboard_t *out) {
 	return result;
 }
 
-bool telemetry_consumer_get_timing(telemetry_timing_t *out) {
+bool telemetry_consumer_get_session(telemetry_session_t *out) {
 	if (out == NULL) {
 		return false;
 	}
 
 	bool result = false;
 	if (MUTEX_LOCK(ctx_mutex)) {
-		if (ctx.snapshot.timing_valid) {
-			memcpy(out, &ctx.snapshot.timing, sizeof(telemetry_timing_t));
+		if (ctx.snapshot.session_valid) {
+			memcpy(out, &ctx.snapshot.session, sizeof(telemetry_session_t));
+			result = true;
+		}
+		MUTEX_UNLOCK(ctx_mutex);
+	}
+	return result;
+}
+
+bool telemetry_consumer_get_electronics(telemetry_electronics_t *out) {
+	if (out == NULL) {
+		return false;
+	}
+
+	bool result = false;
+	if (MUTEX_LOCK(ctx_mutex)) {
+		if (ctx.snapshot.electronics_valid) {
+			memcpy(out, &ctx.snapshot.electronics,
+				   sizeof(telemetry_electronics_t));
 			result = true;
 		}
 		MUTEX_UNLOCK(ctx_mutex);
@@ -259,24 +277,13 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
 
 		switch ((telemetry_packet_type_t)pkt->type) {
 
-		case TELEM_PKT_DASHBOARD:
-			if (pkt->length >= sizeof(telemetry_dashboard_t)) {
-				memcpy(&ctx.snapshot.dashboard, pkt->payload,
-					   sizeof(telemetry_dashboard_t));
-				ctx.snapshot.dashboard_valid = true;
-				ctx.snapshot.dashboard_update_count++;
+		case TELEM_PKT_POWERTRAIN:
+			if (pkt->length >= sizeof(telemetry_powertrain_t)) {
+				memcpy(&ctx.snapshot.powertrain, pkt->payload,
+					   sizeof(telemetry_powertrain_t));
+				ctx.snapshot.powertrain_valid = true;
+				ctx.snapshot.powertrain_update_count++;
 				ctx.new_dashboard = true;
-			}
-			status = TELEM_PACKET_READY;
-			break;
-
-		case TELEM_PKT_TIMING:
-			if (pkt->length >= sizeof(telemetry_timing_t)) {
-				memcpy(&ctx.snapshot.timing, pkt->payload,
-					   sizeof(telemetry_timing_t));
-				ctx.snapshot.timing_valid = true;
-				ctx.snapshot.timing_update_count++;
-				ctx.new_timing = true;
 			}
 			status = TELEM_PACKET_READY;
 			break;
