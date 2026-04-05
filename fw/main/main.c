@@ -131,7 +131,7 @@ void ui_task(void *pvParameters) {
 					   (const void *)offsetof(telemetry_powertrain_t, rpm),
 					   update_lv_label);
 	render_engine_bind(
-		&engine, uic_SpeedVal, TELEM_PKT_POWERTRAIN, fmt_uint16,
+		&engine, uic_SpeedVal, TELEM_PKT_POWERTRAIN, fmt_float0,
 		(const void *)offsetof(telemetry_powertrain_t, speed_kph),
 		update_lv_label);
 	render_engine_bind(&engine, uic_GearVal, TELEM_PKT_POWERTRAIN, fmt_gear,
