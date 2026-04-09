@@ -2,92 +2,88 @@
 
 This mono-repo will host all the sub-projects like the firmware, simulation software, data gathering, etc.
 
-## Estructura del Proyecto
+## Project Structure
 
-- `libs/` - Bibliotecas compartidas (telemetry, common_ui)
-- `simulation/` - Aplicación de simulación de escritorio
-- `fw/` - Firmware ESP-IDF para el hardware
-- `cmake/` - Módulos CMake y configuración
-- `build/` - Archivos de compilación generados
+- `libs/` - Shared libraries (telemetry, common_ui)
+- `simulation/` - Desktop simulation application
+- `fw/` - ESP-IDF firmware for the hardware
+- `cmake/` - CMake modules and configuration
+- `build/` - Generated build files
 
 ## Quick Start
 
-### Simulación
+### Simulation (outdated)
 
-#### Prerequisitos
+> This is an outdated version of the simulation software. It is not recommended to use it.
 
-Instala SDL2 y herramientas de compilación:
+#### Prerequisites
+
+Install SDL2 and build tools:
 
 - **Linux (Debian/Ubuntu):** `sudo apt install build-essential cmake libsdl2-dev`
 - **Linux (Arch):** `sudo pacman -S base-devel cmake sdl2`
 - **Linux (Fedora):** `sudo dnf install @development-tools cmake SDL2-devel`
 - **macOS:** `brew install sdl2 cmake make`
-- **Windows:** Instala SDL2 via vcpkg: `vcpkg install sdl2`
+- **Windows:** Install SDL2 via vcpkg: `vcpkg install sdl2`
 
-#### Comandos Make
+#### Make Commands
 
 ```bash
-# Configuración (una vez o cuando cambie la toolchain)
+# Configuration (once or when the toolchain changes)
 make config
 make config-debug
 make config-release
 
-# Compilar
+# Compile
 make build
 make rebuild
 make clean
 
-# Ejecutar simulación
+# Run simulation
 make run
 make simulation
 ```
 
-#### Comandos Manuales CMake
+#### Manual CMake Commands
 
 ```bash
-# Configurar
+# Configure
 cmake -B build -DCMAKE_BUILD_TYPE=Debug
 
-# Compilar
+# Compile
 cmake --build build
 
-# Ejecutar
+# Run
 ./build/bin/simulation_main
 ```
 
-### Firmware ESP-IDF
+### ESP-IDF Firmware
 
-El proyecto de firmware se encuentra en `fw/` y utiliza el sistema de compilación de ESP-IDF.
+The firmware project is located in `fw/` and uses the ESP-IDF build system.
 
-#### Prerequisitos
+#### Prerequisites
 
-1. Instala ESP-IDF siguiendo la [guía oficial](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/get-started/)
-2. Configura el entorno: `. $HOME/esp/esp-idf/export.sh`
+1. Install ESP-IDF following the [official guide](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/get-started/)
+2. Configure the environment: `. $HOME/esp/esp-idf/export.sh`
 
-#### Compilar Firmware
+#### Compile Firmware
 
 ```bash
-# Navegar al directorio del firmware
+# Navigate to the firmware directory
 cd fw/
 
-# Configurar el proyecto (primera vez)
+# Configure the project (first time)
 idf.py menuconfig
 
-# Compilar
+# Compile
 idf.py build
 
-# Flashear a la placa
+# Flash to the board
 idf.py -p /dev/ttyUSB0 flash
-
-# Monitorear salida serial
-idf.py -p /dev/ttyUSB0 monitor
-
-# Compilar, flashear y monitorear en un solo comando
-idf.py -p /dev/ttyUSB0 flash monitor
 ```
 
-## Recursos Adicionales
+## Additional Resources
 
-- [Documentación ESP-IDF](https://docs.espressif.com/projects/esp-idf/)
+- [ESP-IDF Documentation](https://docs.espressif.com/projects/esp-idf/)
 - [LVGL Documentation](https://docs.lvgl.io/)
 - [FreeRTOS Documentation](https://www.freertos.org/)
