@@ -59,6 +59,8 @@ cmake --build build
 
 ### ESP-IDF Firmware
 
+> IMPORTANT: The telemetry protocol signatures (`fw/component/telemetry/telemetry_protocol.h`) must be synced with their corresponding part in the Telemtry Exporter software. This may need to be moved to an standalone library in the future. 
+
 The firmware project is located in `fw/` and uses the ESP-IDF build system.
 
 #### Prerequisites
