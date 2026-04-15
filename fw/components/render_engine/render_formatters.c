@@ -23,6 +23,13 @@ bool fmt_uint16(const void *d, const void *ctx, char *buf, size_t len) {
 	return true;
 }
 
+bool fmt_uint32(const void *d, const void *ctx, char *buf, size_t len) {
+	size_t offset = (size_t)ctx;
+	uint32_t val = *(const uint32_t *)((const uint8_t *)d + offset);
+	snprintf(buf, len, "%lu", (unsigned long)val);
+	return true;
+}
+
 bool fmt_int16(const void *d, const void *ctx, char *buf, size_t len) {
 	size_t offset = (size_t)ctx;
 	int16_t val = *(const int16_t *)((const uint8_t *)d + offset);

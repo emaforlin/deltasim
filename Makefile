@@ -48,10 +48,12 @@ install:
 	@echo "Installing..."
 	cmake --build build --target install
 
-# Run tests
+# Run host unit tests (standalone build — does not require SDL2 or LVGL)
 test:
-	@echo "Running tests..."
-	cmake --build build --target test
+	@echo "Configuring and running host unit tests..."
+	cmake -B build-test -S tests -DCMAKE_BUILD_TYPE=Debug
+	cmake --build build-test --parallel
+	ctest --test-dir build-test --output-on-failure
 
 # Full workflow: configure and build
 all: config build
