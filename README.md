@@ -84,6 +84,12 @@ idf.py build
 idf.py -p /dev/ttyUSB0 flash
 ```
 
+## Host Unit Testing
+
+The host test must be written as a separate component under `<component>/host-test`.
+
+Use `skin_engine` as example
+
 ## Additional Resources
 
 - [ESP-IDF Documentation](https://docs.espressif.com/projects/esp-idf/)
