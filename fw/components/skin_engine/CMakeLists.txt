@@ -1,7 +1,8 @@
-idf_component_register(SRCS "skin_engine.c"
+idf_component_register(SRC_DIRS "."
                     INCLUDE_DIRS "include"
                     REQUIRES 
-                        render_engine 
+                        render_engine
                         esp_common
-                        cjson
-                        )
+                        json
+                        lvgl
+                    )

@@ -1,5 +1,6 @@
 {
-  "schema_version": "invalid_version",
+  "schema_version": "v0.1",
+  "name": "default",
   "screens": [
     {
       "name": "main",
@@ -101,6 +102,11 @@
           }
         }
       ]
+    }
+  ],
+  "fonts": [
+    {
+      "id": "path"
     }
   ]
 }
