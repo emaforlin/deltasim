@@ -10,16 +10,33 @@
 #ifndef SKIN_TYPES_H
 #define SKIN_TYPES_H
 
-#include "skin_engine.h"
+#include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /* ── Capacity constants ────────────────────────────────────────────────── */
 
-#define SKIN_MAX_WIDGETS_DESC 64
 #define SKIN_MAX_SCREENS_DESC 4
+#define SKIN_MAX_WIDGETS_DESC 64
+#define SKIN_ASSET_PATH_MAX 64
+#define SKIN_BINDING_KEY_MAX 64
+#define SKIN_FORMAT_KEY_MAX 32
 #define SKIN_NAME_MAX 64
+
+/* ── Enumerations ──────────────────────────────────────────────────────── */
+
+typedef enum {
+	SKIN_WIDGET_TYPE_LABEL = 0,
+	SKIN_WIDGET_TYPE_RECT = 1,
+	SKIN_WIDGET_TYPE_IMAGE = 2,
+} skin_widget_type_t;
+
+typedef enum {
+	SKIN_ALIGN_LEFT = 0,
+	SKIN_ALIGN_CENTER = 1,
+	SKIN_ALIGN_RIGHT = 2,
+} skin_align_t;
 
 /* ── Color ─────────────────────────────────────────────────────────────── */
 
@@ -31,15 +48,52 @@ typedef struct {
 	uint8_t b;
 } skin_color_t;
 
+/* ── Widget descriptor ─────────────────────────────────────────── */
+
+typedef struct {
+	int16_t x, y;	 /**< Position in pixels (top-left corner) */
+	int16_t w, h;	 /**< Size in pixels */
+	uint8_t opacity; /**< Opacity: 0-255; 255 = opaque */
+
+	skin_widget_type_t type;
+
+	union {
+		/** Fields specifics to type == SKIN_WIDGET_TYPE_LABEL */
+		struct {
+			char
+				font_id[SKIN_ASSET_PATH_MAX]; /**< Relative path to .bin font */
+			skin_color_t text_color;
+			skin_align_t align;
+			char binding[SKIN_BINDING_KEY_MAX];
+			char format[SKIN_FORMAT_KEY_MAX];
+			char static_text[SKIN_NAME_MAX]; /**< Text shown when no binding */
+		} label;
+
+		/** Fields specifics to type == SKIN_WIDGET_RECT */
+		struct {
+			skin_color_t bg_color;
+			skin_color_t border_color;
+			uint8_t border_width;
+			uint8_t border_radius;
+		} rect;
+
+		/** Fields specifics to type == SKIN_WIDGET_TYPE_IMAGE */
+		struct {
+			char src[SKIN_ASSET_PATH_MAX]; /**< Relative path to .bin image */
+		} image;
+	};
+} skin_widget_desc_t;
+
 /* ── Screen descriptor ─────────────────────────────────────────── */
 
 typedef struct {
 	char name[SKIN_NAME_MAX];
 	skin_color_t bg_color;
 	uint8_t widget_count;
+	skin_widget_desc_t widgets[SKIN_MAX_WIDGETS_DESC];
 } skin_screen_desc_t;
 
-/* ── Top-level skin descriptor ─────────────────────────────────────────── */
+/* ── Top-level skin descriptor ────────────────────────────────────*/
 
 typedef struct {
 	uint8_t widget_count;
