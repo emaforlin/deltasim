@@ -79,10 +79,13 @@ endif()
 # ==============================================================================
 # Testing
 # ==============================================================================
+
 if(ENABLE_TESTING)
     enable_testing()
     message(STATUS "Testing enabled")
-    # add_subdirectory(tests)
+    # Tests are built as an independent project to avoid pulling in LVGL.
+    # Run: make test   (or: cmake -B build-test tests/ && cmake --build build-test)
+    message(STATUS "  Run 'make test' to configure and execute the host unit tests.")
 endif()
 
 # ==============================================================================
