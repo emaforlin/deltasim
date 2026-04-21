@@ -72,7 +72,10 @@ static void parse_widget(const cJSON *jw, skin_widget_desc_t *w) {
 		w->label.align = parse_align(jw, "align");
 
 		/** Bind */
-		// TODO
+		const cJSON *jbind = cJSON_GetObjectItemCaseSensitive(jw, "binding");
+		safe_strncpy(w->label.binding,
+					 (cJSON_IsString(jbind) ? jbind->valuestring : ""),
+					 sizeof(w->label.binding));
 
 		/** Format */
 		const cJSON *jfmt = cJSON_GetObjectItemCaseSensitive(jw, "format");
@@ -90,8 +93,24 @@ static void parse_widget(const cJSON *jw, skin_widget_desc_t *w) {
 						 ? jtext->valuestring
 						 : "---",
 					 sizeof(w->label.static_text));
+
 	} else if (strcmp(tstr, "rect") == 0) {
-	} else if (strcmp(tstr, "img") == 0) {
+		w->type = SKIN_WIDGET_TYPE_RECT;
+
+		w->rect.bg_color = parse_color_field(jw, "bg_color");
+		w->rect.border_color = parse_color_field(jw, "border_color");
+		w->rect.border_width = (uint8_t)parse_field_int(jw, "border_width", 0);
+		w->rect.border_radius = (uint8_t)parse_field_int(jw, "radius", 0);
+
+	} else if (strcmp(tstr, "image") == 0) {
+		w->type = SKIN_WIDGET_TYPE_IMAGE;
+
+		const cJSON *jsrc = cJSON_GetObjectItemCaseSensitive(jw, "src");
+		safe_strncpy(w->image.src,
+					 (cJSON_IsString(jsrc) && jsrc->valuestring)
+						 ? jsrc->valuestring
+						 : "",
+					 sizeof(w->image.src));
 	}
 }
 
