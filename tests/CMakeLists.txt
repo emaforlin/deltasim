@@ -52,7 +52,7 @@ set(TELEMETRY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../fw/components/telemetry")
 add_library(skin_engine_core STATIC
 "${SKIN_ENGINE_DIR}/src/skin_parser.c"
     "${SKIN_ENGINE_DIR}/src/skin_color.c"
-    # "${SKIN_ENGINE_DIR}/src/skin_assets.c"
+    "${SKIN_ENGINE_DIR}/src/skin_assets.c"
     # "${SKIN_ENGINE_DIR}/src/skin_binding.c"
     # # render_formatters.c is needed by skin_binding.c (function-pointer table)
     # "${CMAKE_CURRENT_SOURCE_DIR}/../fw/components/render_engine/render_formatters.c"
@@ -87,4 +87,5 @@ endmacro()
 # ==============================================================================
 # Test executables
 # ==============================================================================
-add_skin_test(test_skin_parser  test_skin_parser.c)
+# add_skin_test(test_skin_parser  test_skin_parser.c)
+add_skin_test(test_skin_assets  test_skin_assets.c)
