@@ -11,6 +11,7 @@
 #define SKIN_TYPES_H
 
 #include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -104,6 +105,28 @@ typedef struct {
 	char name[SKIN_NAME_MAX];
 	skin_screen_desc_t screens[SKIN_MAX_SCREENS_DESC];
 } skin_desc_t;
+
+/* ── Loaded asset entry (host-safe) ───────────────────────────────────────
+ *
+ * This struct holds only the fields needed for pure-logic operations such as
+ * deduplication (path lookup by string key) and type dispatch.  It contains
+ * no LVGL or ESP-IDF types, so it can be compiled on the host for unit tests.
+ *
+ * Firmware builds extend the per-asset runtime data in skin_asset_runtime_t
+ * (see skin_engine.h), keeping the two concerns separate.
+ */
+
+#define SKIN_ASSET_PATH_LEN 64
+
+typedef enum {
+	SKIN_ASSET_FONT  = 1,
+	SKIN_ASSET_IMAGE = 2,
+} skin_asset_type_t;
+
+typedef struct {
+	char              path[SKIN_ASSET_PATH_LEN]; /**< Relative path — dedup key */
+	skin_asset_type_t type;
+} skin_asset_t;
 
 #ifdef __cplusplus
 }

@@ -19,9 +19,15 @@
 #ifndef SKIN_ASSETS_H
 #define SKIN_ASSETS_H
 
+#include "skin_engine.h"
+#include "skin_types.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#ifdef ESP_PLATFORM
+#include "esp_err.h"
+#endif /* ESP_PLATFORM */
 
 #ifdef __cplusplus
 extern "C" {
