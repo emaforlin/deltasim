@@ -1,6 +1,8 @@
 #include "skin_engine.h"
 #include "esp_log.h"
 #include "render_engine.h"
+#include "skin_assets.h"
+#include "skin_parser.h"
 #include "skin_types.h"
 #include <stdbool.h>
 #include <stddef.h>
@@ -32,9 +34,68 @@ esp_err_t skin_engine_init(skin_engine_t *engine, render_engine_t *render,
 	return ESP_OK;
 }
 
+void skin_engine_unload(skin_engine_t *engine) {
+	if (!engine) {
+		return;
+	}
+	for (uint8_t i = 0; i < engine->asset_count; i++) {
+		skin_asset_free(&engine->assets[i]);
+	}
+	engine->asset_count     = 0;
+	engine->screen_count    = 0;
+	engine->loaded          = false;
+	/* fallback_active is cleared here so that a subsequent successful
+	 * skin_engine_load() starts from a clean state; it is set to true by the
+	 * (not-yet-implemented) fallback path when a built-in default skin is
+	 * activated instead of the user skin. */
+	engine->fallback_active = false;
+	ESP_LOGI(TAG, "Engine unloaded; all assets freed");
+}
+
+/**
+ * @brief Register a unique asset path in the engine's registry.
+ *
+ * If @p path already appears in the registry the existing index is returned
+ * and no new entry is created.  Returns -1 when the registry is full.
+ */
+static int engine_ensure_asset(skin_engine_t *engine, const char *path,
+							   skin_asset_type_t type) {
+	if (!path || path[0] == '\0') {
+		return -1;
+	}
+
+	/* Build a temporary skin_asset_t array for the host-testable lookup */
+	skin_asset_t bases[SKIN_MAX_ASSETS];
+	for (uint8_t i = 0; i < engine->asset_count; i++) {
+		bases[i] = engine->assets[i].base;
+	}
+
+	int idx = skin_asset_find(bases, engine->asset_count, path);
+	if (idx >= 0) {
+		return idx; /* already loaded – deduplicated */
+	}
+
+	if (engine->asset_count >= SKIN_MAX_ASSETS) {
+		ESP_LOGW(TAG, "Asset registry full; dropping '%s'", path);
+		return -1;
+	}
+
+	esp_err_t err = skin_asset_load(engine->skin_dir, path, type,
+									&engine->assets[engine->asset_count]);
+	if (err != ESP_OK) {
+		ESP_LOGE(TAG, "Failed to load asset '%s': 0x%x", path, err);
+		return -1;
+	}
+
+	int new_idx = (int)engine->asset_count;
+	engine->asset_count++;
+	return new_idx;
+}
+
 esp_err_t skin_engine_load(skin_engine_t *engine) {
-	if (!engine)
+	if (!engine) {
 		return ESP_ERR_INVALID_ARG;
+	}
 
 	/* Build path to skin.json */
 	char json_path[256];
@@ -66,11 +127,61 @@ esp_err_t skin_engine_load(skin_engine_t *engine) {
 	fclose(f);
 	json_buf[nread] = '\0';
 
-	/* Parse JSON*/
+	/* Parse JSON */
 	skin_desc_t *desc = (skin_desc_t *)malloc(sizeof(skin_desc_t));
 	if (!desc) {
 		free(json_buf);
 		return ESP_ERR_NO_MEM;
 	}
+
+	int parse_ret = skin_json_parse(json_buf, desc);
+	free(json_buf);
+
+	if (parse_ret != SKIN_PARSE_OK) {
+		ESP_LOGE(TAG, "skin.json parse error: %d", parse_ret);
+		free(desc);
+		return ESP_FAIL;
+	}
+
+	ESP_LOGI(TAG, "Parsed skin '%s': %u screen(s)", desc->name,
+			 desc->screen_count);
+
+	/* Scan widgets and load unique assets into PSRAM.
+	 * Any asset that fails to load (missing file, bad magic, OOM) causes the
+	 * entire load to abort; all already-allocated assets are freed via
+	 * skin_engine_unload() so no PSRAM is leaked. */
+	esp_err_t asset_err = ESP_OK;
+	for (uint8_t si = 0; si < desc->screen_count && asset_err == ESP_OK;
+		 si++) {
+		const skin_screen_desc_t *sc = &desc->screens[si];
+		for (uint8_t wi = 0; wi < sc->widget_count && asset_err == ESP_OK;
+			 wi++) {
+			const skin_widget_desc_t *w = &sc->widgets[wi];
+			if (w->type == SKIN_WIDGET_TYPE_LABEL &&
+				w->label.font_id[0] != '\0') {
+				if (engine_ensure_asset(engine, w->label.font_id,
+										SKIN_ASSET_FONT) < 0) {
+					asset_err = ESP_FAIL;
+				}
+			} else if (w->type == SKIN_WIDGET_TYPE_IMAGE &&
+					   w->image.src[0] != '\0') {
+				if (engine_ensure_asset(engine, w->image.src,
+										SKIN_ASSET_IMAGE) < 0) {
+					asset_err = ESP_FAIL;
+				}
+			}
+		}
+	}
+
+	free(desc);
+
+	if (asset_err != ESP_OK) {
+		ESP_LOGE(TAG, "Asset load failed; rolling back");
+		skin_engine_unload(engine);
+		return asset_err;
+	}
+
+	engine->loaded = true;
+	ESP_LOGI(TAG, "Skin loaded: %u asset(s) in PSRAM", engine->asset_count);
 	return ESP_OK;
 }

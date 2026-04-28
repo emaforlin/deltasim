@@ -207,6 +207,85 @@ void test_image_dims_little_endian_width(void) {
   TEST_ASSERT_EQUAL_UINT16(256, w);
 }
 
+/* ── skin_asset_find ────────────────────────────────────────────────────── */
+
+void test_asset_find_null_assets(void) {
+  TEST_ASSERT_EQUAL_INT(-1, skin_asset_find(NULL, 0, "fonts/a.bin"));
+}
+
+void test_asset_find_null_path(void) {
+  skin_asset_t assets[1];
+  strncpy(assets[0].path, "fonts/a.bin", SKIN_ASSET_PATH_LEN);
+  assets[0].type = SKIN_ASSET_FONT;
+  TEST_ASSERT_EQUAL_INT(-1, skin_asset_find(assets, 1, NULL));
+}
+
+void test_asset_find_zero_count(void) {
+  skin_asset_t assets[1];
+  strncpy(assets[0].path, "fonts/a.bin", SKIN_ASSET_PATH_LEN);
+  assets[0].type = SKIN_ASSET_FONT;
+  TEST_ASSERT_EQUAL_INT(-1, skin_asset_find(assets, 0, "fonts/a.bin"));
+}
+
+void test_asset_find_match_first(void) {
+  skin_asset_t assets[3];
+  strncpy(assets[0].path, "fonts/a.bin", SKIN_ASSET_PATH_LEN);
+  assets[0].type = SKIN_ASSET_FONT;
+  strncpy(assets[1].path, "fonts/b.bin", SKIN_ASSET_PATH_LEN);
+  assets[1].type = SKIN_ASSET_FONT;
+  strncpy(assets[2].path, "images/bg.bin", SKIN_ASSET_PATH_LEN);
+  assets[2].type = SKIN_ASSET_IMAGE;
+  TEST_ASSERT_EQUAL_INT(0, skin_asset_find(assets, 3, "fonts/a.bin"));
+}
+
+void test_asset_find_match_middle(void) {
+  skin_asset_t assets[3];
+  strncpy(assets[0].path, "fonts/a.bin", SKIN_ASSET_PATH_LEN);
+  assets[0].type = SKIN_ASSET_FONT;
+  strncpy(assets[1].path, "fonts/b.bin", SKIN_ASSET_PATH_LEN);
+  assets[1].type = SKIN_ASSET_FONT;
+  strncpy(assets[2].path, "images/bg.bin", SKIN_ASSET_PATH_LEN);
+  assets[2].type = SKIN_ASSET_IMAGE;
+  TEST_ASSERT_EQUAL_INT(1, skin_asset_find(assets, 3, "fonts/b.bin"));
+}
+
+void test_asset_find_match_last(void) {
+  skin_asset_t assets[3];
+  strncpy(assets[0].path, "fonts/a.bin", SKIN_ASSET_PATH_LEN);
+  assets[0].type = SKIN_ASSET_FONT;
+  strncpy(assets[1].path, "fonts/b.bin", SKIN_ASSET_PATH_LEN);
+  assets[1].type = SKIN_ASSET_FONT;
+  strncpy(assets[2].path, "images/bg.bin", SKIN_ASSET_PATH_LEN);
+  assets[2].type = SKIN_ASSET_IMAGE;
+  TEST_ASSERT_EQUAL_INT(2, skin_asset_find(assets, 3, "images/bg.bin"));
+}
+
+void test_asset_find_no_match(void) {
+  skin_asset_t assets[2];
+  strncpy(assets[0].path, "fonts/a.bin", SKIN_ASSET_PATH_LEN);
+  assets[0].type = SKIN_ASSET_FONT;
+  strncpy(assets[1].path, "fonts/b.bin", SKIN_ASSET_PATH_LEN);
+  assets[1].type = SKIN_ASSET_FONT;
+  TEST_ASSERT_EQUAL_INT(-1, skin_asset_find(assets, 2, "images/bg.bin"));
+}
+
+void test_asset_find_dedup_returns_existing(void) {
+  skin_asset_t assets[2];
+  strncpy(assets[0].path, "fonts/speed.bin", SKIN_ASSET_PATH_LEN);
+  assets[0].type = SKIN_ASSET_FONT;
+  strncpy(assets[1].path, "fonts/speed.bin", SKIN_ASSET_PATH_LEN);
+  assets[1].type = SKIN_ASSET_FONT;
+  /* Should return the first matching index */
+  TEST_ASSERT_EQUAL_INT(0, skin_asset_find(assets, 2, "fonts/speed.bin"));
+}
+
+void test_asset_find_empty_path_no_match(void) {
+  skin_asset_t assets[1];
+  strncpy(assets[0].path, "fonts/a.bin", SKIN_ASSET_PATH_LEN);
+  assets[0].type = SKIN_ASSET_FONT;
+  TEST_ASSERT_EQUAL_INT(-1, skin_asset_find(assets, 1, ""));
+}
+
 int main(void) {
   UNITY_BEGIN();
 
@@ -238,6 +317,17 @@ int main(void) {
   RUN_TEST(test_image_dims_bad_magic);
   RUN_TEST(test_image_dims_buffer_too_small);
   RUN_TEST(test_image_dims_little_endian_width);
+
+  /* asset find */
+  RUN_TEST(test_asset_find_null_assets);
+  RUN_TEST(test_asset_find_null_path);
+  RUN_TEST(test_asset_find_zero_count);
+  RUN_TEST(test_asset_find_match_first);
+  RUN_TEST(test_asset_find_match_middle);
+  RUN_TEST(test_asset_find_match_last);
+  RUN_TEST(test_asset_find_no_match);
+  RUN_TEST(test_asset_find_dedup_returns_existing);
+  RUN_TEST(test_asset_find_empty_path_no_match);
 
   return UNITY_END();
 }
