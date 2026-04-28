@@ -10,11 +10,16 @@
 #ifndef SKIN_ENGINE_H
 #define SKIN_ENGINE_H
 
-#include "esp_err.h"
-#include "lvgl.h"
-#include "render_engine.h"
 #include <stdbool.h>
 #include <stdint.h>
+
+#include "render_engine.h"
+#include "skin_types.h"
+
+#ifdef ESP_PLATFORM
+#include "esp_err.h"
+#include "lvgl.h"
+#endif /* ESP_PLATFORM */
 
 #ifdef __cplusplus
 extern "C" {
@@ -22,41 +27,37 @@ extern "C" {
 
 /* ── Capacity constants ────────────────────────────────────────────────── */
 
-#define SKIN_MAX_ASSETS 16
+#define SKIN_MAX_ASSETS  16
 #define SKIN_MAX_SCREENS 4
-#define SKIN_ASSET_PATH_LEN 64
 
-/* ── Asset types ───────────────────────────────────────────────────────── */
+#ifdef ESP_PLATFORM
 
-typedef enum {
-	SKIN_ASSET_FONT = 1,
-	SKIN_ASSET_IMAGE = 2,
-} skin_asset_type_t;
-
-/* ── Loaded asset entry ────────────────────────────────────────────────── */
-
+/* ── Firmware asset runtime ────────────────────────────────────────────────
+ *
+ * Extends the host-safe skin_asset_t (path + type, defined in skin_types.h)
+ * with LVGL-specific runtime data that only exists on the target firmware.
+ */
 typedef struct {
-	char path[SKIN_ASSET_PATH_LEN]; /**< Relative path (registry key) */
-	void *psram_buf;				/**< PSRAM allocation             */
-	size_t size;					/**< Allocation size in bytes     */
-	skin_asset_type_t type;
+	skin_asset_t base;				/**< Path + type — shared with host */
+	void        *psram_buf;			/**< PSRAM allocation              */
+	size_t       size;				/**< Allocation size in bytes      */
 	union {
 		const lv_font_t *font;
-		lv_image_dsc_t img_dsc;
+		lv_image_dsc_t   img_dsc;
 	};
-} skin_asset_t;
+} skin_asset_runtime_t;
 
 /* ── Engine context ────────────────────────────────────────────────────── */
 
 typedef struct {
-	render_engine_t *render; /**< Borrowed; not owned           */
-	char skin_dir[128];		 /**< e.g. /sdcard/skins/default    */
-	lv_obj_t *screens[SKIN_MAX_SCREENS];
-	uint8_t screen_count;
-	skin_asset_t assets[SKIN_MAX_ASSETS];
-	uint8_t asset_count;
-	bool loaded;
-	bool fallback_active;
+	render_engine_t      *render; /**< Borrowed; not owned           */
+	char                  skin_dir[128]; /**< e.g. /sdcard/skins/default    */
+	lv_obj_t             *screens[SKIN_MAX_SCREENS];
+	uint8_t               screen_count;
+	skin_asset_runtime_t  assets[SKIN_MAX_ASSETS];
+	uint8_t               asset_count;
+	bool                  loaded;
+	bool                  fallback_active;
 } skin_engine_t;
 
 /* ── Public API ────────────────────────────────────────────────────────── */
@@ -88,6 +89,8 @@ esp_err_t skin_engine_init(skin_engine_t *engine, render_engine_t *render,
  * @return ESP_OK on success.
  */
 esp_err_t skin_engine_load(skin_engine_t *engine);
+
+#endif /* ESP_PLATFORM */
 
 #ifdef __cplusplus
 }

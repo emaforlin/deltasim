@@ -34,6 +34,16 @@ static void make_image_header(uint8_t *buf, uint16_t w, uint16_t h) {
   buf[7] = (uint8_t)((h >> 8) & 0xFF);
 }
 
+/** Build n skin_asset_t elements with the given type and magic_generator */
+// static void create_assets_pool(skin_asset_t *assets, size_t n, skin_type_t
+// type,
+//                                void (*magic_generator)(uint8_t *buf)) {
+//   for (size_t i = 0; i < n; i++) {
+//     magic_generator(assets[i].data);
+//     assets[i].type = type;
+//   }
+// }
+
 /* ── skin_font_magic_valid ──────────────────────────────────────────────── */
 void test_font_magic_valid_correct(void) {
   uint8_t buf[8];
