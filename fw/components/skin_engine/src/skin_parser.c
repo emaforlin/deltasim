@@ -193,5 +193,7 @@ int skin_json_parse(const char *json_str, skin_desc_t *out) {
 			parse_widget(cJSON_GetArrayItem(jwidgets, wi), &sc->widgets[wi]);
 		}
 	}
+
+	cJSON_Delete(root);
 	return SKIN_PARSE_OK;
 }
