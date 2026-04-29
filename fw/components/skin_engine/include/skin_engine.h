@@ -90,6 +90,17 @@ esp_err_t skin_engine_init(skin_engine_t *engine, render_engine_t *render,
  */
 esp_err_t skin_engine_load(skin_engine_t *engine);
 
+/**
+ * @brief Release all PSRAM asset buffers and reset the engine state.
+ *
+ * Safe to call on a partially-loaded or already-unloaded engine.
+ * Does not destroy LVGL objects (those should be cleaned up by the caller
+ * before calling this function).
+ *
+ * @param engine  The engine context to unload.
+ */
+void skin_engine_unload(skin_engine_t *engine);
+
 #endif /* ESP_PLATFORM */
 
 #ifdef __cplusplus

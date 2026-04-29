@@ -51,6 +51,9 @@ extern "C" {
 /** Minimum buffer length to check font magic. */
 #define SKIN_FONT_HEADER_SIZE 4U
 
+/** Maximum allowed asset file size (2 MiB). */
+#define SKIN_ASSET_MAX_SIZE (2U * 1024U * 1024U)
+
 /**
  * @brief Check whether a buffer starts with the font magic bytes ("LVGF").
  *
@@ -86,6 +89,59 @@ bool skin_image_magic_valid(const uint8_t *buf, size_t len);
  */
 bool skin_image_read_dims(const uint8_t *buf, size_t len, uint16_t *w_out,
 						  uint16_t *h_out);
+
+/**
+ * @brief Search an asset registry for an entry matching @p path.
+ *
+ * Scans the first @p count elements of @p assets for an exact path match.
+ * Safe to call with @p assets == NULL when @p count == 0.
+ *
+ * @param assets  Array of skin_asset_t descriptors.
+ * @param count   Number of valid entries in @p assets.
+ * @param path    NUL-terminated relative path to search for.
+ * @return Index >= 0 of the matching entry, or -1 if not found.
+ */
+int skin_asset_find(const skin_asset_t *assets, size_t count, const char *path);
+
+#ifdef ESP_PLATFORM
+
+/**
+ * @brief Load one binary asset from the SD card into PSRAM.
+ *
+ * Steps performed:
+ *   1. Builds the full path: @p skin_dir / @p rel_path.
+ *   2. Opens the file; validates size (>= header size, <= SKIN_ASSET_MAX_SIZE).
+ *   3. Allocates a PSRAM buffer with heap_caps_malloc(MALLOC_CAP_SPIRAM) and
+ *      reads the entire file into it.
+ *   4. Validates the magic header according to @p type.
+ *   5. For images: reads width/height into runtime->img_dsc.
+ *   6. Stores buffer pointer, size, path, and type in @p runtime.
+ *
+ * On any error all open handles and partial allocations are released before
+ * returning.
+ *
+ * @param skin_dir  Absolute base directory (e.g. "/sdcard/skins/default").
+ * @param rel_path  Path to the binary file relative to @p skin_dir.
+ * @param type      SKIN_ASSET_FONT or SKIN_ASSET_IMAGE.
+ * @param runtime   Pre-allocated output struct; populated on success.
+ * @return ESP_OK on success, ESP_ERR_INVALID_ARG / ESP_ERR_NOT_FOUND /
+ *         ESP_ERR_INVALID_SIZE / ESP_ERR_NO_MEM / ESP_FAIL on error.
+ */
+esp_err_t skin_asset_load(const char *skin_dir, const char *rel_path,
+						  skin_asset_type_t type,
+						  skin_asset_runtime_t *runtime);
+
+/**
+ * @brief Release the PSRAM buffer associated with a runtime asset.
+ *
+ * Safe to call when @p runtime->psram_buf is already NULL (no-op).
+ * Sets psram_buf to NULL and size to 0 after freeing.
+ *
+ * @param runtime  The asset entry to free.
+ */
+void skin_asset_free(skin_asset_runtime_t *runtime);
+
+#endif /* ESP_PLATFORM */
 
 #ifdef __cplusplus
 }
