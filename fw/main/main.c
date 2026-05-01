@@ -1,5 +1,7 @@
+#include "components/skin_engine/include/skin_engine.h"
 #include "driver/uart.h"
 #include "esp_log.h"
+#include "esp_log_level.h"
 #include "esp_private/esp_clk.h"
 #include "i2c.h"
 #include "io_extension.h"
@@ -8,11 +10,15 @@
 #include "render_formatters.h"
 #include "rgb_lcd_port.h"
 #include "screens/ui_Bench1.h"
+#include "sd.h"
 #include "telemetry_consumer.h"
 #include "telemetry_protocol.h"
 #include "ui.h"
+#include <dirent.h>
 #include <stddef.h>
 #include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
 
 static const char *TAG = "MAIN";
 static const char *UART_TASK_TAG = "UART_READ";
@@ -20,7 +26,7 @@ static const char *UI_TASK_TAG = "UI_UPDATE";
 
 #define ECHO_UART_PORT_NUM UART_NUM_0 // Use a different UART port than UART0
 #define UART_TASK_STACK_SIZE 4096
-#define UI_TASK_STACK_SIZE 8192
+#define UI_TASK_STACK_SIZE 16384
 #define SERIAL_BUF_SIZE 256
 
 void uart_task(void *pvParameters) {
@@ -108,97 +114,88 @@ void uart_task(void *pvParameters) {
 	uart_driver_delete(ECHO_UART_PORT_NUM);
 }
 
-static void update_lv_label(render_target_t target, const char *new_text) {
-	if (target) {
-		lv_label_set_text((lv_obj_t *)target, new_text);
-	}
-}
-
 void ui_task(void *pvParameters) {
-	ESP_LOGI(UI_TASK_TAG, "UI task started");
-
-	// // 1. Init UI
-	if (lvgl_port_lock(-1)) {
-		ui_init();
-		lvgl_port_unlock();
-	}
-
-	// 2. Register bindings
 	render_engine_t engine;
 	render_engine_init(&engine);
 
-	render_engine_bind(&engine, uic_RPMVal, TELEM_PKT_POWERTRAIN, fmt_uint16,
-					   (const void *)offsetof(telemetry_powertrain_t, rpm),
-					   update_lv_label);
-	render_engine_bind(
-		&engine, uic_SpeedVal, TELEM_PKT_POWERTRAIN, fmt_float0,
-		(const void *)offsetof(telemetry_powertrain_t, speed_kph),
-		update_lv_label);
-	render_engine_bind(&engine, uic_GearVal, TELEM_PKT_POWERTRAIN, fmt_gear,
-					   NULL, update_lv_label);
-	render_engine_bind(
-		&engine, uic_GasVal, TELEM_PKT_POWERTRAIN, fmt_uint8,
-		(const void *)offsetof(telemetry_powertrain_t, throttle_pct),
-		update_lv_label);
-	render_engine_bind(
-		&engine, uic_BrakeVal, TELEM_PKT_POWERTRAIN, fmt_uint8,
-		(const void *)offsetof(telemetry_powertrain_t, brake_pct),
-		update_lv_label);
-	render_engine_bind(
-		&engine, uic_ClutchVal, TELEM_PKT_POWERTRAIN, fmt_uint8,
-		(const void *)offsetof(telemetry_powertrain_t, clutch_pct),
-		update_lv_label);
-	render_engine_bind(&engine, uic_FuelVal, TELEM_PKT_POWERTRAIN, fmt_float1,
-					   (const void *)offsetof(telemetry_powertrain_t, fuel_kg),
-					   update_lv_label);
-	render_engine_bind(
-		&engine, uic_WaterTVal, TELEM_PKT_POWERTRAIN, fmt_float1,
-		(const void *)offsetof(telemetry_powertrain_t, water_temp_c),
-		update_lv_label);
+	skin_engine_t skin;
+	skin_engine_init(&skin, &engine, "/sdcard/skins/test");
 
-	// 3. Loop
-	while (1) {
-		bool needs_render = false;
-
-		telemetry_powertrain_t powertrain;
-		if (telemetry_consumer_get_powertrain(&powertrain)) {
-			needs_render = true;
-		}
-
-		telemetry_session_t session;
-		if (telemetry_consumer_get_session(&session)) {
-			needs_render = true;
-		}
-
-		telemetry_electronics_t electronics;
-		if (telemetry_consumer_get_electronics(&electronics)) {
-			needs_render = true;
-		}
-
-		if (needs_render && lvgl_port_lock(10)) {
-			render_engine_update(&engine, TELEM_PKT_POWERTRAIN, &powertrain);
-			render_engine_update(&engine, TELEM_PKT_SESSION, &session);
-			render_engine_update(&engine, TELEM_PKT_ELECTRONICS, &electronics);
-			lvgl_port_unlock();
-		}
-
-		vTaskDelay(pdMS_TO_TICKS(10));
+	if (skin_engine_load(&skin) != ESP_OK) {
+		ESP_LOGE(UI_TASK_TAG, "Skin load failed; no fallback implemented");
+		// skin_engine_fallback(&skin);
 	}
+
+	// FreeRTOS tasks must never return. Deleting self after init work is done.
+	vTaskDelete(NULL);
+}
+
+static void sd_print_directory(const char *path) {
+	DIR *dir = opendir(path);
+	if (!dir) {
+		ESP_LOGE(TAG, "Failed to open directory %s", path);
+		return;
+	}
+
+	struct dirent *entry;
+	while ((entry = readdir(dir)) != NULL) {
+		// Ignore '.' and '..'
+		if (strcmp(entry->d_name, ".") == 0 ||
+			strcmp(entry->d_name, "..") == 0) {
+			continue;
+		}
+
+		size_t path_len = strlen(path);
+		size_t name_len = strlen(entry->d_name);
+		size_t full_len = path_len + name_len + 2;
+		char *full_path = malloc(full_len);
+		if (!full_path) {
+			ESP_LOGE(TAG, "Failed to allocate memory for path");
+			continue;
+		}
+
+		sprintf(full_path, "%s/%s", path, entry->d_name);
+
+		struct stat entry_stat;
+		if (stat(full_path, &entry_stat) == 0) {
+			if (S_ISDIR(entry_stat.st_mode)) {
+				ESP_LOGI(TAG, "DIR : %s", full_path);
+				sd_print_directory(full_path);
+			} else {
+				ESP_LOGI(TAG, "FILE: %s (%ld bytes)", full_path,
+						 entry_stat.st_size);
+			}
+		} else {
+			ESP_LOGE(TAG, "Failed to stat %s", full_path);
+		}
+
+		free(full_path);
+	}
+	closedir(dir);
 }
 
 void app_main(void) {
-	esp_log_level_set("*", ESP_LOG_NONE);
-	ESP_LOGI(TAG, "Frecuencia Crystal: %d MHz\n", esp_clk_xtal_freq());
-	ESP_LOGI(TAG, "Frecuencia APB: %d Hz\n", esp_clk_apb_freq());
+	esp_log_level_set("*", ESP_LOG_INFO);
+	// ESP_LOGI(TAG, "Frecuencia Crystal: %d MHz\n", esp_clk_xtal_freq());
+	// ESP_LOGI(TAG, "Frecuencia APB: %d Hz\n", esp_clk_apb_freq());
 
-	// 1. Initialize telemetry consumer
-	ESP_LOGI(TAG, "Initializing telemetry consumer...");
-	telemetry_consumer_init();
+	// // 1. Initialize telemetry consumer
+	// ESP_LOGI(TAG, "Initializing telemetry consumer...");
+	// telemetry_consumer_init();
 
 	// 2. Initialize hardware peripherals
 	ESP_LOGI(TAG, "Initializing I2C and IO expander...");
 	DEV_I2C_Init();
 	IO_EXTENSION_Init();
+
+	ESP_LOGI(TAG, "Initializing SD card...");
+	if (sd_mmc_init() != ESP_OK) {
+		ESP_LOGW(TAG, "SD card not available; will use fallback skin");
+		sd_print_directory("/sdcard");
+	} else {
+		ESP_LOGI(TAG, "SD card initialized");
+		sd_print_directory("/sdcard");
+	}
 
 	// 3. Initialize display hardware
 	ESP_LOGI(TAG, "Initializing RGB LCD...");
@@ -213,9 +210,9 @@ void app_main(void) {
 	vTaskDelay(pdMS_TO_TICKS(100));
 
 	// 5. Create tasks
-	ESP_LOGI(TAG, "Creating UART task (Core 0, Priority 10)...");
-	xTaskCreatePinnedToCore(uart_task, "uart_task", UART_TASK_STACK_SIZE, NULL,
-							10, NULL, 0);
+	// ESP_LOGI(TAG, "Creating UART task (Core 0, Priority 10)...");
+	// xTaskCreatePinnedToCore(uart_task, "uart_task", UART_TASK_STACK_SIZE,
+	// NULL, 						10, NULL, 0);
 
 	ESP_LOGI(TAG, "Creating UI task (Core 1, Priority 5)...");
 	xTaskCreatePinnedToCore(ui_task, "ui_task", UI_TASK_STACK_SIZE, NULL, 5,

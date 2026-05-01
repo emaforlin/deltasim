@@ -1,14 +1,19 @@
 #include "skin_engine.h"
 #include "esp_log.h"
+#include "lvgl_port.h"
 #include "render_engine.h"
 #include "skin_assets.h"
+#include "skin_builder.h"
 #include "skin_parser.h"
 #include "skin_types.h"
+#include <dirent.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #ifdef CONFIG_SPIRAM
 #include "esp_heap_caps.h"
@@ -41,9 +46,9 @@ void skin_engine_unload(skin_engine_t *engine) {
 	for (uint8_t i = 0; i < engine->asset_count; i++) {
 		skin_asset_free(&engine->assets[i]);
 	}
-	engine->asset_count     = 0;
-	engine->screen_count    = 0;
-	engine->loaded          = false;
+	engine->asset_count = 0;
+	engine->screen_count = 0;
+	engine->loaded = false;
 	/* fallback_active is cleared here so that a subsequent successful
 	 * skin_engine_load() starts from a clean state; it is set to true by the
 	 * (not-yet-implemented) fallback path when a built-in default skin is
@@ -101,10 +106,20 @@ esp_err_t skin_engine_load(skin_engine_t *engine) {
 	char json_path[256];
 	snprintf(json_path, sizeof(json_path), "%s/skin.json", engine->skin_dir);
 
+	/* Diagnostic: log whether the directory and file are reachable */
+	struct stat st;
+	ESP_LOGI(TAG, "Skin dir OK: %s", engine->skin_dir);
+
+	if (stat(json_path, &st) != 0) {
+		ESP_LOGE(TAG, "Skin file not found: %s", json_path);
+		return ESP_ERR_NOT_FOUND;
+	}
+	ESP_LOGI(TAG, "Skin file OK (size: %ld): %s", (long)st.st_size, json_path);
+
 	/* Read file into heap buffer */
 	FILE *f = fopen(json_path, "r");
 	if (!f) {
-		ESP_LOGE(TAG, "Cannot open %s", json_path);
+		ESP_LOGE(TAG, "Cannot open %s (errno: %d)", json_path, errno);
 		return ESP_ERR_NOT_FOUND;
 	}
 
@@ -151,8 +166,7 @@ esp_err_t skin_engine_load(skin_engine_t *engine) {
 	 * entire load to abort; all already-allocated assets are freed via
 	 * skin_engine_unload() so no PSRAM is leaked. */
 	esp_err_t asset_err = ESP_OK;
-	for (uint8_t si = 0; si < desc->screen_count && asset_err == ESP_OK;
-		 si++) {
+	for (uint8_t si = 0; si < desc->screen_count && asset_err == ESP_OK; si++) {
 		const skin_screen_desc_t *sc = &desc->screens[si];
 		for (uint8_t wi = 0; wi < sc->widget_count && asset_err == ESP_OK;
 			 wi++) {
@@ -173,13 +187,25 @@ esp_err_t skin_engine_load(skin_engine_t *engine) {
 		}
 	}
 
-	free(desc);
-
 	if (asset_err != ESP_OK) {
 		ESP_LOGE(TAG, "Asset load failed; rolling back");
+		free(desc);
 		skin_engine_unload(engine);
 		return asset_err;
 	}
+
+	lvgl_port_lock(-1);
+
+	if (!skin_builder_build_ui(engine, desc)) {
+		ESP_LOGE(TAG, "Failed to build UI widgets");
+		free(desc);
+		skin_engine_unload(engine);
+		return ESP_FAIL;
+	}
+	lv_screen_load(engine->screens[0]);
+	lvgl_port_unlock();
+
+	free(desc);
 
 	engine->loaded = true;
 	ESP_LOGI(TAG, "Skin loaded: %u asset(s) in PSRAM", engine->asset_count);
