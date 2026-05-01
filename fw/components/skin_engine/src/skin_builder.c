@@ -1,0 +1,89 @@
+#include "skin_builder.h"
+#include "components/lvgl_port/lvgl_port.h"
+#include "core/lv_obj_pos.h"
+#include "misc/lv_style.h"
+#include "misc/lv_text.h"
+#include "misc/lv_types.h"
+#include "skin_types.h"
+#include <stdint.h>
+
+static inline lv_color_t skin_color_to_lv(skin_color_t c) {
+	return lv_color_make(c.r, c.g, c.b);
+}
+
+static inline lv_text_align_t skin_align_to_lv(skin_align_t align) {
+	switch (align) {
+	case SKIN_ALIGN_LEFT:
+		return LV_TEXT_ALIGN_LEFT;
+	case SKIN_ALIGN_CENTER:
+		return LV_TEXT_ALIGN_CENTER;
+	case SKIN_ALIGN_RIGHT:
+		return LV_TEXT_ALIGN_RIGHT;
+	default:
+		return LV_TEXT_ALIGN_AUTO;
+	}
+}
+
+void build_screen(const skin_screen_desc_t *desc, lv_obj_t *parent,
+				  uint16_t res_w, uint16_t res_h) {
+	lv_obj_set_size(parent, res_w, res_h);
+	lv_obj_set_style_bg_color(parent, skin_color_to_lv(desc->bg_color),
+							  0); // Alpha channel hardcoded to 0 for screens
+}
+
+void build_label_widget(const skin_widget_desc_t *desc, lv_obj_t *parent) {
+	lv_obj_set_style_text_color(parent, skin_color_to_lv(desc->label.text_color), 0);
+	lv_obj_set_style_text_align(parent, skin_align_to_lv(desc->label.align), 0);
+	
+	lv_label_set_text(parent, desc->label.static_text);
+}
+
+void build_widget(const skin_widget_desc_t *desc, lv_obj_t *parent) {
+	lv_obj_t *widget = NULL;
+
+	switch (desc->type) {
+	case SKIN_WIDGET_TYPE_LABEL:
+		widget = lv_label_create(parent);
+		build_label_widget(desc, widget);
+		break;
+	case SKIN_WIDGET_TYPE_RECT:
+		widget = lv_obj_create(parent);
+		break;
+	case SKIN_WIDGET_TYPE_IMAGE:
+		// widget = lv_image_create(parent);
+		break;
+	default:
+		break;
+	}
+
+	if (widget) {
+		lv_obj_set_x(widget, desc->x);
+		lv_obj_set_y(widget, desc->y);
+		lv_obj_set_width(widget, desc->w);
+		lv_obj_set_height(widget, desc->h);
+		lv_obj_set_style_opa(widget, desc->opacity, 0);
+	}
+}
+
+bool skin_builder_build_ui(skin_engine_t *engine, skin_desc_t *desc) {
+	if (!desc || !engine) {
+		return false;
+	}
+	
+	engine->screen_count = desc->screen_count;
+
+	for (uint8_t sc = 0; sc < desc->screen_count; sc++) {
+		lv_obj_t *screen = lv_obj_create(NULL);
+		engine->screens[sc] = screen;
+
+		// Build the screen
+		build_screen(&desc->screens[sc], screen, desc->res_w, desc->res_h);
+
+		// Build the widgets
+		for (uint8_t wd = 0; wd < desc->screens[sc].widget_count; wd++) {
+			build_widget(&desc->screens[sc].widgets[wd], screen);
+		}
+	}
+
+	return true;
+}
