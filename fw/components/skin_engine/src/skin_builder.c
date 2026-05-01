@@ -32,10 +32,19 @@ void build_screen(const skin_screen_desc_t *desc, lv_obj_t *parent,
 }
 
 void build_label_widget(const skin_widget_desc_t *desc, lv_obj_t *parent) {
-	lv_obj_set_style_text_color(parent, skin_color_to_lv(desc->label.text_color), 0);
+	lv_obj_set_style_text_color(parent,
+								skin_color_to_lv(desc->label.text_color), 0);
 	lv_obj_set_style_text_align(parent, skin_align_to_lv(desc->label.align), 0);
-	
+
 	lv_label_set_text(parent, desc->label.static_text);
+}
+
+void build_rect_widget(const skin_widget_desc_t *desc, lv_obj_t *parent) {
+	lv_obj_set_style_bg_color(parent, skin_color_to_lv(desc->rect.bg_color), 0);
+	lv_obj_set_style_border_color(parent,
+								  skin_color_to_lv(desc->rect.border_color), 0);
+	lv_obj_set_style_border_width(parent, desc->rect.border_width, 0);
+	lv_obj_set_style_radius(parent, desc->rect.border_radius, 0);
 }
 
 void build_widget(const skin_widget_desc_t *desc, lv_obj_t *parent) {
@@ -48,6 +57,7 @@ void build_widget(const skin_widget_desc_t *desc, lv_obj_t *parent) {
 		break;
 	case SKIN_WIDGET_TYPE_RECT:
 		widget = lv_obj_create(parent);
+		build_rect_widget(desc, widget);
 		break;
 	case SKIN_WIDGET_TYPE_IMAGE:
 		// widget = lv_image_create(parent);
@@ -69,7 +79,7 @@ bool skin_builder_build_ui(skin_engine_t *engine, skin_desc_t *desc) {
 	if (!desc || !engine) {
 		return false;
 	}
-	
+
 	engine->screen_count = desc->screen_count;
 
 	for (uint8_t sc = 0; sc < desc->screen_count; sc++) {
