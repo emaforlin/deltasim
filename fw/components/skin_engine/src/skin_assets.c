@@ -125,17 +125,12 @@ esp_err_t skin_asset_load(const char *skin_dir, const char *rel_path,
 			heap_caps_free(buf);
 			return ESP_ERR_INVALID_ARG;
 		}
-	} else {
+	} else if (type == SKIN_ASSET_IMAGE) {
 		if (!skin_image_magic_valid((const uint8_t *)buf, nread)) {
 			ESP_LOGE(TAG, "Invalid image magic in '%s'", full_path);
 			heap_caps_free(buf);
 			return ESP_ERR_INVALID_ARG;
 		}
-
-		/* Populate image descriptor; pixel data follows the 12-byte header */
-		memcpy(&runtime->img_dsc.header, buf, SKIN_IMAGE_HEADER_SIZE);
-		runtime->img_dsc.data = (const uint8_t *)buf + SKIN_IMAGE_HEADER_SIZE;
-		runtime->img_dsc.data_size = nread - SKIN_IMAGE_HEADER_SIZE;
 	}
 
 	runtime->psram_buf = buf;
@@ -155,6 +150,12 @@ void skin_asset_free(skin_asset_runtime_t *runtime) {
 	}
 	ESP_LOGI(TAG, "Freeing asset '%s' (%zu bytes)", runtime->base.path,
 			 runtime->size);
+
+	if (runtime->base.type == SKIN_ASSET_FONT && runtime->font) {
+		lv_binfont_destroy((lv_font_t *)runtime->font);
+		runtime->font = NULL;
+	}
+
 	heap_caps_free(runtime->psram_buf);
 	runtime->psram_buf = NULL;
 	runtime->size = 0;
