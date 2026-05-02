@@ -119,7 +119,7 @@ void ui_task(void *pvParameters) {
 	render_engine_init(&engine);
 
 	skin_engine_t skin;
-	skin_engine_init(&skin, &engine, "/sdcard/skins/test");
+	skin_engine_init(&skin, &engine, "/sdcard/skins/mvp");
 
 	if (skin_engine_load(&skin) != ESP_OK) {
 		ESP_LOGE(UI_TASK_TAG, "Skin load failed; no fallback implemented");
@@ -175,7 +175,7 @@ static void sd_print_directory(const char *path) {
 }
 
 void app_main(void) {
-	esp_log_level_set("*", ESP_LOG_INFO);
+	esp_log_level_set("*", ESP_LOG_DEBUG);
 	// ESP_LOGI(TAG, "Frecuencia Crystal: %d MHz\n", esp_clk_xtal_freq());
 	// ESP_LOGI(TAG, "Frecuencia APB: %d Hz\n", esp_clk_apb_freq());
 
