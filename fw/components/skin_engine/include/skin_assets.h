@@ -3,17 +3,25 @@
  * @brief Validation helpers for compiled font and image binary assets.
  *
  *
- *   Font (.bin):
+ *   Font (.bin, LVGL 9 format):
  *     Offset  Size  Field
- *     0       4     Magic: 'L','V','G','F'
- *     4       ...   lv_font_t struct data
+ *     0       4     Length of head section (uint32)
+ *     4       4     Magic: 'h','e','a','d'
+ *     8       ...   font_header_bin_t struct data
  *
- *   Image (.bin):
+ *   Image (.bin, LVGL 9 format):
  *     Offset  Size  Field
- *     0       4     Magic: 'L','V','G','I'
+ *     0       1     Magic: 0x19
+ *     1       1     Color format
+ *     2       2     Flags
  *     4       2     Width  (uint16, little-endian)
  *     6       2     Height (uint16, little-endian)
- *     8       w*h*2 RGB565 pixel data (little-endian per pixel)
+ *     8       2     Stride
+ *     10      2     Reserved
+ *     12      ...   Pixel data
+ *
+ * Note: Fonts remain unchanged here, assuming LVGF is custom or LVGL 8
+ * compatible format.
  */
 
 #ifndef SKIN_ASSETS_H
@@ -33,34 +41,33 @@
 extern "C" {
 #endif
 
-/** Expected first 4 bytes of a compiled font binary ("LVGF"). */
-#define SKIN_FONT_MAGIC_0 'L'
-#define SKIN_FONT_MAGIC_1 'V'
-#define SKIN_FONT_MAGIC_2 'G'
-#define SKIN_FONT_MAGIC_3 'F'
+/** Expected magic string for LVGL 9 font binary (starts at offset 4). */
+#define SKIN_FONT_MAGIC_0 'h'
+#define SKIN_FONT_MAGIC_1 'e'
+#define SKIN_FONT_MAGIC_2 'a'
+#define SKIN_FONT_MAGIC_3 'd'
 
-/** Expected first 4 bytes of a compiled image binary ("LVGI"). */
-#define SKIN_IMAGE_MAGIC_0 'L'
-#define SKIN_IMAGE_MAGIC_1 'V'
-#define SKIN_IMAGE_MAGIC_2 'G'
-#define SKIN_IMAGE_MAGIC_3 'I'
+/** Expected first byte of a compiled image binary (LVGL 9 magic). */
+#define SKIN_IMAGE_MAGIC 0x19
 
-/** Minimum buffer length to hold the full image header (magic + w + h). */
-#define SKIN_IMAGE_HEADER_SIZE 8U
+/** Minimum buffer length to hold the full image header in LVGL 9. */
+#define SKIN_IMAGE_HEADER_SIZE 12U
 
-/** Minimum buffer length to check font magic. */
-#define SKIN_FONT_HEADER_SIZE 4U
+/** Minimum buffer length to check font magic (4 bytes length + 4 bytes "head").
+ */
+#define SKIN_FONT_HEADER_SIZE 8U
 
 /** Maximum allowed asset file size (2 MiB). */
 #define SKIN_ASSET_MAX_SIZE (2U * 1024U * 1024U)
 
 /**
- * @brief Check whether a buffer starts with the font magic bytes ("LVGF").
+ * @brief Check whether a buffer contains the font magic bytes ("head" at offset
+ * 4).
  *
  * @param buf  Pointer to the start of the binary buffer.
  * @param len  Number of bytes available in @p buf.
  * @return true  if the magic is present.
- * @return false if @p buf is NULL, @p len < 4, or the magic doesn't match.
+ * @return false if @p buf is NULL, @p len < 8, or the magic doesn't match.
  */
 bool skin_font_magic_valid(const uint8_t *buf, size_t len);
 
@@ -77,8 +84,8 @@ bool skin_image_magic_valid(const uint8_t *buf, size_t len);
 /**
  * @brief Read width and height from an image binary header.
  *
- * The fields are stored at offsets 4 (width) and 6 (height), each as a
- * 2-byte little-endian unsigned integer.
+ * The fields for LVGL 9 image binaries are stored at offsets 4 (width) and
+ * 6 (height), each as a 2-byte little-endian unsigned integer.
  *
  * @param buf    Buffer containing at least SKIN_IMAGE_HEADER_SIZE bytes.
  * @param len    Buffer length.

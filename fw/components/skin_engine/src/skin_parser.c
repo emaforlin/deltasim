@@ -1,9 +1,12 @@
 #include "skin_parser.h"
 #include "cJSON.h"
+#include "esp_log.h"
 #include "skin_color.h"
 #include "skin_types.h"
 #include <stdint.h>
 #include <string.h>
+
+static const char *SKIN_PARSER_TAG = "SKIN_PARSER";
 
 /* ── Helpers ────────────────────────────────────────────────────────────── */
 static void safe_strncpy(char *dst, const char *src, size_t n) {
@@ -58,6 +61,7 @@ static void parse_widget(const cJSON *jw, skin_widget_desc_t *w) {
 	const char *tstr =
 		(cJSON_IsString(jtype) && jtype->valuestring) ? jtype->valuestring : "";
 
+	ESP_LOGD(SKIN_PARSER_TAG, "Widget type: %s", tstr);
 	if (strcmp(tstr, "label") == 0) {
 		w->type = SKIN_WIDGET_TYPE_LABEL;
 
@@ -70,6 +74,10 @@ static void parse_widget(const cJSON *jw, skin_widget_desc_t *w) {
 
 		w->label.text_color = parse_color_field(jw, "text_color");
 		w->label.align = parse_align(jw, "align");
+
+		ESP_LOGD(SKIN_PARSER_TAG, "Label font_id: %s", w->label.font_id);
+		ESP_LOGD(SKIN_PARSER_TAG, "Label text_color: %d", w->label.text_color);
+		ESP_LOGD(SKIN_PARSER_TAG, "Label align: %d", w->label.align);
 
 		/** Bind */
 		const cJSON *jbind = cJSON_GetObjectItemCaseSensitive(jw, "binding");

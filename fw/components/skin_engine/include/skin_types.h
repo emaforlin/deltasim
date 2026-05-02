@@ -119,12 +119,12 @@ typedef struct {
 #define SKIN_ASSET_PATH_LEN 64
 
 typedef enum {
-	SKIN_ASSET_FONT  = 1,
+	SKIN_ASSET_FONT = 1,
 	SKIN_ASSET_IMAGE = 2,
 } skin_asset_type_t;
 
 typedef struct {
-	char              path[SKIN_ASSET_PATH_LEN]; /**< Relative path — dedup key */
+	char path[SKIN_ASSET_PATH_LEN]; /**< Relative path — dedup key */
 	skin_asset_type_t type;
 } skin_asset_t;
 
