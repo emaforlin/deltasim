@@ -6,8 +6,9 @@ bool skin_font_magic_valid(const uint8_t *buf, size_t len) {
 		return false;
 	}
 
-	return (buf[0] == SKIN_FONT_MAGIC_0 && buf[1] == SKIN_FONT_MAGIC_1 &&
-			buf[2] == SKIN_FONT_MAGIC_2 && buf[3] == SKIN_FONT_MAGIC_3);
+	/* LVGL 9 binfont starts with 4-byte length, then 'h' 'e' 'a' 'd' */
+	return (buf[4] == SKIN_FONT_MAGIC_0 && buf[5] == SKIN_FONT_MAGIC_1 &&
+			buf[6] == SKIN_FONT_MAGIC_2 && buf[7] == SKIN_FONT_MAGIC_3);
 }
 
 bool skin_image_magic_valid(const uint8_t *buf, size_t len) {
@@ -15,8 +16,7 @@ bool skin_image_magic_valid(const uint8_t *buf, size_t len) {
 		return false;
 	}
 
-	return (buf[0] == SKIN_IMAGE_MAGIC_0 && buf[1] == SKIN_IMAGE_MAGIC_1 &&
-			buf[2] == SKIN_IMAGE_MAGIC_2 && buf[3] == SKIN_IMAGE_MAGIC_3);
+	return (buf[0] == SKIN_IMAGE_MAGIC);
 }
 
 bool skin_image_read_dims(const uint8_t *buf, size_t len, uint16_t *w_out,
@@ -86,7 +86,7 @@ esp_err_t skin_asset_load(const char *skin_dir, const char *rel_path,
 
 	/* Size validation */
 	size_t min_size = (type == SKIN_ASSET_FONT) ? SKIN_FONT_HEADER_SIZE
-												 : SKIN_IMAGE_HEADER_SIZE;
+												: SKIN_IMAGE_HEADER_SIZE;
 	if (fsize <= 0 || (size_t)fsize < min_size) {
 		ESP_LOGE(TAG, "Asset too small (%ld bytes): %s", fsize, full_path);
 		fclose(f);
@@ -112,8 +112,8 @@ esp_err_t skin_asset_load(const char *skin_dir, const char *rel_path,
 	fclose(f);
 
 	if (nread != (size_t)fsize) {
-		ESP_LOGE(TAG, "Short read: got %zu of %ld bytes for '%s'", nread,
-				 fsize, full_path);
+		ESP_LOGE(TAG, "Short read: got %zu of %ld bytes for '%s'", nread, fsize,
+				 full_path);
 		heap_caps_free(buf);
 		return ESP_FAIL;
 	}
@@ -132,20 +132,17 @@ esp_err_t skin_asset_load(const char *skin_dir, const char *rel_path,
 			return ESP_ERR_INVALID_ARG;
 		}
 
-		/* Populate image descriptor; pixel data follows the 8-byte header */
-		uint16_t w = 0, h = 0;
-		skin_image_read_dims((const uint8_t *)buf, nread, &w, &h);
-		runtime->img_dsc.header.w      = w;
-		runtime->img_dsc.header.h      = h;
-		runtime->img_dsc.data          = (const uint8_t *)buf + SKIN_IMAGE_HEADER_SIZE;
-		runtime->img_dsc.data_size     = nread - SKIN_IMAGE_HEADER_SIZE;
+		/* Populate image descriptor; pixel data follows the 12-byte header */
+		memcpy(&runtime->img_dsc.header, buf, SKIN_IMAGE_HEADER_SIZE);
+		runtime->img_dsc.data = (const uint8_t *)buf + SKIN_IMAGE_HEADER_SIZE;
+		runtime->img_dsc.data_size = nread - SKIN_IMAGE_HEADER_SIZE;
 	}
 
-	runtime->psram_buf       = buf;
-	runtime->size            = (size_t)fsize;
+	runtime->psram_buf = buf;
+	runtime->size = (size_t)fsize;
 	strncpy(runtime->base.path, rel_path, sizeof(runtime->base.path) - 1);
 	runtime->base.path[sizeof(runtime->base.path) - 1] = '\0';
-	runtime->base.type       = type;
+	runtime->base.type = type;
 
 	ESP_LOGI(TAG, "Loaded asset '%s' (%zu bytes) into PSRAM", rel_path,
 			 (size_t)fsize);
@@ -160,7 +157,7 @@ void skin_asset_free(skin_asset_runtime_t *runtime) {
 			 runtime->size);
 	heap_caps_free(runtime->psram_buf);
 	runtime->psram_buf = NULL;
-	runtime->size      = 0;
+	runtime->size = 0;
 }
 
 #endif /* ESP_PLATFORM */
