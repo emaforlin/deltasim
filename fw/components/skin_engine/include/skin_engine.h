@@ -27,7 +27,7 @@ extern "C" {
 
 /* ── Capacity constants ────────────────────────────────────────────────── */
 
-#define SKIN_MAX_ASSETS  16
+#define SKIN_MAX_ASSETS 16
 #define SKIN_MAX_SCREENS 4
 
 #ifdef ESP_PLATFORM
@@ -38,26 +38,26 @@ extern "C" {
  * with LVGL-specific runtime data that only exists on the target firmware.
  */
 typedef struct {
-	skin_asset_t base;				/**< Path + type — shared with host */
-	void        *psram_buf;			/**< PSRAM allocation              */
-	size_t       size;				/**< Allocation size in bytes      */
+	skin_asset_t base; /**< Path + type — shared with host */
+	void *psram_buf;   /**< PSRAM allocation              */
+	size_t size;	   /**< Allocation size in bytes      */
 	union {
 		const lv_font_t *font;
-		lv_image_dsc_t   img_dsc;
+		lv_image_dsc_t img_dsc;
 	};
 } skin_asset_runtime_t;
 
 /* ── Engine context ────────────────────────────────────────────────────── */
 
 typedef struct {
-	render_engine_t      *render; /**< Borrowed; not owned           */
-	char                  skin_dir[128]; /**< e.g. /sdcard/skins/default    */
-	lv_obj_t             *screens[SKIN_MAX_SCREENS];
-	uint8_t               screen_count;
-	skin_asset_runtime_t  assets[SKIN_MAX_ASSETS];
-	uint8_t               asset_count;
-	bool                  loaded;
-	bool                  fallback_active;
+	render_engine_t *render; /**< Borrowed; not owned           */
+	char skin_dir[128];		 /**< e.g. /sdcard/skins/default    */
+	lv_obj_t *screens[SKIN_MAX_SCREENS];
+	uint8_t screen_count;
+	skin_asset_runtime_t assets[SKIN_MAX_ASSETS];
+	uint8_t asset_count;
+	bool loaded;
+	bool fallback_active;
 } skin_engine_t;
 
 /* ── Public API ────────────────────────────────────────────────────────── */
@@ -100,6 +100,25 @@ esp_err_t skin_engine_load(skin_engine_t *engine);
  * @param engine  The engine context to unload.
  */
 void skin_engine_unload(skin_engine_t *engine);
+
+/**
+ * @brief Retrieve a loaded image descriptor by its relative path ID.
+ *
+ * @param engine  The engine context.
+ * @param path    The relative path to the image asset.
+ * @return Pointer to the LVGL image descriptor, or NULL if not found.
+ */
+const lv_image_dsc_t *skin_engine_get_image(skin_engine_t *engine,
+											const char *path);
+
+/**
+ * @brief Retrieve a loaded font by its relative path ID.
+ *
+ * @param engine  The engine context.
+ * @param path    The relative path to the font asset.
+ * @return Pointer to the LVGL font, or NULL if not found.
+ */
+const lv_font_t *skin_engine_get_font(skin_engine_t *engine, const char *path);
 
 #endif /* ESP_PLATFORM */
 

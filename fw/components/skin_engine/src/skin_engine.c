@@ -15,6 +15,11 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#ifdef ESP_PLATFORM
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#endif
+
 #ifdef CONFIG_SPIRAM
 #include "esp_heap_caps.h"
 #else
@@ -68,6 +73,7 @@ static int engine_ensure_asset(skin_engine_t *engine, const char *path,
 	if (!path || path[0] == '\0') {
 		return -1;
 	}
+	ESP_LOGI(TAG, "Ensuring asset '%s'", path);
 
 	/* Build a temporary skin_asset_t array for the host-testable lookup */
 	skin_asset_t bases[SKIN_MAX_ASSETS];
@@ -91,6 +97,7 @@ static int engine_ensure_asset(skin_engine_t *engine, const char *path,
 		ESP_LOGE(TAG, "Failed to load asset '%s': 0x%x", path, err);
 		return -1;
 	}
+	ESP_LOGD(TAG, "Asset loaded: %s", path);
 
 	int new_idx = (int)engine->asset_count;
 	engine->asset_count++;
@@ -210,4 +217,57 @@ esp_err_t skin_engine_load(skin_engine_t *engine) {
 	engine->loaded = true;
 	ESP_LOGI(TAG, "Skin loaded: %u asset(s) in PSRAM", engine->asset_count);
 	return ESP_OK;
+}
+
+const lv_image_dsc_t *skin_engine_get_image(skin_engine_t *engine,
+											const char *path) {
+	if (!engine || !path) {
+		return NULL;
+	}
+	for (uint8_t i = 0; i < engine->asset_count; i++) {
+		if (engine->assets[i].base.type == SKIN_ASSET_IMAGE &&
+			strncmp(engine->assets[i].base.path, path, SKIN_ASSET_PATH_LEN) ==
+				0) {
+
+			/* Lazy instantiate image descriptor if needed */
+			if (engine->assets[i].img_dsc.data == NULL &&
+				engine->assets[i].psram_buf != NULL) {
+				memcpy(&engine->assets[i].img_dsc.header,
+					   engine->assets[i].psram_buf, SKIN_IMAGE_HEADER_SIZE);
+				engine->assets[i].img_dsc.data =
+					(const uint8_t *)engine->assets[i].psram_buf +
+					SKIN_IMAGE_HEADER_SIZE;
+				engine->assets[i].img_dsc.data_size =
+					engine->assets[i].size - SKIN_IMAGE_HEADER_SIZE;
+			}
+			return &engine->assets[i].img_dsc;
+		}
+	}
+	return NULL;
+}
+
+const lv_font_t *skin_engine_get_font(skin_engine_t *engine, const char *path) {
+	if (!engine || !path) {
+		return NULL;
+	}
+	for (uint8_t i = 0; i < engine->asset_count; i++) {
+		if (engine->assets[i].base.type == SKIN_ASSET_FONT &&
+			strncmp(engine->assets[i].base.path, path, SKIN_ASSET_PATH_LEN) ==
+				0) {
+
+			/* Lazy instantiate font if needed */
+			if (engine->assets[i].font == NULL &&
+				engine->assets[i].psram_buf != NULL) {
+				engine->assets[i].font = lv_binfont_create_from_buffer(
+					engine->assets[i].psram_buf, engine->assets[i].size);
+
+				ESP_LOGI(TAG, "Font size: %d", engine->assets[i].size);
+				if (!engine->assets[i].font) {
+					ESP_LOGE(TAG, "Lazy font init failed for '%s'", path);
+				}
+			}
+			return engine->assets[i].font;
+		}
+	}
+	return NULL;
 }

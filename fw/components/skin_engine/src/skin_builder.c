@@ -1,11 +1,13 @@
 #include "skin_builder.h"
 #include "components/lvgl_port/lvgl_port.h"
 #include "core/lv_obj_pos.h"
+#include "esp_log.h"
 #include "misc/lv_style.h"
 #include "misc/lv_text.h"
 #include "misc/lv_types.h"
 #include "skin_types.h"
 #include <stdint.h>
+#include <string.h>
 
 static inline lv_color_t skin_color_to_lv(skin_color_t c) {
 	return lv_color_make(c.r, c.g, c.b);
@@ -27,40 +29,74 @@ static inline lv_text_align_t skin_align_to_lv(skin_align_t align) {
 void build_screen(const skin_screen_desc_t *desc, lv_obj_t *parent,
 				  uint16_t res_w, uint16_t res_h) {
 	lv_obj_set_size(parent, res_w, res_h);
-	lv_obj_set_style_bg_color(parent, skin_color_to_lv(desc->bg_color),
-							  0); // Alpha channel hardcoded to 0 for screens
+	lv_obj_set_style_bg_color(parent, skin_color_to_lv(desc->bg_color), 0);
+	lv_obj_set_style_bg_opa(parent, desc->bg_color.a, 0);
 }
 
-void build_label_widget(const skin_widget_desc_t *desc, lv_obj_t *parent) {
+void build_label_widget(skin_engine_t *engine, const skin_widget_desc_t *desc,
+						lv_obj_t *parent) {
 	lv_obj_set_style_text_color(parent,
 								skin_color_to_lv(desc->label.text_color), 0);
+	lv_obj_set_style_text_opa(parent, desc->label.text_color.a, 0);
+
 	lv_obj_set_style_text_align(parent, skin_align_to_lv(desc->label.align), 0);
+
+	if (desc->label.font_id[0] != '\0') {
+		const lv_font_t *font =
+			skin_engine_get_font(engine, desc->label.font_id);
+		if (font) {
+			lv_obj_set_style_text_font(parent, font, 0);
+		} else {
+			ESP_LOGW("skin_builder", "Font asset not found: %s",
+					 desc->label.font_id);
+		}
+	}
 
 	lv_label_set_text(parent, desc->label.static_text);
 }
 
 void build_rect_widget(const skin_widget_desc_t *desc, lv_obj_t *parent) {
 	lv_obj_set_style_bg_color(parent, skin_color_to_lv(desc->rect.bg_color), 0);
+	lv_obj_set_style_bg_opa(parent, desc->rect.bg_color.a, 0);
+
 	lv_obj_set_style_border_color(parent,
 								  skin_color_to_lv(desc->rect.border_color), 0);
+	lv_obj_set_style_border_opa(parent, desc->rect.border_color.a, 0);
+
 	lv_obj_set_style_border_width(parent, desc->rect.border_width, 0);
 	lv_obj_set_style_radius(parent, desc->rect.border_radius, 0);
 }
 
-void build_widget(const skin_widget_desc_t *desc, lv_obj_t *parent) {
+void build_image_widget(skin_engine_t *engine, const skin_widget_desc_t *desc,
+						lv_obj_t *parent) {
+	ESP_LOGD("skin_builder", "Building image: %s", desc->image.src);
+
+	const lv_image_dsc_t *img = skin_engine_get_image(engine, desc->image.src);
+	if (img) {
+		lv_image_set_src(parent, img);
+		lv_obj_set_style_image_opa(parent, 255, 0);
+	} else {
+		ESP_LOGW("skin_builder", "Image asset not found in registry: %s",
+				 desc->image.src);
+	}
+}
+
+void build_widget(skin_engine_t *engine, const skin_widget_desc_t *desc,
+				  lv_obj_t *parent) {
 	lv_obj_t *widget = NULL;
 
 	switch (desc->type) {
 	case SKIN_WIDGET_TYPE_LABEL:
 		widget = lv_label_create(parent);
-		build_label_widget(desc, widget);
+		build_label_widget(engine, desc, widget);
 		break;
 	case SKIN_WIDGET_TYPE_RECT:
 		widget = lv_obj_create(parent);
 		build_rect_widget(desc, widget);
 		break;
 	case SKIN_WIDGET_TYPE_IMAGE:
-		// widget = lv_image_create(parent);
+		widget = lv_image_create(parent);
+		build_image_widget(engine, desc, widget);
 		break;
 	default:
 		break;
@@ -69,8 +105,8 @@ void build_widget(const skin_widget_desc_t *desc, lv_obj_t *parent) {
 	if (widget) {
 		lv_obj_set_x(widget, desc->x);
 		lv_obj_set_y(widget, desc->y);
-		lv_obj_set_width(widget, desc->w);
-		lv_obj_set_height(widget, desc->h);
+		lv_obj_set_width(widget, desc->w > 0 ? desc->w : LV_SIZE_CONTENT);
+		lv_obj_set_height(widget, desc->h > 0 ? desc->h : LV_SIZE_CONTENT);
 		lv_obj_set_style_opa(widget, desc->opacity, 0);
 	}
 }
@@ -91,7 +127,7 @@ bool skin_builder_build_ui(skin_engine_t *engine, skin_desc_t *desc) {
 
 		// Build the widgets
 		for (uint8_t wd = 0; wd < desc->screens[sc].widget_count; wd++) {
-			build_widget(&desc->screens[sc].widgets[wd], screen);
+			build_widget(engine, &desc->screens[sc].widgets[wd], screen);
 		}
 	}
 
