@@ -264,6 +264,12 @@ const lv_font_t *skin_engine_get_font(skin_engine_t *engine, const char *path) {
 				ESP_LOGI(TAG, "Font size: %d", engine->assets[i].size);
 				if (!engine->assets[i].font) {
 					ESP_LOGE(TAG, "Lazy font init failed for '%s'", path);
+				} else {
+					/** LVGL copies the font into its own memory pool, free
+					 * redundant memory */
+					heap_caps_free(engine->assets[i].psram_buf);
+					engine->assets[i].psram_buf = NULL;
+					engine->assets[i].size = 0;
 				}
 			}
 			return engine->assets[i].font;
