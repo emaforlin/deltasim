@@ -29,6 +29,9 @@ static inline lv_text_align_t skin_align_to_lv(skin_align_t align) {
 void build_screen(const skin_screen_desc_t *desc, lv_obj_t *parent,
 				  uint16_t res_w, uint16_t res_h) {
 	lv_obj_set_size(parent, res_w, res_h);
+	lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_OFF);
+	lv_obj_set_style_pad_all(parent, 0, 0);
+	lv_obj_set_style_border_width(parent, 0, 0);
 	lv_obj_set_style_bg_color(parent, skin_color_to_lv(desc->bg_color), 0);
 	lv_obj_set_style_bg_opa(parent, desc->bg_color.a, 0);
 }
@@ -56,6 +59,8 @@ void build_label_widget(skin_engine_t *engine, const skin_widget_desc_t *desc,
 }
 
 void build_rect_widget(const skin_widget_desc_t *desc, lv_obj_t *parent) {
+	lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_OFF);
+	lv_obj_set_style_pad_all(parent, 0, 0);
 	lv_obj_set_style_bg_color(parent, skin_color_to_lv(desc->rect.bg_color), 0);
 	lv_obj_set_style_bg_opa(parent, desc->rect.bg_color.a, 0);
 
