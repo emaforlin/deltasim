@@ -1,7 +1,11 @@
 #include "skin_builder.h"
-#include "components/lvgl_port/lvgl_port.h"
 #include "core/lv_obj_pos.h"
+
+#ifdef ESP_PLATFORM
 #include "esp_log.h"
+#else
+#include "esp_compat.h"
+#endif
 #include "misc/lv_style.h"
 #include "misc/lv_text.h"
 #include "misc/lv_types.h"

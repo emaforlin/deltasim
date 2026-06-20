@@ -1,10 +1,10 @@
 /**
  * @file skin_engine.h
- * @brief Public API for the skin_engine ESP-IDF component.
+ * @brief Public API for the skin_engine component.
  *
- * This header is compiled only under ESP-IDF (it uses esp_err_t, lv_obj_t,
- * and heap_caps_malloc).  Unit-testable logic lives in the sub-modules:
- *   skin_color.h, skin_assets.h, skin_binding.h, skin_parser.h.
+ * Compiles on both ESP-IDF and desktop (simulation) builds.
+ * Platform-specific helpers (heap_caps, FreeRTOS) are resolved via
+ * esp_compat.h on the desktop side.
  */
 
 #ifndef SKIN_ENGINE_H
@@ -18,8 +18,10 @@
 
 #ifdef ESP_PLATFORM
 #include "esp_err.h"
+#else
+#include "esp_compat.h"
+#endif
 #include "lvgl.h"
-#endif /* ESP_PLATFORM */
 
 #ifdef __cplusplus
 extern "C" {
@@ -29,8 +31,6 @@ extern "C" {
 
 #define SKIN_MAX_ASSETS 16
 #define SKIN_MAX_SCREENS 4
-
-#ifdef ESP_PLATFORM
 
 /* ── Firmware asset runtime ────────────────────────────────────────────────
  *
@@ -134,8 +134,6 @@ const lv_image_dsc_t *skin_engine_get_image(skin_engine_t *engine,
  * @return Pointer to the LVGL font, or NULL if not found.
  */
 const lv_font_t *skin_engine_get_font(skin_engine_t *engine, const char *path);
-
-#endif /* ESP_PLATFORM */
 
 #ifdef __cplusplus
 }

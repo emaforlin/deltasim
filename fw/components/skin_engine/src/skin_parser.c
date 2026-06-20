@@ -1,7 +1,12 @@
 #include "skin_parser.h"
 #include "cJSON.h"
-#include "esp_log.h"
 #include "skin_color.h"
+
+#ifdef ESP_PLATFORM
+#include "esp_log.h"
+#else
+#include "esp_compat.h"
+#endif
 #include "skin_types.h"
 #include <stdint.h>
 #include <string.h>
