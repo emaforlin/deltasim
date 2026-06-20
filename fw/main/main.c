@@ -187,7 +187,6 @@ void ui_task(void *pvParameters) {
 }
 
 void app_main(void) {
-	esp_log_level_set("*", ESP_LOG_NONE);
 	ESP_LOGI(TAG, "Frecuencia Crystal: %d MHz\n", esp_clk_xtal_freq());
 	ESP_LOGI(TAG, "Frecuencia APB: %d Hz\n", esp_clk_apb_freq());
 
@@ -200,7 +199,16 @@ void app_main(void) {
 	DEV_I2C_Init();
 	IO_EXTENSION_Init();
 
-	// 3. Initialize display hardware
+	// 3. Reset LCD and touch via IO expander before panel init
+	ESP_LOGI(TAG, "Resetting LCD and touch controller...");
+	IO_EXTENSION_Output(IO_EXTENSION_IO_3, 0); // LCD reset assert
+	IO_EXTENSION_Output(IO_EXTENSION_IO_1, 0); // Touch reset assert
+	vTaskDelay(pdMS_TO_TICKS(20));
+	IO_EXTENSION_Output(IO_EXTENSION_IO_3, 1); // LCD reset de-assert
+	IO_EXTENSION_Output(IO_EXTENSION_IO_1, 1); // Touch reset de-assert
+	vTaskDelay(pdMS_TO_TICKS(100));
+
+	// 4. Initialize display hardware
 	ESP_LOGI(TAG, "Initializing RGB LCD...");
 	esp_lcd_panel_handle_t panel_handle = waveshare_esp32_s3_rgb_lcd_init();
 	wavesahre_rgb_lcd_bl_on();
