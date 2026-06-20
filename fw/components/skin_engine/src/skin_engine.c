@@ -54,6 +54,10 @@ void skin_engine_unload(skin_engine_t *engine) {
 	engine->asset_count = 0;
 	engine->screen_count = 0;
 	engine->loaded = false;
+	if (engine->desc) {
+		free(engine->desc);
+		engine->desc = NULL;
+	}
 	/* fallback_active is cleared here so that a subsequent successful
 	 * skin_engine_load() starts from a clean state; it is set to true by the
 	 * (not-yet-implemented) fallback path when a built-in default skin is
@@ -104,7 +108,7 @@ static int engine_ensure_asset(skin_engine_t *engine, const char *path,
 	return new_idx;
 }
 
-esp_err_t skin_engine_load(skin_engine_t *engine) {
+esp_err_t skin_engine_load_assets(skin_engine_t *engine) {
 	if (!engine) {
 		return ESP_ERR_INVALID_ARG;
 	}
@@ -168,10 +172,7 @@ esp_err_t skin_engine_load(skin_engine_t *engine) {
 	ESP_LOGI(TAG, "Parsed skin '%s': %u screen(s)", desc->name,
 			 desc->screen_count);
 
-	/* Scan widgets and load unique assets into PSRAM.
-	 * Any asset that fails to load (missing file, bad magic, OOM) causes the
-	 * entire load to abort; all already-allocated assets are freed via
-	 * skin_engine_unload() so no PSRAM is leaked. */
+	/* Scan widgets and load unique assets into PSRAM. */
 	esp_err_t asset_err = ESP_OK;
 	for (uint8_t si = 0; si < desc->screen_count && asset_err == ESP_OK; si++) {
 		const skin_screen_desc_t *sc = &desc->screens[si];
@@ -201,22 +202,43 @@ esp_err_t skin_engine_load(skin_engine_t *engine) {
 		return asset_err;
 	}
 
+	engine->desc = desc;
+	ESP_LOGI(TAG, "Assets loaded: %u asset(s) in PSRAM", engine->asset_count);
+	return ESP_OK;
+}
+
+esp_err_t skin_engine_build_ui(skin_engine_t *engine) {
+	if (!engine || !engine->desc) {
+		return ESP_ERR_INVALID_STATE;
+	}
+
 	lvgl_port_lock(-1);
 
-	if (!skin_builder_build_ui(engine, desc)) {
+	if (!skin_builder_build_ui(engine, engine->desc)) {
 		ESP_LOGE(TAG, "Failed to build UI widgets");
-		free(desc);
+		lvgl_port_unlock();
+		free(engine->desc);
+		engine->desc = NULL;
 		skin_engine_unload(engine);
 		return ESP_FAIL;
 	}
 	lv_screen_load(engine->screens[0]);
 	lvgl_port_unlock();
 
-	free(desc);
+	free(engine->desc);
+	engine->desc = NULL;
 
 	engine->loaded = true;
-	ESP_LOGI(TAG, "Skin loaded: %u asset(s) in PSRAM", engine->asset_count);
+	ESP_LOGI(TAG, "Skin UI built and loaded");
 	return ESP_OK;
+}
+
+esp_err_t skin_engine_load(skin_engine_t *engine) {
+	esp_err_t err = skin_engine_load_assets(engine);
+	if (err != ESP_OK) {
+		return err;
+	}
+	return skin_engine_build_ui(engine);
 }
 
 const lv_image_dsc_t *skin_engine_get_image(skin_engine_t *engine,

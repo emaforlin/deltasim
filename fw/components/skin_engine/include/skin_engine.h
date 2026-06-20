@@ -56,6 +56,7 @@ typedef struct {
 	uint8_t screen_count;
 	skin_asset_runtime_t assets[SKIN_MAX_ASSETS];
 	uint8_t asset_count;
+	skin_desc_t *desc;		 /**< Parsed descriptor between load phases */
 	bool loaded;
 	bool fallback_active;
 } skin_engine_t;
@@ -78,13 +79,27 @@ esp_err_t skin_engine_init(skin_engine_t *engine, render_engine_t *render,
 						   const char *skin_dir);
 
 /**
- * @brief Parse skin.json, load assets, create LVGL widgets, register bindings.
+ * @brief Parse skin.json and load assets from SD into PSRAM.
  *
- * File I/O is performed outside the LVGL lock; widget creation and binding
- * registration happen inside lvgl_port_lock(-1).
+ * No LVGL dependency — safe to call before lvgl_port_init().
+ * Stores the parsed descriptor in engine->desc for the build phase.
  *
- * On any error the function frees all partially-allocated resources and
- * returns a non-OK code; the caller should then invoke skin_engine_fallback().
+ * @return ESP_OK on success.
+ */
+esp_err_t skin_engine_load_assets(skin_engine_t *engine);
+
+/**
+ * @brief Build LVGL widgets from previously loaded assets and load the screen.
+ *
+ * Must be called after lvgl_port_init() and a successful
+ * skin_engine_load_assets(). Takes the LVGL lock internally.
+ *
+ * @return ESP_OK on success.
+ */
+esp_err_t skin_engine_build_ui(skin_engine_t *engine);
+
+/**
+ * @brief Convenience wrapper: calls load_assets + build_ui in sequence.
  *
  * @return ESP_OK on success.
  */

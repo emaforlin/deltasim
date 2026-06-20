@@ -22,11 +22,9 @@
 
 static const char *TAG = "MAIN";
 static const char *UART_TASK_TAG = "UART_READ";
-static const char *UI_TASK_TAG = "UI_UPDATE";
 
-#define ECHO_UART_PORT_NUM UART_NUM_0 // Use a different UART port than UART0
+#define ECHO_UART_PORT_NUM UART_NUM_0
 #define UART_TASK_STACK_SIZE 4096
-#define UI_TASK_STACK_SIZE 16384
 #define SERIAL_BUF_SIZE 256
 
 void uart_task(void *pvParameters) {
@@ -114,22 +112,6 @@ void uart_task(void *pvParameters) {
 	uart_driver_delete(ECHO_UART_PORT_NUM);
 }
 
-void ui_task(void *pvParameters) {
-	render_engine_t engine;
-	render_engine_init(&engine);
-
-	skin_engine_t skin;
-	skin_engine_init(&skin, &engine, "/sdcard/skins/mvp");
-
-	if (skin_engine_load(&skin) != ESP_OK) {
-		ESP_LOGE(UI_TASK_TAG, "Skin load failed; no fallback implemented");
-		// skin_engine_fallback(&skin);
-	}
-
-	// FreeRTOS tasks must never return. Deleting self after init work is done.
-	vTaskDelete(NULL);
-}
-
 static void sd_print_directory(const char *path) {
 	DIR *dir = opendir(path);
 	if (!dir) {
@@ -177,55 +159,58 @@ static void sd_print_directory(const char *path) {
 void app_main(void) {
 	esp_log_level_set("*", ESP_LOG_DEBUG);
 
-	// // 1. Initialize telemetry consumer
-	// ESP_LOGI(TAG, "Initializing telemetry consumer...");
-	// telemetry_consumer_init();
-
-	// 2. Initialize hardware peripherals
+	// 1. Initialize hardware peripherals
 	ESP_LOGI(TAG, "Initializing I2C and IO expander...");
 	DEV_I2C_Init();
 	IO_EXTENSION_Init();
 
-	// 3. Reset LCD and touch via IO expander before panel init
+	// 2. Reset LCD and touch via IO expander before panel init
 	ESP_LOGI(TAG, "Resetting LCD and touch controller...");
-	IO_EXTENSION_Output(IO_EXTENSION_IO_3, 0); // LCD reset assert
-	IO_EXTENSION_Output(IO_EXTENSION_IO_1, 0); // Touch reset assert
+	IO_EXTENSION_Output(IO_EXTENSION_IO_3, 0);
+	IO_EXTENSION_Output(IO_EXTENSION_IO_1, 0);
 	vTaskDelay(pdMS_TO_TICKS(20));
-	IO_EXTENSION_Output(IO_EXTENSION_IO_3, 1); // LCD reset de-assert
-	IO_EXTENSION_Output(IO_EXTENSION_IO_1, 1); // Touch reset de-assert
+	IO_EXTENSION_Output(IO_EXTENSION_IO_3, 1);
+	IO_EXTENSION_Output(IO_EXTENSION_IO_1, 1);
 	vTaskDelay(pdMS_TO_TICKS(100));
 
+	// 3. SD card I/O — all reads before RGB LCD starts DMA from PSRAM
 	ESP_LOGI(TAG, "Initializing SD card...");
-	if (sd_mmc_init() != ESP_OK) {
+	bool sd_ok = (sd_mmc_init() == ESP_OK);
+	if (!sd_ok) {
 		ESP_LOGW(TAG, "SD card not available; will use fallback skin");
-		sd_print_directory("/sdcard");
 	} else {
 		ESP_LOGI(TAG, "SD card initialized");
 		sd_print_directory("/sdcard");
 	}
 
-	// 4. Initialize display hardware
+	static render_engine_t render;
+	render_engine_init(&render);
+
+	static skin_engine_t skin;
+	skin_engine_init(&skin, &render, "/sdcard/skins/mvp");
+
+	if (sd_ok) {
+		if (skin_engine_load_assets(&skin) != ESP_OK) {
+			ESP_LOGE(TAG, "Skin asset load failed");
+		}
+	}
+
+	// 4. Start display — PSRAM now used only by LCD DMA
 	ESP_LOGI(TAG, "Initializing RGB LCD...");
 	esp_lcd_panel_handle_t panel_handle = waveshare_esp32_s3_rgb_lcd_init();
 	wavesahre_rgb_lcd_bl_on();
 
-	// 4. Initialize LVGL
+	// 5. Initialize LVGL
 	ESP_LOGI(TAG, "Initializing LVGL...");
 	ESP_ERROR_CHECK(lvgl_port_init(panel_handle, NULL));
 
-	// Small delay to ensure everything is stable
-	vTaskDelay(pdMS_TO_TICKS(100));
-
-	// 5. Create tasks
-	// ESP_LOGI(TAG, "Creating UART task (Core 0, Priority 10)...");
-	// xTaskCreatePinnedToCore(uart_task, "uart_task", UART_TASK_STACK_SIZE,
-	// NULL, 						10, NULL, 0);
-
-	ESP_LOGI(TAG, "Creating UI task (Core 1, Priority 5)...");
-	xTaskCreatePinnedToCore(ui_task, "ui_task", UI_TASK_STACK_SIZE, NULL, 5,
-							NULL, 1);
+	// 6. Build UI from loaded assets — no file I/O, just LVGL widget creation
+	if (skin.desc) {
+		if (skin_engine_build_ui(&skin) != ESP_OK) {
+			ESP_LOGE(TAG, "Skin UI build failed");
+		}
+	}
 
 	ESP_LOGI(TAG, "Initialization complete!");
-
 	vTaskDelay(portMAX_DELAY);
 }
