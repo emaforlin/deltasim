@@ -41,8 +41,9 @@ static void flush_callback(lv_display_t *disp, const lv_area_t *area, uint8_t *p
                                   area->x2 + 1, area->y2 + 1,
                                   px_map);
 
-        /* Wait until the VSYNC ISR confirms the new buffer is on-screen */
-        ulTaskNotifyValueClear(NULL, ULONG_MAX);
+        /* Drain any stale bounce-frame-finish notification, then wait for
+           the one that follows the buffer swap we just requested. */
+        xTaskNotifyStateClear(NULL);
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     }
 
