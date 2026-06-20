@@ -195,24 +195,28 @@ void app_main(void) {
 		}
 	}
 
-	// 4. Start display — PSRAM now used only by LCD DMA
+	// 4. Start display and turn off backlight
 	ESP_LOGI(TAG, "Initializing RGB LCD...");
 	esp_lcd_panel_handle_t panel_handle = waveshare_esp32_s3_rgb_lcd_init();
-	wavesahre_rgb_lcd_bl_on();
+	wavesahre_rgb_lcd_bl_off();
 
 	// 5. Initialize LVGL
 	ESP_LOGI(TAG, "Initializing LVGL...");
 	ESP_ERROR_CHECK(lvgl_port_init(panel_handle, NULL));
 
-	// 6. Build UI from loaded assets — no file I/O, just LVGL widget creation
+	// 6. Hold lock so the LVGL task can't flush empty frames while we build
+	lvgl_port_lock(-1);
+
 	if (skin.desc) {
 		if (skin_engine_build_ui(&skin) != ESP_OK) {
 			ESP_LOGE(TAG, "Skin UI build failed");
 		}
 	}
 
-	// 7. Force DMA resync after UI is built to clear any initial frame corruption
+	// 7. Force DMA resync, then release — first rendered frame is the final UI
 	waveshare_rgb_lcd_restart();
+	lvgl_port_unlock();
+	wavesahre_rgb_lcd_bl_on();
 
 	ESP_LOGI(TAG, "Initialization complete!");
 	vTaskDelay(portMAX_DELAY);
