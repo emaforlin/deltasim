@@ -211,6 +211,9 @@ void app_main(void) {
 		}
 	}
 
+	// 7. Force DMA resync after UI is built to clear any initial frame corruption
+	waveshare_rgb_lcd_restart();
+
 	ESP_LOGI(TAG, "Initialization complete!");
 	vTaskDelay(portMAX_DELAY);
 }
