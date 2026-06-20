@@ -213,9 +213,14 @@ void app_main(void) {
 		}
 	}
 
-	// 7. Force DMA resync, then release — first rendered frame is the final UI
-	waveshare_rgb_lcd_restart();
+	// 7. Release lock — LVGL task starts rendering the skin UI
 	lvgl_port_unlock();
+
+	// 8. Let LVGL render 2+ full frames so both buffers are in sync,
+	//    then resync DMA (clears any desync from PSRAM contention
+	//    during the heavy first render) and turn on backlight.
+	vTaskDelay(pdMS_TO_TICKS(200));
+	waveshare_rgb_lcd_restart();
 	wavesahre_rgb_lcd_bl_on();
 
 	ESP_LOGI(TAG, "Initialization complete!");

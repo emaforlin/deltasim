@@ -212,18 +212,32 @@ esp_err_t skin_engine_build_ui(skin_engine_t *engine) {
 		return ESP_ERR_INVALID_STATE;
 	}
 
-	lvgl_port_lock(-1);
+	for (uint8_t i = 0; i < engine->asset_count; i++) {
+		if (engine->assets[i].base.type == SKIN_ASSET_FONT &&
+			engine->assets[i].font == NULL &&
+			engine->assets[i].psram_buf != NULL) {
+			engine->assets[i].font = lv_binfont_create_from_buffer(
+				engine->assets[i].psram_buf, engine->assets[i].size);
+			if (!engine->assets[i].font) {
+				ESP_LOGE(TAG, "Font init failed for '%s'",
+						 engine->assets[i].base.path);
+			} else {
+				heap_caps_free(engine->assets[i].psram_buf);
+				engine->assets[i].psram_buf = NULL;
+				engine->assets[i].size = 0;
+			}
+			vTaskDelay(pdMS_TO_TICKS(1));
+		}
+	}
 
 	if (!skin_builder_build_ui(engine, engine->desc)) {
 		ESP_LOGE(TAG, "Failed to build UI widgets");
-		lvgl_port_unlock();
 		free(engine->desc);
 		engine->desc = NULL;
 		skin_engine_unload(engine);
 		return ESP_FAIL;
 	}
 	lv_screen_load(engine->screens[0]);
-	lvgl_port_unlock();
 
 	free(engine->desc);
 	engine->desc = NULL;
@@ -238,7 +252,10 @@ esp_err_t skin_engine_load(skin_engine_t *engine) {
 	if (err != ESP_OK) {
 		return err;
 	}
-	return skin_engine_build_ui(engine);
+	lvgl_port_lock(-1);
+	err = skin_engine_build_ui(engine);
+	lvgl_port_unlock();
+	return err;
 }
 
 const lv_image_dsc_t *skin_engine_get_image(skin_engine_t *engine,
@@ -276,24 +293,6 @@ const lv_font_t *skin_engine_get_font(skin_engine_t *engine, const char *path) {
 		if (engine->assets[i].base.type == SKIN_ASSET_FONT &&
 			strncmp(engine->assets[i].base.path, path, SKIN_ASSET_PATH_LEN) ==
 				0) {
-
-			/* Lazy instantiate font if needed */
-			if (engine->assets[i].font == NULL &&
-				engine->assets[i].psram_buf != NULL) {
-				engine->assets[i].font = lv_binfont_create_from_buffer(
-					engine->assets[i].psram_buf, engine->assets[i].size);
-
-				ESP_LOGI(TAG, "Font size: %d", engine->assets[i].size);
-				if (!engine->assets[i].font) {
-					ESP_LOGE(TAG, "Lazy font init failed for '%s'", path);
-				} else {
-					/** LVGL copies the font into its own memory pool, free
-					 * redundant memory */
-					heap_caps_free(engine->assets[i].psram_buf);
-					engine->assets[i].psram_buf = NULL;
-					engine->assets[i].size = 0;
-				}
-			}
 			return engine->assets[i].font;
 		}
 	}

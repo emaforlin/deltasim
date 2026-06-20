@@ -145,20 +145,22 @@ esp_err_t skin_asset_load(const char *skin_dir, const char *rel_path,
 }
 
 void skin_asset_free(skin_asset_runtime_t *runtime) {
-	if (!runtime || !runtime->psram_buf) {
+	if (!runtime) {
 		return;
 	}
-	ESP_LOGI(TAG, "Freeing asset '%s' (%zu bytes)", runtime->base.path,
-			 runtime->size);
 
 	if (runtime->base.type == SKIN_ASSET_FONT && runtime->font) {
 		lv_binfont_destroy((lv_font_t *)runtime->font);
 		runtime->font = NULL;
 	}
 
-	heap_caps_free(runtime->psram_buf);
-	runtime->psram_buf = NULL;
-	runtime->size = 0;
+	if (runtime->psram_buf) {
+		ESP_LOGI(TAG, "Freeing asset '%s' (%zu bytes)", runtime->base.path,
+				 runtime->size);
+		heap_caps_free(runtime->psram_buf);
+		runtime->psram_buf = NULL;
+		runtime->size = 0;
+	}
 }
 
 #endif /* ESP_PLATFORM */

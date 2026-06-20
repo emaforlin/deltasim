@@ -92,7 +92,7 @@ esp_err_t skin_engine_load_assets(skin_engine_t *engine);
  * @brief Build LVGL widgets from previously loaded assets and load the screen.
  *
  * Must be called after lvgl_port_init() and a successful
- * skin_engine_load_assets(). Takes the LVGL lock internally.
+ * skin_engine_load_assets(). Caller must hold the LVGL lock.
  *
  * @return ESP_OK on success.
  */

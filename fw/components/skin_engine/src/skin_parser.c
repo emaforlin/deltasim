@@ -76,7 +76,9 @@ static void parse_widget(const cJSON *jw, skin_widget_desc_t *w) {
 		w->label.align = parse_align(jw, "align");
 
 		ESP_LOGD(SKIN_PARSER_TAG, "Label font_id: %s", w->label.font_id);
-		ESP_LOGD(SKIN_PARSER_TAG, "Label text_color: %d", w->label.text_color);
+		ESP_LOGD(SKIN_PARSER_TAG, "Label text_color: #%02X%02X%02X%02X",
+				 w->label.text_color.a, w->label.text_color.r,
+				 w->label.text_color.g, w->label.text_color.b);
 		ESP_LOGD(SKIN_PARSER_TAG, "Label align: %d", w->label.align);
 
 		/** Bind */
