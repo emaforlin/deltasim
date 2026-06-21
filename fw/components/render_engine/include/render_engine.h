@@ -32,6 +32,16 @@ typedef struct {
 void render_cb_bar(render_target_t target, const char *text);
 
 typedef struct {
+	uint8_t bit_mask;
+	float threshold_on;
+	uint8_t on_r, on_g, on_b;
+	uint8_t off_r, off_g, off_b;
+	bool blink_when_on;
+} indicator_config_t;
+
+void render_cb_indicator(render_target_t target, const char *text);
+
+typedef struct {
 	render_target_t target;
 	render_fmt_fn_t formatter;
 	update_cb_t update_cb;

@@ -121,6 +121,37 @@ void build_bar_widget(skin_engine_t *engine, const skin_widget_desc_t *desc, lv_
 	}
 }
 
+void build_indicator_widget(skin_engine_t *engine, const skin_widget_desc_t *desc, lv_obj_t *obj) {
+	lv_obj_set_style_bg_color(obj, skin_color_to_lv(desc->indicator.color_off), LV_PART_MAIN);
+	lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_MAIN);
+
+	indicator_config_t *cfg = (indicator_config_t *)malloc(sizeof(indicator_config_t));
+	if (cfg) {
+		cfg->bit_mask = desc->indicator.bit_mask;
+		cfg->threshold_on = desc->indicator.threshold_on;
+		cfg->on_r = desc->indicator.color_on.r;
+		cfg->on_g = desc->indicator.color_on.g;
+		cfg->on_b = desc->indicator.color_on.b;
+		cfg->off_r = desc->indicator.color_off.r;
+		cfg->off_g = desc->indicator.color_off.g;
+		cfg->off_b = desc->indicator.color_off.b;
+		cfg->blink_when_on = desc->indicator.blink_when_on;
+		lv_obj_set_user_data(obj, cfg);
+	}
+
+	if (desc->indicator.binding[0] != '\0' && engine->render) {
+		const render_binding_entry_t *entry = render_binding_lookup(desc->indicator.binding);
+		if (entry) {
+			render_engine_bind(engine->render, (render_target_t)obj, entry->packet_type, entry->formatter,
+							   (const void *)(size_t)entry->field_offset, render_cb_indicator);
+			ESP_LOGI("skin_builder", "Bound indicator to '%s' (pkt=0x%02X, mask=0x%02X)",
+					 desc->indicator.binding, entry->packet_type, desc->indicator.bit_mask);
+		} else {
+			ESP_LOGW("skin_builder", "Unknown binding key: '%s'", desc->indicator.binding);
+		}
+	}
+}
+
 void build_widget(skin_engine_t *engine, const skin_widget_desc_t *desc, lv_obj_t *parent) {
 	lv_obj_t *widget = NULL;
 
@@ -150,6 +181,10 @@ void build_widget(skin_engine_t *engine, const skin_widget_desc_t *desc, lv_obj_
 	case SKIN_WIDGET_TYPE_BAR:
 		widget = lv_bar_create(parent);
 		build_bar_widget(engine, desc, widget);
+		break;
+	case SKIN_WIDGET_TYPE_INDICATOR:
+		widget = lv_obj_create(parent);
+		build_indicator_widget(engine, desc, widget);
 		break;
 	default:
 		break;

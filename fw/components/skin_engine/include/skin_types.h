@@ -10,6 +10,7 @@
 #ifndef SKIN_TYPES_H
 #define SKIN_TYPES_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -32,6 +33,7 @@ typedef enum {
 	SKIN_WIDGET_TYPE_RECT = 1,
 	SKIN_WIDGET_TYPE_IMAGE = 2,
 	SKIN_WIDGET_TYPE_BAR = 3,
+	SKIN_WIDGET_TYPE_INDICATOR = 4,
 } skin_widget_type_t;
 
 typedef enum {
@@ -95,6 +97,15 @@ typedef struct {
 				skin_color_t color;
 			} thresholds[8];
 		} bar;
+
+		/** Fields specifics to type == SKIN_WIDGET_TYPE_INDICATOR */
+		struct {
+			char binding[64];
+			uint8_t bit_mask;	/* >0: ON when (value & bit_mask) != 0 */
+			float threshold_on; /* bit_mask==0: ON when value >= threshold_on */
+			skin_color_t color_on, color_off;
+			bool blink_when_on;
+		} indicator;
 	};
 } skin_widget_desc_t;
 

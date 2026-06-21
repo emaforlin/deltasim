@@ -137,6 +137,25 @@ static void parse_widget(const cJSON *jw, skin_widget_desc_t *w) {
 			w->bar.thresholds[i].value = parse_field_float(jt, "value", 0.0f);
 			w->bar.thresholds[i].color = parse_color_field(jt, "color");
 		}
+	} else if (strcmp(tstr, "indicator") == 0) {
+		w->type = SKIN_WIDGET_TYPE_INDICATOR;
+
+		const cJSON *jbind = cJSON_GetObjectItemCaseSensitive(jw, "binding");
+		safe_strncpy(w->indicator.binding, (cJSON_IsString(jbind) ? jbind->valuestring : ""),
+					 sizeof(w->indicator.binding));
+
+		w->indicator.color_off = parse_color_field(jw, "color_off");
+		w->indicator.color_on = parse_color_field(jw, "color_on");
+		w->indicator.blink_when_on = (parse_field_int(jw, "blink_when_on", 0) != 0);
+
+		int mask = parse_field_int(jw, "bit_mask", 0);
+		if (mask > 0) {
+			w->indicator.bit_mask = (uint8_t)mask;
+			w->indicator.threshold_on = 0.0f;
+		} else {
+			w->indicator.bit_mask = 0;
+			w->indicator.threshold_on = parse_field_float(jw, "threshold_on", 0.0f);
+		}
 	}
 }
 

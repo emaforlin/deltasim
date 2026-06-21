@@ -59,9 +59,7 @@ void render_engine_update(render_engine_t *engine, telemetry_packet_type_t packe
 
 /* ── Built-in update callbacks ──────────────────────────────────────────── */
 
-void render_cb_label(render_target_t target, const char *text) {
-	lv_label_set_text((lv_obj_t *)target, text);
-}
+void render_cb_label(render_target_t target, const char *text) { lv_label_set_text((lv_obj_t *)target, text); }
 
 void render_cb_bar(render_target_t target, const char *text) {
 	lv_obj_t *bar = (lv_obj_t *)target;
@@ -78,6 +76,28 @@ void render_cb_bar(render_target_t target, const char *text) {
 			color = lv_color_make(th->entries[i].r, th->entries[i].g, th->entries[i].b);
 	}
 	lv_obj_set_style_bg_color(bar, color, LV_PART_INDICATOR);
+}
+
+void render_cb_indicator(render_target_t target, const char *text) {
+	lv_obj_t *obj = (lv_obj_t *)target;
+	indicator_config_t *cfg = (indicator_config_t *)lv_obj_get_user_data(obj);
+	if (!cfg)
+		return;
+
+	float fval = strtof(text, NULL);
+	bool on;
+
+	if (cfg->bit_mask > 0) {
+		on = ((uint8_t)fval & cfg->bit_mask) != 0;
+	} else {
+		on = fval >= cfg->threshold_on;
+	}
+
+	if (on) {
+		lv_obj_set_style_bg_color(obj, lv_color_make(cfg->on_r, cfg->on_g, cfg->on_b), LV_PART_MAIN);
+	} else {
+		lv_obj_set_style_bg_color(obj, lv_color_make(cfg->off_r, cfg->off_g, cfg->off_b), LV_PART_MAIN);
+	}
 }
 
 int render_engine_poll_telemetry(render_engine_t *engine) {
