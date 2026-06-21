@@ -4,6 +4,7 @@
 #include "telemetry_protocol.h"
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #define RENDER_MAX_TEXT_LEN 16
 #define RENDER_MAX_BINDINGS 64
@@ -13,6 +14,22 @@ typedef void *render_target_t;
 typedef bool (*render_fmt_fn_t)(const void *data, const void *ctx, char *buf,
 								size_t buf_len);
 typedef void (*update_cb_t)(render_target_t target, const char *new_text);
+
+/* ── Built-in update callbacks ─────────────────────────────────────────── */
+
+void render_cb_label(render_target_t target, const char *text);
+
+#define BAR_MAX_THRESHOLDS 8
+
+typedef struct {
+	uint8_t count;
+	struct {
+		float value;
+		uint8_t r, g, b;
+	} entries[BAR_MAX_THRESHOLDS];
+} bar_thresholds_t;
+
+void render_cb_bar(render_target_t target, const char *text);
 
 typedef struct {
 	render_target_t target;

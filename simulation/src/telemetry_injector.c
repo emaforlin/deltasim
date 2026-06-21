@@ -24,8 +24,7 @@
 /* ── Packet builder ───────────────────────────────────────────────────── */
 
 static void inject_packet(uint8_t type, const void *payload, uint8_t len) {
-	uint8_t frame[TELEMETRY_HEADER_SIZE + TELEMETRY_MAX_PAYLOAD +
-				   TELEMETRY_CRC_SIZE];
+	uint8_t frame[TELEMETRY_HEADER_SIZE + TELEMETRY_MAX_PAYLOAD + TELEMETRY_CRC_SIZE];
 
 	frame[0] = TELEMETRY_START_BYTE_1;
 	frame[1] = TELEMETRY_START_BYTE_2;
@@ -60,7 +59,8 @@ static const float tire_circumference_m = 2.07f;
 static const float gear_ratios[NUM_GEARS] = {0.0f, 3.91f, 2.56f, 1.81f, 1.39f, 1.13f, 0.95f};
 
 static float speed_to_rpm(float speed_ms, int8_t gear) {
-	if (gear < 1 || gear > 6) return IDLE_RPM;
+	if (gear < 1 || gear > 6)
+		return IDLE_RPM;
 	float wheel_rps = speed_ms / tire_circumference_m;
 	float rpm = wheel_rps * 60.0f * gear_ratios[gear] * final_drive;
 	return fmaxf(IDLE_RPM, fminf(rpm, REDLINE_RPM));
@@ -140,12 +140,17 @@ static void synthetic_loop(void) {
 	int seg_idx = 0;
 	float seg_time = 0.0f;
 	uint32_t tick = 0;
+	float throttle = 0.0f;
+	float brake = 0.0f;
 
 	while (1) {
 		const track_segment_t *seg = &track[seg_idx];
 		float target_speed_ms = seg->target_speed_kph / 3.6f;
-		float throttle = seg->throttle;
-		float brake = seg->brake;
+
+		/* Pedal inputs ramp toward segment targets — models foot travel time.
+		 * Brake application is faster than throttle (real driver behavior). */
+		throttle += (seg->throttle - throttle) * clampf(12.0f * SIM_DT, 0.0f, 1.0f);
+		brake += (seg->brake - brake) * clampf(18.0f * SIM_DT, 0.0f, 1.0f);
 
 		/* Approach target speed with physically-plausible acceleration/deceleration */
 		float speed_error = target_speed_ms - speed_ms;
@@ -177,7 +182,8 @@ static void synthetic_loop(void) {
 
 		/* Fuel burn: ~2.8 kg/lap at full throttle, proportional */
 		fuel_kg -= throttle * 0.0006f * SIM_DT * 50.0f;
-		if (fuel_kg < 0.0f) fuel_kg = 110.0f;
+		if (fuel_kg < 0.0f)
+			fuel_kg = 110.0f;
 
 		/* Water temp: rises under throttle, cools under braking/coasting */
 		float temp_target = 82.0f + throttle * 16.0f - brake * 4.0f;

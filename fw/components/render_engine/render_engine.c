@@ -1,5 +1,7 @@
 #include "render_engine.h"
+#include "lvgl.h"
 #include "telemetry_consumer.h"
+#include <stdlib.h>
 #include <string.h>
 
 void render_engine_init(render_engine_t *engine) {
@@ -7,10 +9,8 @@ void render_engine_init(render_engine_t *engine) {
 	memset(engine->bindings, 0, sizeof(engine->bindings));
 }
 
-void render_engine_bind(render_engine_t *engine, render_target_t target,
-						telemetry_packet_type_t packet_type,
-						render_fmt_fn_t formatter, const void *ctx,
-						update_cb_t update_cb) {
+void render_engine_bind(render_engine_t *engine, render_target_t target, telemetry_packet_type_t packet_type,
+						render_fmt_fn_t formatter, const void *ctx, update_cb_t update_cb) {
 	render_binding_t b = {.target = target,
 						  .formatter = formatter,
 						  .update_cb = update_cb,
@@ -24,9 +24,7 @@ void render_engine_bind(render_engine_t *engine, render_target_t target,
 	}
 }
 
-void render_engine_update(render_engine_t *engine,
-						  telemetry_packet_type_t packet_type,
-						  const void *data) {
+void render_engine_update(render_engine_t *engine, telemetry_packet_type_t packet_type, const void *data) {
 
 	char tmp[RENDER_MAX_TEXT_LEN];
 
@@ -59,6 +57,29 @@ void render_engine_update(render_engine_t *engine,
 	}
 }
 
+/* ── Built-in update callbacks ──────────────────────────────────────────── */
+
+void render_cb_label(render_target_t target, const char *text) {
+	lv_label_set_text((lv_obj_t *)target, text);
+}
+
+void render_cb_bar(render_target_t target, const char *text) {
+	lv_obj_t *bar = (lv_obj_t *)target;
+	float fval = strtof(text, NULL);
+	lv_bar_set_value(bar, (int32_t)fval, LV_ANIM_OFF);
+
+	bar_thresholds_t *th = (bar_thresholds_t *)lv_obj_get_user_data(bar);
+	if (!th || th->count == 0)
+		return;
+
+	lv_color_t color = lv_color_make(th->entries[0].r, th->entries[0].g, th->entries[0].b);
+	for (uint8_t i = 0; i < th->count; i++) {
+		if (fval >= th->entries[i].value)
+			color = lv_color_make(th->entries[i].r, th->entries[i].g, th->entries[i].b);
+	}
+	lv_obj_set_style_bg_color(bar, color, LV_PART_INDICATOR);
+}
+
 int render_engine_poll_telemetry(render_engine_t *engine) {
 	int updated = 0;
 
@@ -86,4 +107,3 @@ int render_engine_poll_telemetry(render_engine_t *engine) {
 
 	return updated;
 }
-

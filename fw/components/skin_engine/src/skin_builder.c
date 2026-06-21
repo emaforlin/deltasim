@@ -13,15 +13,10 @@
 #include "render_formatters.h"
 #include "skin_types.h"
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
-static void update_lv_label(render_target_t target, const char *text) {
-	lv_label_set_text((lv_obj_t *)target, text);
-}
-
-static inline lv_color_t skin_color_to_lv(skin_color_t c) {
-	return lv_color_make(c.r, c.g, c.b);
-}
+static inline lv_color_t skin_color_to_lv(skin_color_t c) { return lv_color_make(c.r, c.g, c.b); }
 
 static inline lv_text_align_t skin_align_to_lv(skin_align_t align) {
 	switch (align) {
@@ -36,8 +31,7 @@ static inline lv_text_align_t skin_align_to_lv(skin_align_t align) {
 	}
 }
 
-void build_screen(const skin_screen_desc_t *desc, lv_obj_t *parent,
-				  uint16_t res_w, uint16_t res_h) {
+void build_screen(const skin_screen_desc_t *desc, lv_obj_t *parent, uint16_t res_w, uint16_t res_h) {
 	lv_obj_set_size(parent, res_w, res_h);
 	lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_OFF);
 	lv_obj_set_style_pad_all(parent, 0, 0);
@@ -46,22 +40,18 @@ void build_screen(const skin_screen_desc_t *desc, lv_obj_t *parent,
 	lv_obj_set_style_bg_opa(parent, desc->bg_color.a, 0);
 }
 
-void build_label_widget(skin_engine_t *engine, const skin_widget_desc_t *desc,
-						lv_obj_t *parent) {
-	lv_obj_set_style_text_color(parent,
-								skin_color_to_lv(desc->label.text_color), 0);
+void build_label_widget(skin_engine_t *engine, const skin_widget_desc_t *desc, lv_obj_t *parent) {
+	lv_obj_set_style_text_color(parent, skin_color_to_lv(desc->label.text_color), 0);
 	lv_obj_set_style_text_opa(parent, desc->label.text_color.a, 0);
 
 	lv_obj_set_style_text_align(parent, skin_align_to_lv(desc->label.align), 0);
 
 	if (desc->label.font_id[0] != '\0') {
-		const lv_font_t *font =
-			skin_engine_get_font(engine, desc->label.font_id);
+		const lv_font_t *font = skin_engine_get_font(engine, desc->label.font_id);
 		if (font) {
 			lv_obj_set_style_text_font(parent, font, 0);
 		} else {
-			ESP_LOGW("skin_builder", "Font asset not found: %s",
-					 desc->label.font_id);
+			ESP_LOGW("skin_builder", "Font asset not found: %s", desc->label.font_id);
 		}
 	}
 
@@ -74,16 +64,14 @@ void build_rect_widget(const skin_widget_desc_t *desc, lv_obj_t *parent) {
 	lv_obj_set_style_bg_color(parent, skin_color_to_lv(desc->rect.bg_color), 0);
 	lv_obj_set_style_bg_opa(parent, desc->rect.bg_color.a, 0);
 
-	lv_obj_set_style_border_color(parent,
-								  skin_color_to_lv(desc->rect.border_color), 0);
+	lv_obj_set_style_border_color(parent, skin_color_to_lv(desc->rect.border_color), 0);
 	lv_obj_set_style_border_opa(parent, desc->rect.border_color.a, 0);
 
 	lv_obj_set_style_border_width(parent, desc->rect.border_width, 0);
 	lv_obj_set_style_radius(parent, desc->rect.border_radius, 0);
 }
 
-void build_image_widget(skin_engine_t *engine, const skin_widget_desc_t *desc,
-						lv_obj_t *parent) {
+void build_image_widget(skin_engine_t *engine, const skin_widget_desc_t *desc, lv_obj_t *parent) {
 	ESP_LOGD("skin_builder", "Building image: %s", desc->image.src);
 
 	const lv_image_dsc_t *img = skin_engine_get_image(engine, desc->image.src);
@@ -91,13 +79,49 @@ void build_image_widget(skin_engine_t *engine, const skin_widget_desc_t *desc,
 		lv_image_set_src(parent, img);
 		lv_obj_set_style_image_opa(parent, 255, 0);
 	} else {
-		ESP_LOGW("skin_builder", "Image asset not found in registry: %s",
-				 desc->image.src);
+		ESP_LOGW("skin_builder", "Image asset not found in registry: %s", desc->image.src);
 	}
 }
 
-void build_widget(skin_engine_t *engine, const skin_widget_desc_t *desc,
-				  lv_obj_t *parent) {
+void build_bar_widget(skin_engine_t *engine, const skin_widget_desc_t *desc, lv_obj_t *bar) {
+	lv_bar_set_range(bar, (int32_t)desc->bar.min_val, (int32_t)desc->bar.max_val);
+	lv_bar_set_value(bar, (int32_t)desc->bar.min_val, LV_ANIM_OFF);
+
+	lv_obj_set_style_bg_color(bar, skin_color_to_lv(desc->bar.bg_color), LV_PART_MAIN);
+	lv_obj_set_style_bg_opa(bar, desc->bar.bg_color.a, LV_PART_MAIN);
+	lv_obj_set_style_radius(bar, 0, LV_PART_MAIN);
+	lv_obj_set_style_radius(bar, 0, LV_PART_INDICATOR);
+
+	if (desc->bar.threshold_count > 0) {
+		bar_thresholds_t *th = (bar_thresholds_t *)malloc(sizeof(bar_thresholds_t));
+		if (th) {
+			th->count = desc->bar.threshold_count;
+			for (uint8_t i = 0; i < th->count; i++) {
+				th->entries[i].value = desc->bar.thresholds[i].value;
+				th->entries[i].r = desc->bar.thresholds[i].color.r;
+				th->entries[i].g = desc->bar.thresholds[i].color.g;
+				th->entries[i].b = desc->bar.thresholds[i].color.b;
+			}
+			lv_obj_set_user_data(bar, th);
+			lv_color_t initial = lv_color_make(th->entries[0].r, th->entries[0].g, th->entries[0].b);
+			lv_obj_set_style_bg_color(bar, initial, LV_PART_INDICATOR);
+			lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_INDICATOR);
+		}
+	}
+
+	if (desc->bar.binding[0] != '\0' && engine->render) {
+		const render_binding_entry_t *entry = render_binding_lookup(desc->bar.binding);
+		if (entry) {
+			render_engine_bind(engine->render, (render_target_t)bar, entry->packet_type, entry->formatter,
+							   (const void *)(size_t)entry->field_offset, render_cb_bar);
+			ESP_LOGI("skin_builder", "Bound bar to '%s' (pkt=0x%02X)", desc->bar.binding, entry->packet_type);
+		} else {
+			ESP_LOGW("skin_builder", "Unknown binding key: '%s'", desc->bar.binding);
+		}
+	}
+}
+
+void build_widget(skin_engine_t *engine, const skin_widget_desc_t *desc, lv_obj_t *parent) {
 	lv_obj_t *widget = NULL;
 
 	switch (desc->type) {
@@ -105,19 +129,13 @@ void build_widget(skin_engine_t *engine, const skin_widget_desc_t *desc,
 		widget = lv_label_create(parent);
 		build_label_widget(engine, desc, widget);
 		if (desc->label.binding[0] != '\0' && engine->render) {
-			const render_binding_entry_t *entry =
-				render_binding_lookup(desc->label.binding);
+			const render_binding_entry_t *entry = render_binding_lookup(desc->label.binding);
 			if (entry) {
-				render_engine_bind(
-					engine->render, (render_target_t)widget,
-					entry->packet_type, entry->formatter,
-					(const void *)(size_t)entry->field_offset,
-					update_lv_label);
-				ESP_LOGI("skin_builder", "Bound label to '%s' (pkt=0x%02X)",
-						 desc->label.binding, entry->packet_type);
+				render_engine_bind(engine->render, (render_target_t)widget, entry->packet_type, entry->formatter,
+								   (const void *)(size_t)entry->field_offset, render_cb_label);
+				ESP_LOGI("skin_builder", "Bound label to '%s' (pkt=0x%02X)", desc->label.binding, entry->packet_type);
 			} else {
-				ESP_LOGW("skin_builder", "Unknown binding key: '%s'",
-						 desc->label.binding);
+				ESP_LOGW("skin_builder", "Unknown binding key: '%s'", desc->label.binding);
 			}
 		}
 		break;
@@ -128,6 +146,10 @@ void build_widget(skin_engine_t *engine, const skin_widget_desc_t *desc,
 	case SKIN_WIDGET_TYPE_IMAGE:
 		widget = lv_image_create(parent);
 		build_image_widget(engine, desc, widget);
+		break;
+	case SKIN_WIDGET_TYPE_BAR:
+		widget = lv_bar_create(parent);
+		build_bar_widget(engine, desc, widget);
 		break;
 	default:
 		break;

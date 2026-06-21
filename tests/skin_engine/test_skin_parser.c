@@ -378,6 +378,109 @@ void test_parse_widget_missing_optional_fields_defaults(void) {
   TEST_ASSERT_EQUAL_UINT8(255, w->opacity); /* default is fully opaque */
 }
 
+/* ── Tests: bar widget ───────────────────────────────────────────────────── */
+
+void test_parse_bar_widget_with_thresholds(void) {
+  const char *json =
+      "{"
+      "  \"schema_version\": 1,"
+      "  \"name\": \"s\","
+      "  \"resolution\": [1024, 600],"
+      "  \"screens\": [{"
+      "    \"name\": \"main\","
+      "    \"bg_color\": \"#FF000000\","
+      "    \"widgets\": [{"
+      "      \"type\": \"bar\","
+      "      \"x\": 112, \"y\": 560, \"w\": 800, \"h\": 20,"
+      "      \"binding\": \"powertrain.throttle_pct\","
+      "      \"min_val\": 0,"
+      "      \"max_val\": 100,"
+      "      \"direction\": 0,"
+      "      \"bg_color\": \"#FF222222\","
+      "      \"thresholds\": ["
+      "        { \"value\": 0,  \"color\": \"#FF00FF00\" },"
+      "        { \"value\": 70, \"color\": \"#FFFF8800\" },"
+      "        { \"value\": 90, \"color\": \"#FFFF0000\" }"
+      "      ]"
+      "    }]"
+      "  }]"
+      "}";
+
+  skin_desc_t desc;
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_OK, skin_json_parse(json, &desc));
+
+  const skin_widget_desc_t *w = &desc.screens[0].widgets[0];
+  TEST_ASSERT_EQUAL_INT(SKIN_WIDGET_TYPE_BAR, w->type);
+  TEST_ASSERT_EQUAL_INT16(112, w->x);
+  TEST_ASSERT_EQUAL_INT16(560, w->y);
+  TEST_ASSERT_EQUAL_INT16(800, w->w);
+  TEST_ASSERT_EQUAL_INT16(20, w->h);
+  TEST_ASSERT_EQUAL_STRING("powertrain.throttle_pct", w->bar.binding);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, w->bar.min_val);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 100.0f, w->bar.max_val);
+  TEST_ASSERT_EQUAL_UINT8(0, w->bar.direction);
+
+  TEST_ASSERT_EQUAL_UINT8(0x22, w->bar.bg_color.r);
+  TEST_ASSERT_EQUAL_UINT8(0x22, w->bar.bg_color.g);
+  TEST_ASSERT_EQUAL_UINT8(0x22, w->bar.bg_color.b);
+
+  TEST_ASSERT_EQUAL_UINT8(3, w->bar.threshold_count);
+
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, w->bar.thresholds[0].value);
+  TEST_ASSERT_EQUAL_UINT8(0x00, w->bar.thresholds[0].color.r);
+  TEST_ASSERT_EQUAL_UINT8(0xFF, w->bar.thresholds[0].color.g);
+  TEST_ASSERT_EQUAL_UINT8(0x00, w->bar.thresholds[0].color.b);
+
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 70.0f, w->bar.thresholds[1].value);
+  TEST_ASSERT_EQUAL_UINT8(0xFF, w->bar.thresholds[1].color.r);
+  TEST_ASSERT_EQUAL_UINT8(0x88, w->bar.thresholds[1].color.g);
+  TEST_ASSERT_EQUAL_UINT8(0x00, w->bar.thresholds[1].color.b);
+
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 90.0f, w->bar.thresholds[2].value);
+  TEST_ASSERT_EQUAL_UINT8(0xFF, w->bar.thresholds[2].color.r);
+  TEST_ASSERT_EQUAL_UINT8(0x00, w->bar.thresholds[2].color.g);
+  TEST_ASSERT_EQUAL_UINT8(0x00, w->bar.thresholds[2].color.b);
+}
+
+void test_parse_bar_no_thresholds(void) {
+  const char *json =
+      "{\"schema_version\":1,\"name\":\"s\",\"resolution\":[1024,600],"
+      "\"screens\":[{\"name\":\"m\",\"bg_color\":\"#FF000000\","
+      "\"widgets\":[{\"type\":\"bar\",\"x\":0,\"y\":0,\"w\":100,\"h\":10,"
+      "\"min_val\":0,\"max_val\":8500}]}]}";
+
+  skin_desc_t desc;
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_OK, skin_json_parse(json, &desc));
+
+  const skin_widget_desc_t *w = &desc.screens[0].widgets[0];
+  TEST_ASSERT_EQUAL_INT(SKIN_WIDGET_TYPE_BAR, w->type);
+  TEST_ASSERT_EQUAL_UINT8(0, w->bar.threshold_count);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 8500.0f, w->bar.max_val);
+}
+
+void test_parse_bar_thresholds_clamped_to_8(void) {
+  char json[4096];
+  int pos = 0;
+  pos += snprintf(json + pos, sizeof(json) - (size_t)pos,
+                  "{\"schema_version\":1,\"name\":\"s\","
+                  "\"resolution\":[1024,600],"
+                  "\"screens\":[{\"name\":\"m\","
+                  "\"bg_color\":\"#FF000000\",\"widgets\":[{"
+                  "\"type\":\"bar\",\"x\":0,\"y\":0,\"w\":10,\"h\":10,"
+                  "\"thresholds\":[");
+  for (int i = 0; i < 12; i++) {
+    if (i > 0)
+      pos += snprintf(json + pos, sizeof(json) - (size_t)pos, ",");
+    pos += snprintf(json + pos, sizeof(json) - (size_t)pos,
+                    "{\"value\":%d,\"color\":\"#FFFFFFFF\"}", i * 100);
+  }
+  snprintf(json + pos, sizeof(json) - (size_t)pos, "]}]}]}");
+
+  skin_desc_t desc;
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_OK, skin_json_parse(json, &desc));
+  TEST_ASSERT_EQUAL_UINT8(8, desc.screens[0].widgets[0].bar.threshold_count);
+}
+
 /* ── Main ───────────────────────────────────────────────────────────────── */
 
 int main(void) {
@@ -424,6 +527,11 @@ int main(void) {
   RUN_TEST(test_parse_two_screens);
   RUN_TEST(test_parse_widget_count_clamped_to_max);
   RUN_TEST(test_parse_widget_missing_optional_fields_defaults);
+
+  /* Bar */
+  RUN_TEST(test_parse_bar_widget_with_thresholds);
+  RUN_TEST(test_parse_bar_no_thresholds);
+  RUN_TEST(test_parse_bar_thresholds_clamped_to_8);
 
   return UNITY_END();
 }
