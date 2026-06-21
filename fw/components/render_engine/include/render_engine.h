@@ -6,7 +6,7 @@
 #include <stddef.h>
 
 #define RENDER_MAX_TEXT_LEN 16
-#define RENDER_MAX_BINDINGS 16
+#define RENDER_MAX_BINDINGS 64
 
 typedef void *render_target_t;
 

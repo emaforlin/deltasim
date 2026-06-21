@@ -49,20 +49,23 @@ set(SKIN_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../fw/components/skin_engine")
 set(RENDER_ENGINE_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/../fw/components/render_engine/include")
 set(TELEMETRY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../fw/components/telemetry")
 
+set(RENDER_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../fw/components/render_engine")
+
 add_library(skin_engine_core STATIC
-"${SKIN_ENGINE_DIR}/src/skin_parser.c"
+    "${SKIN_ENGINE_DIR}/src/skin_parser.c"
     "${SKIN_ENGINE_DIR}/src/skin_color.c"
     "${SKIN_ENGINE_DIR}/src/skin_assets.c"
-    # "${SKIN_ENGINE_DIR}/src/skin_binding.c"
-    # # render_formatters.c is needed by skin_binding.c (function-pointer table)
-    # "${CMAKE_CURRENT_SOURCE_DIR}/../fw/components/render_engine/render_formatters.c"
+    "${RENDER_ENGINE_DIR}/render_formatters.c"
+    "${RENDER_ENGINE_DIR}/render_engine.c"
 )
 
 target_include_directories(skin_engine_core
     PUBLIC
         "${SKIN_ENGINE_DIR}/include"
         "${RENDER_ENGINE_INCLUDE}"
+        "${RENDER_ENGINE_DIR}"
         "${TELEMETRY_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/stubs"
 )
 
 # Ensure cJSON header is visible to skin_parser.c
@@ -85,7 +88,37 @@ macro(add_skin_test name src)
 endmacro()
 
 # ==============================================================================
+# Telemetry library (for telemetry_consumer tests)
+# ==============================================================================
+add_library(telemetry_core STATIC
+    "${TELEMETRY_DIR}/telemetry_consumer.c"
+)
+target_include_directories(telemetry_core
+    PUBLIC
+        "${TELEMETRY_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/stubs"
+)
+target_link_libraries(telemetry_core PUBLIC pthread)
+set_target_properties(telemetry_core PROPERTIES C_STANDARD 99)
+
+# ==============================================================================
 # Test executables
 # ==============================================================================
-# add_skin_test(test_skin_parser  test_skin_parser.c)
+add_skin_test(test_skin_parser  test_skin_parser.c)
 add_skin_test(test_skin_assets  test_skin_assets.c)
+
+# Render engine tests
+add_executable(test_render_formatters
+    "${CMAKE_CURRENT_SOURCE_DIR}/render_engine/test_render_formatters.c"
+)
+target_link_libraries(test_render_formatters PRIVATE skin_engine_core unity)
+set_target_properties(test_render_formatters PROPERTIES C_STANDARD 99)
+add_test(NAME test_render_formatters COMMAND test_render_formatters)
+
+# Telemetry consumer tests
+add_executable(test_telemetry_consumer
+    "${CMAKE_CURRENT_SOURCE_DIR}/telemetry/test_telemetry_consumer.c"
+)
+target_link_libraries(test_telemetry_consumer PRIVATE telemetry_core unity)
+set_target_properties(test_telemetry_consumer PROPERTIES C_STANDARD 99)
+add_test(NAME test_telemetry_consumer COMMAND test_telemetry_consumer)
