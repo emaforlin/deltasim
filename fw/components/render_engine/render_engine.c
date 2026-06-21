@@ -1,4 +1,5 @@
 #include "render_engine.h"
+#include "telemetry_consumer.h"
 #include <string.h>
 
 void render_engine_init(render_engine_t *engine) {
@@ -56,5 +57,33 @@ void render_engine_update(render_engine_t *engine,
 			}
 		}
 	}
+}
+
+int render_engine_poll_telemetry(render_engine_t *engine) {
+	int updated = 0;
+
+	if (telemetry_consumer_has_new_dashboard()) {
+		telemetry_powertrain_t pt;
+		if (telemetry_consumer_get_powertrain(&pt)) {
+			render_engine_update(engine, TELEM_PKT_POWERTRAIN, &pt);
+			updated++;
+		}
+
+		telemetry_electronics_t el;
+		if (telemetry_consumer_get_electronics(&el)) {
+			render_engine_update(engine, TELEM_PKT_ELECTRONICS, &el);
+			updated++;
+		}
+	}
+
+	if (telemetry_consumer_has_new_timing()) {
+		telemetry_session_t ses;
+		if (telemetry_consumer_get_session(&ses)) {
+			render_engine_update(engine, TELEM_PKT_SESSION, &ses);
+			updated++;
+		}
+	}
+
+	return updated;
 }
 

@@ -39,4 +39,16 @@ void render_engine_update(render_engine_t *engine,
 						  telemetry_packet_type_t packet_type,
 						  const void *data);
 
+/**
+ * @brief Poll telemetry consumer for new data and push it into the engine.
+ *
+ * Checks has_new_dashboard() and has_new_timing(), copies snapshot data
+ * via the thread-safe getters, and calls render_engine_update() for each
+ * changed packet type. Designed to be called from the UI thread's main loop.
+ *
+ * @param engine  The render engine with registered bindings.
+ * @return Number of packet types that were updated (0–3).
+ */
+int render_engine_poll_telemetry(render_engine_t *engine);
+
 #endif /* RENDER_ENGINE_H */
