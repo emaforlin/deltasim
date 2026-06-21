@@ -9,9 +9,15 @@
 #include "misc/lv_style.h"
 #include "misc/lv_text.h"
 #include "misc/lv_types.h"
+#include "render_engine.h"
+#include "render_formatters.h"
 #include "skin_types.h"
 #include <stdint.h>
 #include <string.h>
+
+static void update_lv_label(render_target_t target, const char *text) {
+	lv_label_set_text((lv_obj_t *)target, text);
+}
 
 static inline lv_color_t skin_color_to_lv(skin_color_t c) {
 	return lv_color_make(c.r, c.g, c.b);
@@ -98,6 +104,20 @@ void build_widget(skin_engine_t *engine, const skin_widget_desc_t *desc,
 	case SKIN_WIDGET_TYPE_LABEL:
 		widget = lv_label_create(parent);
 		build_label_widget(engine, desc, widget);
+		if (desc->label.binding[0] != '\0' && engine->render) {
+			const render_binding_entry_t *entry =
+				render_binding_lookup(desc->label.binding);
+			if (entry) {
+				render_engine_bind(
+					engine->render, (render_target_t)widget,
+					entry->packet_type, entry->formatter,
+					(const void *)(size_t)entry->field_offset,
+					update_lv_label);
+			} else {
+				ESP_LOGW("skin_builder", "Unknown binding: %s",
+						 desc->label.binding);
+			}
+		}
 		break;
 	case SKIN_WIDGET_TYPE_RECT:
 		widget = lv_obj_create(parent);
