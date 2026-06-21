@@ -75,30 +75,30 @@ bool fmt_gear(const void *d, const void *ctx, char *buf, size_t len) {
 
 static const render_binding_entry_t binding_table[] = {
 	/* powertrain.* → TELEM_PKT_POWERTRAIN */
-	{"powertrain.rpm",          TELEM_PKT_POWERTRAIN, fmt_uint16, offsetof(telemetry_powertrain_t, rpm)},
-	{"powertrain.gear",         TELEM_PKT_POWERTRAIN, fmt_gear,   0},
-	{"powertrain.speed_kph",    TELEM_PKT_POWERTRAIN, fmt_float0, offsetof(telemetry_powertrain_t, speed_kph)},
-	{"powertrain.fuel_kg",      TELEM_PKT_POWERTRAIN, fmt_float1, offsetof(telemetry_powertrain_t, fuel_kg)},
+	{"powertrain.rpm", TELEM_PKT_POWERTRAIN, fmt_uint16, offsetof(telemetry_powertrain_t, rpm)},
+	{"powertrain.gear", TELEM_PKT_POWERTRAIN, fmt_gear, offsetof(telemetry_powertrain_t, gear)},
+	{"powertrain.speed_kph", TELEM_PKT_POWERTRAIN, fmt_float0, offsetof(telemetry_powertrain_t, speed_kph)},
+	{"powertrain.fuel_kg", TELEM_PKT_POWERTRAIN, fmt_uint16, offsetof(telemetry_powertrain_t, fuel_kg)},
 	{"powertrain.water_temp_c", TELEM_PKT_POWERTRAIN, fmt_float1, offsetof(telemetry_powertrain_t, water_temp_c)},
-	{"powertrain.throttle_pct", TELEM_PKT_POWERTRAIN, fmt_uint8,  offsetof(telemetry_powertrain_t, throttle_pct)},
-	{"powertrain.brake_pct",    TELEM_PKT_POWERTRAIN, fmt_uint8,  offsetof(telemetry_powertrain_t, brake_pct)},
-	{"powertrain.clutch_pct",   TELEM_PKT_POWERTRAIN, fmt_uint8,  offsetof(telemetry_powertrain_t, clutch_pct)},
+	{"powertrain.throttle_pct", TELEM_PKT_POWERTRAIN, fmt_uint8, offsetof(telemetry_powertrain_t, throttle_pct)},
+	{"powertrain.brake_pct", TELEM_PKT_POWERTRAIN, fmt_uint8, offsetof(telemetry_powertrain_t, brake_pct)},
+	{"powertrain.clutch_pct", TELEM_PKT_POWERTRAIN, fmt_uint8, offsetof(telemetry_powertrain_t, clutch_pct)},
 
 	/* session.* → TELEM_PKT_SESSION */
 	{"session.current_lap_time_ms", TELEM_PKT_SESSION, fmt_uint32, offsetof(telemetry_session_t, current_lap_time_ms)},
-	{"session.best_lap_time_ms",    TELEM_PKT_SESSION, fmt_uint32, offsetof(telemetry_session_t, best_lap_time_ms)},
-	{"session.last_lap_time_ms",    TELEM_PKT_SESSION, fmt_uint32, offsetof(telemetry_session_t, last_lap_time_ms)},
-	{"session.current_lap",         TELEM_PKT_SESSION, fmt_uint16, offsetof(telemetry_session_t, current_lap)},
-	{"session.total_laps",          TELEM_PKT_SESSION, fmt_uint16, offsetof(telemetry_session_t, total_laps)},
-	{"session.position",            TELEM_PKT_SESSION, fmt_int16,  offsetof(telemetry_session_t, position)},
-	{"session.total_cars",          TELEM_PKT_SESSION, fmt_int16,  offsetof(telemetry_session_t, total_cars)},
-	{"session.track_status",        TELEM_PKT_SESSION, fmt_uint8,  offsetof(telemetry_session_t, track_status)},
+	{"session.best_lap_time_ms", TELEM_PKT_SESSION, fmt_uint32, offsetof(telemetry_session_t, best_lap_time_ms)},
+	{"session.last_lap_time_ms", TELEM_PKT_SESSION, fmt_uint32, offsetof(telemetry_session_t, last_lap_time_ms)},
+	{"session.current_lap", TELEM_PKT_SESSION, fmt_uint16, offsetof(telemetry_session_t, current_lap)},
+	{"session.total_laps", TELEM_PKT_SESSION, fmt_uint16, offsetof(telemetry_session_t, total_laps)},
+	{"session.position", TELEM_PKT_SESSION, fmt_int16, offsetof(telemetry_session_t, position)},
+	{"session.total_cars", TELEM_PKT_SESSION, fmt_int16, offsetof(telemetry_session_t, total_cars)},
+	{"session.track_status", TELEM_PKT_SESSION, fmt_uint8, offsetof(telemetry_session_t, track_status)},
 
 	/* electronics.* → TELEM_PKT_ELECTRONICS */
-	{"electronics.abs_level",   TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, abs_level)},
-	{"electronics.tc_level",    TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, tc_level)},
-	{"electronics.engine_map",  TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, engine_map)},
-	{"electronics.flags",       TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, flags)},
+	{"electronics.abs_level", TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, abs_level)},
+	{"electronics.tc_level", TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, tc_level)},
+	{"electronics.engine_map", TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, engine_map)},
+	{"electronics.flags", TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, flags)},
 };
 
 #define BINDING_TABLE_SIZE (sizeof(binding_table) / sizeof(binding_table[0]))

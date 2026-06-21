@@ -113,8 +113,10 @@ void build_widget(skin_engine_t *engine, const skin_widget_desc_t *desc,
 					entry->packet_type, entry->formatter,
 					(const void *)(size_t)entry->field_offset,
 					update_lv_label);
+				ESP_LOGI("skin_builder", "Bound label to '%s' (pkt=0x%02X)",
+						 desc->label.binding, entry->packet_type);
 			} else {
-				ESP_LOGW("skin_builder", "Unknown binding: %s",
+				ESP_LOGW("skin_builder", "Unknown binding key: '%s'",
 						 desc->label.binding);
 			}
 		}
