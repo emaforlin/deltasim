@@ -56,4 +56,22 @@ else()
     message(STATUS "FreeRTOS disabled - skipping")
 endif()
 
+# ==============================================================================
+# cJSON - Lightweight JSON parser (used by skin_engine)
+# ==============================================================================
+message(STATUS "Configuring cJSON...")
+
+FetchContent_Declare(
+    cjson
+    GIT_REPOSITORY https://github.com/DaveGamble/cJSON.git
+    GIT_TAG        v1.7.18
+    GIT_SHALLOW    TRUE
+    GIT_PROGRESS   TRUE
+)
+
+set(ENABLE_CJSON_TEST OFF CACHE BOOL "" FORCE)
+set(BUILD_SHARED_AND_STATIC_LIBS OFF CACHE BOOL "" FORCE)
+
+FetchContent_MakeAvailable(cjson)
+
 message(STATUS "External dependencies configured successfully")

@@ -86,3 +86,4 @@ Desktop.ini
 # Personal files
 test_skins/
 TODO.md
+*.env

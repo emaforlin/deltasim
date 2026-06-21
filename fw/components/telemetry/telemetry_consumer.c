@@ -27,6 +27,7 @@ typedef SemaphoreHandle_t platform_mutex_t;
 #else /* Desktop / simulation */
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #define TELEM_TAG "TELEM"
 #define TELEM_LOGE(tag, fmt, ...)                                              \
 	fprintf(stderr, "[E][%s] " fmt "\n", tag, ##__VA_ARGS__)

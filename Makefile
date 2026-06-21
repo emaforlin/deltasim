@@ -36,12 +36,13 @@ distclean:
 	rm -rf build
 
 # Run the simulation
-run: build
-	@echo "Running simulation..."
-	./build/bin/simulation_main
+#   make run                          — default skin
+#   make run SKIN=path/to/skin        — custom skin directory
+#   make run SERIAL=/dev/pts/3        — serial telemetry mode
 
-# Alias for run
-simulation: run
+sim:
+	@echo "Running simulation..."
+	./build/bin/simulation_main $(if $(SKIN),--skin $(SKIN)) $(if $(SERIAL),--serial $(SERIAL))
 
 # Install binaries
 install:
