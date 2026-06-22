@@ -146,7 +146,6 @@ static void parse_widget(const cJSON *jw, skin_widget_desc_t *w) {
 
 		w->indicator.color_off = parse_color_field(jw, "color_off");
 		w->indicator.color_on = parse_color_field(jw, "color_on");
-		w->indicator.blink_when_on = (parse_field_int(jw, "blink_when_on", 0) != 0);
 
 		int mask = parse_field_int(jw, "bit_mask", 0);
 		if (mask > 0) {

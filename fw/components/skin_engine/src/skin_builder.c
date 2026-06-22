@@ -135,7 +135,6 @@ void build_indicator_widget(skin_engine_t *engine, const skin_widget_desc_t *des
 		cfg->off_r = desc->indicator.color_off.r;
 		cfg->off_g = desc->indicator.color_off.g;
 		cfg->off_b = desc->indicator.color_off.b;
-		cfg->blink_when_on = desc->indicator.blink_when_on;
 		lv_obj_set_user_data(obj, cfg);
 	}
 

@@ -104,7 +104,6 @@ typedef struct {
 			uint8_t bit_mask;	/* >0: ON when (value & bit_mask) != 0 */
 			float threshold_on; /* bit_mask==0: ON when value >= threshold_on */
 			skin_color_t color_on, color_off;
-			bool blink_when_on;
 		} indicator;
 	};
 } skin_widget_desc_t;
