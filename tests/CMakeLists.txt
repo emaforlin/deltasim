@@ -40,7 +40,9 @@ FetchContent_Declare(
 # Disable cJSON tests and install to avoid polluting the build
 set(ENABLE_CJSON_TEST OFF CACHE BOOL "" FORCE)
 set(BUILD_SHARED_AND_STATIC_LIBS OFF CACHE BOOL "" FORCE)
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 FetchContent_MakeAvailable(cjson)
+unset(CMAKE_POLICY_VERSION_MINIMUM)
 
 # ==============================================================================
 # skin_engine_core — the pure-C modules under test
