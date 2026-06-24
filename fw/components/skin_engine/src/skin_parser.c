@@ -155,6 +155,38 @@ static void parse_widget(const cJSON *jw, skin_widget_desc_t *w) {
 			w->indicator.bit_mask = 0;
 			w->indicator.threshold_on = parse_field_float(jw, "threshold_on", 0.0f);
 		}
+	} else if (strcmp(tstr, "led_strip") == 0) {
+		ESP_LOGD(SKIN_PARSER_TAG, "Parsing LED strip widget");
+		w->type = SKIN_WIDGET_TYPE_LED_STRIP;
+
+		const cJSON *jbind = cJSON_GetObjectItemCaseSensitive(jw, "binding");
+		safe_strncpy(w->led_strip.binding, (cJSON_IsString(jbind) ? jbind->valuestring : ""),
+					 sizeof(w->led_strip.binding));
+
+		w->led_strip.min_val = parse_field_float(jw, "min_val", 0.0f);
+		w->led_strip.max_val = parse_field_float(jw, "max_val", 100.0f);
+		w->led_strip.bg_color_off = parse_color_field(jw, "bg_color_off");
+
+		int led_count = parse_field_int(jw, "led_count", 0);
+		if (led_count > 20)
+			led_count = 20;
+		w->led_strip.led_count = (uint8_t)led_count;
+
+		w->led_strip.gap = (uint8_t)parse_field_int(jw, "gap", 0);
+
+		const cJSON *jthresh = cJSON_GetObjectItemCaseSensitive(jw, "thresholds");
+		int nthresh = cJSON_IsArray(jthresh) ? cJSON_GetArraySize(jthresh) : 0;
+		if (nthresh > 8)
+			nthresh = 8;
+		w->led_strip.threshold_count = (uint8_t)nthresh;
+
+		for (int i = 0; i < nthresh; i++) {
+			const cJSON *jt = cJSON_GetArrayItem(jthresh, i);
+			w->led_strip.thresholds[i].value = parse_field_float(jt, "value", 0.0f);
+			w->led_strip.thresholds[i].color = parse_color_field(jt, "color");
+		}
+
+		w->led_strip.blink_above = parse_field_float(jw, "blink_above", w->led_strip.max_val);
 	}
 }
 

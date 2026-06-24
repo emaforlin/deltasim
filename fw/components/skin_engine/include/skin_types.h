@@ -34,6 +34,7 @@ typedef enum {
 	SKIN_WIDGET_TYPE_IMAGE = 2,
 	SKIN_WIDGET_TYPE_BAR = 3,
 	SKIN_WIDGET_TYPE_INDICATOR = 4,
+	SKIN_WIDGET_TYPE_LED_STRIP = 5,
 } skin_widget_type_t;
 
 typedef enum {
@@ -105,6 +106,18 @@ typedef struct {
 			float threshold_on; /* bit_mask==0: ON when value >= threshold_on */
 			skin_color_t color_on, color_off;
 		} indicator;
+
+		/** Fields specifics to type == SKIN_WIDGET_TYPE_LED_STRIP */
+		struct {
+			char binding[64];
+			float min_val, max_val;
+			uint8_t led_count;  /* max 20 */
+			uint8_t gap;
+			skin_color_t bg_color_off;
+			uint8_t threshold_count;
+			struct { float value; skin_color_t color; } thresholds[8];
+			float blink_above;
+		} led_strip;
 	};
 } skin_widget_desc_t;
 
