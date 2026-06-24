@@ -1,5 +1,5 @@
 #include "hal/hal.h"
-#include "lvgl/lvgl.h"
+#include "lvgl.h"
 #include "render_engine.h"
 #include "skin_engine.h"
 #include "telemetry_consumer.h"

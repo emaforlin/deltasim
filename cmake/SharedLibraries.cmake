@@ -22,11 +22,11 @@ message(STATUS "  ✓ Telemetry library configured")
 # Sources live in fw/ui/ (SquareLine Studio output — not inside components/ so
 # ESP-IDF does not try to scan it as a component).
 # Build config lives in fw/components/common_ui_wrapper/ (stable, never overwritten).
-add_subdirectory(
-    "${CMAKE_SOURCE_DIR}/fw/components/common_ui_wrapper"
-    "${CMAKE_BINARY_DIR}/common_ui_wrapper"
-)
-message(STATUS "  ✓ Common UI library configured")
+# add_subdirectory(
+#     "${CMAKE_SOURCE_DIR}/fw/components/common_ui_wrapper"
+#     "${CMAKE_BINARY_DIR}/common_ui_wrapper"
+# )
+# message(STATUS "  ✓ Common UI library configured")
 
 # Render engine — depends on Telemetry only (pure C, no ESP-IDF deps)
 add_subdirectory(

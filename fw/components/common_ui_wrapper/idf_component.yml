@@ -1,6 +1,0 @@
-## IDF Component Manager Manifest File
-description: "Wrapper for common_ui library (SquareLine Studio compatibility)"
-dependencies:
-  idf:
-    version: ">=4.1.0"
-  lvgl/lvgl: "^9.5.0"

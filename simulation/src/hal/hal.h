@@ -6,11 +6,11 @@
 #ifndef LV_VSCODE_HAL_H
 #define LV_VSCODE_HAL_H
 
-#include "lvgl/lvgl.h"
-#include "lvgl/src/drivers/sdl/lv_sdl_window.h"
-#include "lvgl/src/drivers/sdl/lv_sdl_mouse.h"
-#include "lvgl/src/drivers/sdl/lv_sdl_mousewheel.h"
-#include "lvgl/src/drivers/sdl/lv_sdl_keyboard.h"
+#include "lvgl.h"
+#include "src/drivers/sdl/lv_sdl_window.h"
+#include "src/drivers/sdl/lv_sdl_mouse.h"
+#include "src/drivers/sdl/lv_sdl_mousewheel.h"
+#include "src/drivers/sdl/lv_sdl_keyboard.h"
 
 #ifdef __cplusplus
 extern "C"
