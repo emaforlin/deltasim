@@ -88,7 +88,39 @@
                     "binding": "electronics.flags",
                     "bit_mask": 2,
                     "color_off": "#FF333333",
-                    "color_on": "#FFFF0000"
+                    "color_on": "#FFFF0000",
+                    "blink_when_on": true
+                },
+                {
+                    "type": "led_strip",
+                    "x": 112,
+                    "y": 50,
+                    "w": 800,
+                    "h": 30,
+                    "binding": "powertrain.rpm",
+                    "bg_color_off": "#FF222222",
+                    "min_val": 0,
+                    "max_val": 8000,
+                    "led_count": 15,
+                    "thresholds": [
+                        {
+                            "value": 0,
+                            "color": "#FF00FF00"
+                        },
+                        {
+                            "value": 4000,
+                            "color": "#FFFFFF00"
+                        },
+                        {
+                            "value": 6000,
+                            "color": "#FFFF8800"
+                        },
+                        {
+                            "value": 7000,
+                            "color": "#FFFF0000"
+                        }
+                    ],
+                    "blink_above": 7100
                 }
             ]
         }
