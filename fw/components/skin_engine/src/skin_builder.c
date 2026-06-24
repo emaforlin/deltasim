@@ -151,6 +151,81 @@ void build_indicator_widget(skin_engine_t *engine, const skin_widget_desc_t *des
 	}
 }
 
+void build_led_strip_widget(skin_engine_t *engine, const skin_widget_desc_t *desc, lv_obj_t *obj) {
+	lv_obj_set_style_bg_opa(obj, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_border_width(obj, 0, 0);
+	lv_obj_set_style_pad_all(obj, 0, 0);
+	lv_obj_set_scrollbar_mode(obj, LV_SCROLLBAR_MODE_OFF);
+
+	lv_obj_set_layout(obj, LV_LAYOUT_FLEX);
+	lv_obj_set_flex_flow(obj, LV_FLEX_FLOW_ROW);
+	lv_obj_set_style_pad_column(obj, desc->led_strip.gap, 0);
+	lv_obj_set_flex_align(obj, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+	int16_t led_size = desc->h;
+	if (led_size <= 0)
+		led_size = 10;
+
+	for (uint8_t i = 0; i < desc->led_strip.led_count; i++) {
+		lv_obj_t *led = lv_obj_create(obj);
+		lv_obj_set_size(led, led_size, led_size);
+		lv_obj_set_style_radius(led, LV_RADIUS_CIRCLE, 0);
+		lv_obj_set_style_bg_color(led, skin_color_to_lv(desc->led_strip.bg_color_off), LV_PART_MAIN);
+		lv_obj_set_style_bg_opa(led, LV_OPA_COVER, LV_PART_MAIN);
+		lv_obj_set_style_border_width(led, 0, 0);
+		lv_obj_set_style_pad_all(led, 0, 0);
+		lv_obj_set_scrollbar_mode(led, LV_SCROLLBAR_MODE_OFF);
+	}
+	
+	if (desc->led_strip.threshold_count > 0) {
+		led_strip_config_t *lsc = (led_strip_config_t *)malloc(sizeof(led_strip_config_t));
+		if (lsc) {
+			lsc->thresholds_count = desc->led_strip.threshold_count;
+			lsc->min_val = desc->led_strip.min_val;
+			lsc->max_val = desc->led_strip.max_val;
+			lsc->led_count = desc->led_strip.led_count;
+			lsc->color_off.r = desc->led_strip.bg_color_off.r;
+			lsc->color_off.g = desc->led_strip.bg_color_off.g;
+			lsc->color_off.b = desc->led_strip.bg_color_off.b;
+			for (uint8_t i = 0; i < lsc->thresholds_count; i++) {
+				lsc->thresholds[i].value = desc->led_strip.thresholds[i].value;
+				lsc->thresholds[i].r = desc->led_strip.thresholds[i].color.r;
+				lsc->thresholds[i].g = desc->led_strip.thresholds[i].color.g;
+				lsc->thresholds[i].b = desc->led_strip.thresholds[i].color.b;
+			}
+			/** If blink_above is set, configure the blink settings 
+			 * NOTE: the blink color is currently hardcoded to white; this could be made configurable in the future
+			*/
+			if (desc->led_strip.blink_above > 0.0f) {
+				lsc->blink_above_config.value = desc->led_strip.blink_above;
+				lsc->blink_above_config.on_ms = 200;
+				lsc->blink_above_config.off_ms = 225;
+				lsc->blink_above_config.color.r = 255;
+				lsc->blink_above_config.color.g = 255;
+				lsc->blink_above_config.color.b = 255;
+			}
+
+			lv_obj_set_user_data(obj, lsc);
+		} else {
+			ESP_LOGW("skin_builder", "Failed to allocate memory for LED strip thresholds");
+		}
+	} else {
+		ESP_LOGW("skin_builder", "LED strip has no thresholds defined");
+	}
+
+	if (desc->led_strip.binding[0] != '\0' && engine->render) {
+		const render_binding_entry_t *entry = render_binding_lookup(desc->led_strip.binding);
+		if (entry) {
+			render_engine_bind(engine->render, (render_target_t)obj, entry->packet_type, entry->formatter,
+							   (const void *)(size_t)entry->field_offset, render_cb_led_strip);
+			ESP_LOGI("skin_builder", "Bound LED strip to '%s' (pkt=0x%02X)", desc->led_strip.binding, entry->packet_type);
+		} else {
+			ESP_LOGW("skin_builder", "Unknown binding key: '%s'", desc->led_strip.binding);
+		}
+	}
+
+}
+
 void build_widget(skin_engine_t *engine, const skin_widget_desc_t *desc, lv_obj_t *parent) {
 	lv_obj_t *widget = NULL;
 
@@ -184,6 +259,11 @@ void build_widget(skin_engine_t *engine, const skin_widget_desc_t *desc, lv_obj_
 	case SKIN_WIDGET_TYPE_INDICATOR:
 		widget = lv_obj_create(parent);
 		build_indicator_widget(engine, desc, widget);
+		break;
+	case SKIN_WIDGET_TYPE_LED_STRIP:
+		ESP_LOGD("skin_builder", "Building LED strip with %d LEDs", desc->led_strip.led_count);
+		widget = lv_obj_create(parent);
+		build_led_strip_widget(engine, desc, widget);
 		break;
 	default:
 		break;

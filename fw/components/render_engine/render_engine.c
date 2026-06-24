@@ -100,6 +100,50 @@ void render_cb_indicator(render_target_t target, const char *text) {
 	}
 }
 
+void render_cb_led_strip(render_target_t target, const char *text) {
+	lv_obj_t *obj = (lv_obj_t *)target;
+	led_strip_config_t *lsc = (led_strip_config_t *)lv_obj_get_user_data(obj);
+	if (!lsc || lsc->thresholds_count == 0) {
+		return;
+	}
+	float fval = strtof(text, NULL);
+
+	float ratio = (fval - lsc->min_val) / (lsc->max_val - lsc->min_val);
+
+	int leds_lit = LV_MAX(0, LV_MIN((int)(ratio * lsc->led_count), lsc->led_count));
+	
+	float range = lsc->max_val - lsc->min_val;
+
+	bool blinking = lsc->blink_above_config.on_ms > 0 && fval >= lsc->blink_above_config.value;
+	bool blink_off = false;
+	if (blinking) {
+		uint32_t period = lsc->blink_above_config.on_ms + lsc->blink_above_config.off_ms;
+		blink_off = (lv_tick_get() % period) >= lsc->blink_above_config.on_ms;
+	}
+
+	for (uint8_t i=0; i<lsc->led_count; i++) {
+		lv_obj_t *led = lv_obj_get_child(obj, i);
+		if (!led) {
+			continue;
+		}
+
+		lv_color_t color_off = lv_color_make(lsc->color_off.r, lsc->color_off.g, lsc->color_off.b);
+
+		if (i < leds_lit && !blink_off) {
+			float led_val = lsc->min_val + (range * (i + 0.5f)) / lsc->led_count;
+			lv_color_t color = lv_color_make(lsc->thresholds[0].r, lsc->thresholds[0].g, lsc->thresholds[0].b);
+			for (uint8_t t = 0; t < lsc->thresholds_count; t++) {
+				if (led_val >= lsc->thresholds[t].value) {
+					color = lv_color_make(lsc->thresholds[t].r, lsc->thresholds[t].g, lsc->thresholds[t].b);
+				}
+			}
+			lv_obj_set_style_bg_color(led, color, LV_PART_MAIN);
+		} else {
+			lv_obj_set_style_bg_color(led, color_off, LV_PART_MAIN);
+		}
+	}
+}
+
 int render_engine_poll_telemetry(render_engine_t *engine) {
 	int updated = 0;
 

@@ -41,6 +41,31 @@ typedef struct {
 
 void render_cb_indicator(render_target_t target, const char *text);
 
+#define LED_STRIP_MAX_THRESHOLDS 8
+
+typedef struct {
+	uint8_t thresholds_count, led_count;
+	float min_val, max_val;
+	struct {
+		uint8_t r, g, b;
+	} color_off;
+	struct {
+		float value;
+		uint8_t r, g, b;
+	} thresholds[LED_STRIP_MAX_THRESHOLDS];
+	struct {
+		uint16_t on_ms, off_ms;
+		float value;
+		struct {
+			uint8_t r, g, b;
+		} color;
+	} blink_above_config;
+} led_strip_config_t;
+
+void render_cb_led_strip(render_target_t target, const char *text);
+
+/* internal functions */
+
 typedef struct {
 	render_target_t target;
 	render_fmt_fn_t formatter;
