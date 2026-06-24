@@ -14,24 +14,29 @@ void tearDown(void) {}
 
 /* ── Helpers ────────────────────────────────────────────────────────────── */
 
-/** Build a minimal valid font binary header (4 bytes: "LVGF"). */
+/** Build a minimal valid font binary header (8 bytes: 4-byte length + "head"). */
 static void make_font_header(uint8_t *buf) {
-  buf[0] = 'L';
-  buf[1] = 'V';
-  buf[2] = 'G';
-  buf[3] = 'F';
+  buf[0] = 0; buf[1] = 0; buf[2] = 0; buf[3] = 0;
+  buf[4] = 'h';
+  buf[5] = 'e';
+  buf[6] = 'a';
+  buf[7] = 'd';
 }
 
-/** Build a minimal valid image binary header (4 bytes: "LVGI"). */
+/** Build a minimal valid LVGL 9 image binary header (12 bytes). */
 static void make_image_header(uint8_t *buf, uint16_t w, uint16_t h) {
-  buf[0] = 'L';
-  buf[1] = 'V';
-  buf[2] = 'G';
-  buf[3] = 'I';
+  buf[0] = 0x19;
+  buf[1] = 0;
+  buf[2] = 0;
+  buf[3] = 0;
   buf[4] = (uint8_t)(w & 0xFF);
   buf[5] = (uint8_t)((w >> 8) & 0xFF);
   buf[6] = (uint8_t)(h & 0xFF);
   buf[7] = (uint8_t)((h >> 8) & 0xFF);
+  buf[8] = 0;
+  buf[9] = 0;
+  buf[10] = 0;
+  buf[11] = 0;
 }
 
 /** Build n skin_asset_t elements with the given type and magic_generator */
@@ -46,81 +51,81 @@ static void make_image_header(uint8_t *buf, uint16_t w, uint16_t h) {
 
 /* ── skin_font_magic_valid ──────────────────────────────────────────────── */
 void test_font_magic_valid_correct(void) {
-  uint8_t buf[8];
+  uint8_t buf[12];
   make_font_header(buf);
   TEST_ASSERT_TRUE(skin_font_magic_valid(buf, sizeof(buf)));
 }
 
-void test_font_magic_exact_4_bytes(void) {
-  uint8_t buf[4];
+void test_font_magic_exact_8_bytes(void) {
+  uint8_t buf[8];
   make_font_header(buf);
-  TEST_ASSERT_TRUE(skin_font_magic_valid(buf, 4));
+  TEST_ASSERT_TRUE(skin_font_magic_valid(buf, SKIN_FONT_HEADER_SIZE));
 }
 
 void test_font_magic_null_buf(void) {
-  TEST_ASSERT_FALSE(skin_font_magic_valid(NULL, 4));
+  TEST_ASSERT_FALSE(skin_font_magic_valid(NULL, 8));
 }
 
 void test_font_magic_zero_len(void) {
-  uint8_t buf[4];
+  uint8_t buf[8];
   make_font_header(buf);
   TEST_ASSERT_FALSE(skin_font_magic_valid(buf, 0));
 }
 
 void test_font_magic_len_too_small(void) {
-  uint8_t buf[4];
+  uint8_t buf[8];
   make_font_header(buf);
-  TEST_ASSERT_FALSE(skin_font_magic_valid(buf, 3));
+  TEST_ASSERT_FALSE(skin_font_magic_valid(buf, SKIN_FONT_HEADER_SIZE - 1));
 }
 
 void test_font_magic_wrong_first_byte(void) {
-  uint8_t buf[4];
+  uint8_t buf[8];
   make_font_header(buf);
-  buf[0] = 'X';
-  TEST_ASSERT_FALSE(skin_font_magic_valid(buf, 4));
+  buf[4] = 'X';
+  TEST_ASSERT_FALSE(skin_font_magic_valid(buf, 8));
 }
 
 void test_font_magic_wrong_last_byte(void) {
-  uint8_t buf[4];
+  uint8_t buf[8];
   make_font_header(buf);
-  buf[3] = 'X';
-  TEST_ASSERT_FALSE(skin_font_magic_valid(buf, 4));
+  buf[7] = 'X';
+  TEST_ASSERT_FALSE(skin_font_magic_valid(buf, 8));
 }
 
 void test_font_magic_image_magic_not_found(void) {
-  uint8_t buf[8];
+  uint8_t buf[12];
   make_image_header(buf, 100, 100);
-  TEST_ASSERT_FALSE(skin_font_magic_valid(buf, 4));
+  TEST_ASSERT_FALSE(skin_font_magic_valid(buf, sizeof(buf)));
 }
 
 /* ── skin_image_magic_valid ─────────────────────────────────────────────── */
 
 void test_image_magic_valid_correct(void) {
-  uint8_t buf[8];
+  uint8_t buf[12];
   make_image_header(buf, 1024, 600);
   TEST_ASSERT_TRUE(skin_image_magic_valid(buf, sizeof(buf)));
 }
 
 void test_image_magic_null_buf(void) {
-  TEST_ASSERT_FALSE(skin_image_magic_valid(NULL, 8));
+  TEST_ASSERT_FALSE(skin_image_magic_valid(NULL, 12));
 }
 
 void test_image_magic_len_too_small(void) {
-  uint8_t buf[8];
+  uint8_t buf[12];
   make_image_header(buf, 100, 100);
-  /* Need at least SKIN_IMAGE_HEADER_SIZE bytes */
   TEST_ASSERT_FALSE(skin_image_magic_valid(buf, SKIN_IMAGE_HEADER_SIZE - 1));
 }
 
 void test_image_magic_wrong_byte(void) {
-  uint8_t buf[8];
+  uint8_t buf[12];
   make_image_header(buf, 100, 100);
-  buf[2] = 'X'; /* corrupt third magic byte */
+  buf[0] = 0x00; /* corrupt magic byte */
   TEST_ASSERT_FALSE(skin_image_magic_valid(buf, sizeof(buf)));
 }
 
 void test_image_magic_font_magic_not_image(void) {
-  uint8_t buf[8];
+  uint8_t buf[12];
+  memset(buf, 0, sizeof(buf));
   make_font_header(buf);
   TEST_ASSERT_FALSE(skin_image_magic_valid(buf, sizeof(buf)));
 }
@@ -128,7 +133,7 @@ void test_image_magic_font_magic_not_image(void) {
 /* ── skin_image_read_dims ───────────────────────────────────────────────── */
 
 void test_image_dims_1024x600(void) {
-  uint8_t buf[8];
+  uint8_t buf[12];
   make_image_header(buf, 1024, 600);
   uint16_t w, h;
   TEST_ASSERT_TRUE(skin_image_read_dims(buf, sizeof(buf), &w, &h));
@@ -137,7 +142,7 @@ void test_image_dims_1024x600(void) {
 }
 
 void test_image_dims_320x240(void) {
-  uint8_t buf[8];
+  uint8_t buf[12];
   make_image_header(buf, 320, 240);
   uint16_t w, h;
   TEST_ASSERT_TRUE(skin_image_read_dims(buf, sizeof(buf), &w, &h));
@@ -146,7 +151,7 @@ void test_image_dims_320x240(void) {
 }
 
 void test_image_dims_max_values(void) {
-  uint8_t buf[8];
+  uint8_t buf[12];
   make_image_header(buf, 0xFFFF, 0xFFFF);
   uint16_t w, h;
   TEST_ASSERT_TRUE(skin_image_read_dims(buf, sizeof(buf), &w, &h));
@@ -155,7 +160,7 @@ void test_image_dims_max_values(void) {
 }
 
 void test_image_dims_zero_dimensions(void) {
-  uint8_t buf[8];
+  uint8_t buf[12];
   make_image_header(buf, 0, 0);
   uint16_t w, h;
   TEST_ASSERT_TRUE(skin_image_read_dims(buf, sizeof(buf), &w, &h));
@@ -165,41 +170,40 @@ void test_image_dims_zero_dimensions(void) {
 
 void test_image_dims_null_buf(void) {
   uint16_t w, h;
-  TEST_ASSERT_FALSE(skin_image_read_dims(NULL, 8, &w, &h));
+  TEST_ASSERT_FALSE(skin_image_read_dims(NULL, 12, &w, &h));
 }
 
 void test_image_dims_null_w_out(void) {
-  uint8_t buf[8];
+  uint8_t buf[12];
   make_image_header(buf, 100, 100);
   uint16_t h;
   TEST_ASSERT_FALSE(skin_image_read_dims(buf, sizeof(buf), NULL, &h));
 }
 
 void test_image_dims_null_h_out(void) {
-  uint8_t buf[8];
+  uint8_t buf[12];
   make_image_header(buf, 100, 100);
   uint16_t w;
   TEST_ASSERT_FALSE(skin_image_read_dims(buf, sizeof(buf), &w, NULL));
 }
 
 void test_image_dims_bad_magic(void) {
-  uint8_t buf[8] = {'X', 'X', 'X', 'X', 0, 0, 0, 0};
+  uint8_t buf[12] = {0};
+  buf[0] = 'X';
   uint16_t w, h;
   TEST_ASSERT_FALSE(skin_image_read_dims(buf, sizeof(buf), &w, &h));
 }
 
 void test_image_dims_buffer_too_small(void) {
-  uint8_t buf[8];
+  uint8_t buf[12];
   make_image_header(buf, 100, 100);
   uint16_t w, h;
-  TEST_ASSERT_FALSE(skin_image_read_dims(buf, 7, &w, &h));
+  TEST_ASSERT_FALSE(skin_image_read_dims(buf, SKIN_IMAGE_HEADER_SIZE - 1, &w, &h));
 }
 
-/* Confirm little-endian byte order: width = 0x0100 (256), stored as 00 01 */
 void test_image_dims_little_endian_width(void) {
-  uint8_t buf[8];
+  uint8_t buf[12];
   make_image_header(buf, 256, 1);
-  /* width bytes: buf[4]=0x00, buf[5]=0x01 */
   TEST_ASSERT_EQUAL_UINT8(0x00, buf[4]);
   TEST_ASSERT_EQUAL_UINT8(0x01, buf[5]);
   uint16_t w, h;
@@ -291,7 +295,7 @@ int main(void) {
 
   /* font magic */
   RUN_TEST(test_font_magic_valid_correct);
-  RUN_TEST(test_font_magic_exact_4_bytes);
+  RUN_TEST(test_font_magic_exact_8_bytes);
   RUN_TEST(test_font_magic_null_buf);
   RUN_TEST(test_font_magic_zero_len);
   RUN_TEST(test_font_magic_len_too_small);

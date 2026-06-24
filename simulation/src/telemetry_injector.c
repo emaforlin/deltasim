@@ -18,12 +18,13 @@
 #include <string.h>
 #include <unistd.h>
 
+/* render_engine_update() is NOT called here — LVGL is not thread-safe.
+ * The main thread polls telemetry_consumer and drives render_engine_update(). */
+
 /* ── Packet builder ───────────────────────────────────────────────────── */
 
-static void inject_packet(uint8_t type, const void *payload, uint8_t len,
-						  render_engine_t *render) {
-	uint8_t frame[TELEMETRY_HEADER_SIZE + TELEMETRY_MAX_PAYLOAD +
-				   TELEMETRY_CRC_SIZE];
+static void inject_packet(uint8_t type, const void *payload, uint8_t len) {
+	uint8_t frame[TELEMETRY_HEADER_SIZE + TELEMETRY_MAX_PAYLOAD + TELEMETRY_CRC_SIZE];
 
 	frame[0] = TELEMETRY_START_BYTE_1;
 	frame[1] = TELEMETRY_START_BYTE_2;
@@ -39,128 +40,233 @@ static void inject_packet(uint8_t type, const void *payload, uint8_t len,
 
 	size_t frame_size = TELEMETRY_HEADER_SIZE + len + TELEMETRY_CRC_SIZE;
 	for (size_t i = 0; i < frame_size; i++) {
-		telemetry_status_t s = telemetry_consumer_feed_byte(frame[i]);
-		if (s == TELEM_PACKET_READY) {
-			const telemetry_snapshot_t *snap =
-				telemetry_consumer_get_snapshot();
-			switch (type) {
-			case TELEM_PKT_POWERTRAIN:
-				render_engine_update(render, TELEM_PKT_POWERTRAIN,
-									&snap->powertrain);
-				break;
-			case TELEM_PKT_SESSION:
-				render_engine_update(render, TELEM_PKT_SESSION, &snap->session);
-				break;
-			case TELEM_PKT_ELECTRONICS:
-				render_engine_update(render, TELEM_PKT_ELECTRONICS,
-									&snap->electronics);
-				break;
-			default:
-				break;
-			}
-		}
+		telemetry_consumer_feed_byte(frame[i]);
 	}
 }
 
 /* ── Synthetic data generator ─────────────────────────────────────────── */
 
-static const uint16_t gear_rpm_up[] = {0, 7800, 7600, 7400, 7200, 7000, 6800};
-static const float gear_ratio[] = {0.0f, 3.6f, 2.2f, 1.5f, 1.1f, 0.88f, 0.73f};
+#define SIM_DT 0.02f
+#define SIM_USLEEP 20000
+#define NUM_GEARS 7
+#define IDLE_RPM 1200.0f
+#define REDLINE_RPM 8500.0f
+#define SHIFT_UP_RPM 8200.0f
+#define SHIFT_DN_RPM 3000.0f
 
-static void synthetic_loop(render_engine_t *render) {
-	float t = 0.0f;
+static const float final_drive = 3.44f;
+static const float tire_circumference_m = 2.07f;
+static const float gear_ratios[NUM_GEARS] = {0.0f, 3.91f, 2.56f, 1.81f, 1.39f, 1.13f, 0.95f};
+
+static float speed_to_rpm(float speed_ms, int8_t gear) {
+	if (gear < 1 || gear > 6)
+		return IDLE_RPM;
+	float wheel_rps = speed_ms / tire_circumference_m;
+	float rpm = wheel_rps * 60.0f * gear_ratios[gear] * final_drive;
+	return fmaxf(IDLE_RPM, fminf(rpm, REDLINE_RPM));
+}
+
+/* Lap is modelled as a series of segments: accelerate, brake, corner, repeat.
+ * Each segment defines a target speed and whether driver is on throttle or brake. */
+typedef struct {
+	float duration_s;
+	float target_speed_kph;
+	float throttle;
+	float brake;
+} track_segment_t;
+
+/* ~92s lap loosely inspired by a GT3 circuit */
+static const track_segment_t track[] = {
+	/* Straight 1 (pit straight) */
+	{6.0f, 270.0f, 1.00f, 0.00f},
+	/* Brake into T1 */
+	{2.0f, 80.0f, 0.00f, 0.90f},
+	/* T1 mid-corner */
+	{2.5f, 90.0f, 0.40f, 0.00f},
+	/* Short accel */
+	{3.0f, 180.0f, 1.00f, 0.00f},
+	/* Brake T2 */
+	{1.5f, 70.0f, 0.00f, 0.85f},
+	/* T2-T3 chicane */
+	{3.0f, 85.0f, 0.50f, 0.00f},
+	/* Accel out of chicane */
+	{5.0f, 230.0f, 1.00f, 0.00f},
+	/* Brake T4 (heavy) */
+	{2.5f, 60.0f, 0.00f, 0.95f},
+	/* T4 hairpin */
+	{3.0f, 65.0f, 0.35f, 0.00f},
+	/* Long back straight */
+	{8.0f, 280.0f, 1.00f, 0.00f},
+	/* Brake T5 */
+	{2.0f, 110.0f, 0.00f, 0.80f},
+	/* T5 fast kink */
+	{1.5f, 120.0f, 0.70f, 0.00f},
+	/* Accel */
+	{4.0f, 240.0f, 1.00f, 0.00f},
+	/* Brake T6 */
+	{1.8f, 90.0f, 0.00f, 0.88f},
+	/* T6 */
+	{2.5f, 95.0f, 0.45f, 0.00f},
+	/* Short straight */
+	{3.0f, 200.0f, 1.00f, 0.00f},
+	/* Brake T7 */
+	{1.5f, 75.0f, 0.00f, 0.85f},
+	/* T7 */
+	{2.0f, 80.0f, 0.40f, 0.00f},
+	/* Accel to T8 */
+	{3.5f, 210.0f, 1.00f, 0.00f},
+	/* Brake T8 */
+	{1.5f, 100.0f, 0.00f, 0.78f},
+	/* T8 */
+	{2.0f, 105.0f, 0.55f, 0.00f},
+	/* Final straight */
+	{7.0f, 260.0f, 1.00f, 0.00f},
+	/* Brake into T1 (lap boundary) */
+	{2.2f, 85.0f, 0.00f, 0.90f},
+};
+#define NUM_SEGMENTS (sizeof(track) / sizeof(track[0]))
+
+static float clampf(float v, float lo, float hi) { return fmaxf(lo, fminf(hi, v)); }
+
+static void synthetic_loop(void) {
+	float speed_ms = 0.0f;
 	int8_t gear = 1;
-	float rpm_f = 3000.0f;
 	uint16_t lap = 1;
 	uint32_t lap_time_ms = 0;
-	uint32_t best_lap_ms = 92400;
+	uint32_t best_lap_ms = 0;
 	uint32_t last_lap_ms = 0;
+	float fuel_kg = 110.0f;
+	float water_temp = 78.0f;
+	int seg_idx = 0;
+	float seg_time = 0.0f;
+	uint32_t tick = 0;
+	float throttle = 0.0f;
+	float brake = 0.0f;
 
 	while (1) {
-		float dt = 0.02f;
-		t += dt;
+		const track_segment_t *seg = &track[seg_idx];
+		float target_speed_ms = seg->target_speed_kph / 3.6f;
 
-		/* Throttle / brake follow a sawtooth-ish pattern */
-		float throttle_raw = 0.5f + 0.5f * sinf(t * 1.3f);
-		float brake_raw = fmaxf(0.0f, -sinf(t * 1.3f));
-		uint8_t throttle_pct = (uint8_t)(throttle_raw * 100.0f);
-		uint8_t brake_pct = (uint8_t)(brake_raw * 80.0f);
+		/* Pedal inputs ramp toward segment targets — models foot travel time.
+		 * Brake application is faster than throttle (real driver behavior). */
+		throttle += (seg->throttle - throttle) * clampf(12.0f * SIM_DT, 0.0f, 1.0f);
+		brake += (seg->brake - brake) * clampf(18.0f * SIM_DT, 0.0f, 1.0f);
 
-		/* RPM responds to throttle */
-		float rpm_target =
-			2000.0f + 6500.0f * throttle_raw * (gear <= 3 ? 1.0f : 0.85f);
-		rpm_f += (rpm_target - rpm_f) * 3.0f * dt;
+		/* Approach target speed with physically-plausible acceleration/deceleration */
+		float speed_error = target_speed_ms - speed_ms;
+		if (throttle > 0.1f) {
+			float power_factor = 1.0f / (1.0f + speed_ms * 0.01f);
+			speed_ms += throttle * power_factor * 25.0f * SIM_DT;
+			if (speed_ms > target_speed_ms)
+				speed_ms = target_speed_ms;
+		} else if (brake > 0.1f) {
+			speed_ms += speed_error * 2.5f * SIM_DT;
+			if (speed_ms < target_speed_ms)
+				speed_ms = target_speed_ms;
+		} else {
+			speed_ms += speed_error * 1.0f * SIM_DT;
+		}
+		speed_ms = clampf(speed_ms, 0.0f, 300.0f / 3.6f);
 
-		/* Auto-shift */
-		if (gear < 6 && rpm_f > gear_rpm_up[gear]) {
+		/* Auto-shift based on RPM thresholds */
+		float rpm = speed_to_rpm(speed_ms, gear);
+		if (gear < 6 && rpm >= SHIFT_UP_RPM) {
 			gear++;
-			rpm_f *= 0.65f;
-		} else if (gear > 1 && rpm_f < 2500.0f) {
+			rpm = speed_to_rpm(speed_ms, gear);
+		} else if (gear > 1 && rpm <= SHIFT_DN_RPM && brake < 0.1f) {
 			gear--;
-			rpm_f *= 1.4f;
+			rpm = speed_to_rpm(speed_ms, gear);
 		}
+		if (speed_ms < 5.0f)
+			gear = 1;
 
-		if (rpm_f < 800.0f)
-			rpm_f = 800.0f;
-		if (rpm_f > 8500.0f)
-			rpm_f = 8500.0f;
+		/* Fuel burn: ~2.8 kg/lap at full throttle, proportional */
+		fuel_kg -= throttle * 0.0006f * SIM_DT * 50.0f;
+		if (fuel_kg < 0.0f)
+			fuel_kg = 110.0f;
 
-		float speed = rpm_f * gear_ratio[gear] * 0.006f;
+		/* Water temp: rises under throttle, cools under braking/coasting */
+		float temp_target = 82.0f + throttle * 16.0f - brake * 4.0f;
+		water_temp += (temp_target - water_temp) * 0.3f * SIM_DT;
+		water_temp = clampf(water_temp, 70.0f, 105.0f);
 
-		/* Lap timing */
-		lap_time_ms += (uint32_t)(dt * 1000.0f);
-		if (lap_time_ms > 90000 + (uint32_t)(5000.0f * sinf(t * 0.03f))) {
-			last_lap_ms = lap_time_ms;
-			if (lap_time_ms < best_lap_ms) {
-				best_lap_ms = lap_time_ms;
-			}
-			lap_time_ms = 0;
-			lap++;
-			if (lap > 30)
-				lap = 1;
-		}
+		/* ABS triggers during heavy braking, TC during wheelspin on corner exit */
+		uint8_t brake_pct = (uint8_t)(brake * 100.0f);
+		uint8_t throttle_pct = (uint8_t)(throttle * 100.0f);
+		uint8_t flags = TELEM_FLAG_IGNITION;
+		if (brake > 0.7f && speed_ms > 15.0f)
+			flags |= TELEM_FLAG_ABS_ACTIVE;
+		if (throttle > 0.8f && speed_ms < 30.0f && gear <= 3)
+			flags |= TELEM_FLAG_TC_ACTIVE;
 
+		float speed_kph = speed_ms * 3.6f;
+
+		/* Powertrain — every tick (50 Hz) */
 		telemetry_powertrain_t pt = {
-			.rpm = (uint16_t)rpm_f,
+			.rpm = (uint16_t)rpm,
 			.gear = gear,
-			.speed_kph = speed,
-			.fuel_kg = 40.0f - fmodf(t * 0.3f, 40.0f),
-			.water_temp_c = 88.0f + 7.0f * sinf(t * 0.05f),
+			.speed_kph = speed_kph,
+			.fuel_kg = fuel_kg,
+			.water_temp_c = water_temp,
 			.throttle_pct = throttle_pct,
 			.brake_pct = brake_pct,
 			.clutch_pct = 0,
 		};
-		inject_packet(TELEM_PKT_POWERTRAIN, &pt, sizeof(pt), render);
+		inject_packet(TELEM_PKT_POWERTRAIN, &pt, sizeof(pt));
 
-		telemetry_electronics_t el = {
-			.abs_level = 3,
-			.tc_level = 2,
-			.engine_map = 1,
-			.flags = (brake_pct > 40 ? TELEM_FLAG_ABS_ACTIVE : 0) |
-					 (throttle_pct > 90 ? TELEM_FLAG_TC_ACTIVE : 0) |
-					 TELEM_FLAG_IGNITION,
-		};
-		inject_packet(TELEM_PKT_ELECTRONICS, &el, sizeof(el), render);
+		/* Electronics — every 5th tick (10 Hz) */
+		if (tick % 5 == 0) {
+			telemetry_electronics_t el = {
+				.abs_level = 5,
+				.tc_level = 3,
+				.engine_map = 1,
+				.flags = flags,
+			};
+			inject_packet(TELEM_PKT_ELECTRONICS, &el, sizeof(el));
+		}
 
-		telemetry_session_t sess = {
-			.current_lap_time_ms = lap_time_ms,
-			.best_lap_time_ms = best_lap_ms,
-			.last_lap_time_ms = last_lap_ms,
-			.current_lap = lap,
-			.total_laps = 30,
-			.position = 3,
-			.total_cars = 20,
-			.track_status = 0,
-		};
-		inject_packet(TELEM_PKT_SESSION, &sess, sizeof(sess), render);
+		/* Session — every 5th tick (10 Hz), offset from electronics */
+		if (tick % 5 == 2) {
+			telemetry_session_t sess = {
+				.current_lap_time_ms = lap_time_ms,
+				.best_lap_time_ms = best_lap_ms,
+				.last_lap_time_ms = last_lap_ms,
+				.current_lap = lap,
+				.total_laps = 30,
+				.position = (int16_t)(3 + (lap % 3)),
+				.total_cars = 24,
+				.track_status = 0,
+			};
+			inject_packet(TELEM_PKT_SESSION, &sess, sizeof(sess));
+		}
 
-		usleep(20 * 1000); /* ~50 Hz */
+		/* Advance segment */
+		seg_time += SIM_DT;
+		if (seg_time >= seg->duration_s) {
+			seg_time -= seg->duration_s;
+			seg_idx++;
+			if (seg_idx >= (int)NUM_SEGMENTS) {
+				seg_idx = 0;
+
+				last_lap_ms = lap_time_ms;
+				if (best_lap_ms == 0 || lap_time_ms < best_lap_ms)
+					best_lap_ms = lap_time_ms;
+				lap_time_ms = 0;
+				lap++;
+				if (lap > 30)
+					lap = 1;
+			}
+		}
+
+		lap_time_ms += (uint32_t)(SIM_DT * 1000.0f);
+		tick++;
+		usleep(SIM_USLEEP);
 	}
 }
 
 /* ── Serial reader (socat path) ───────────────────────────────────────── */
 
-static void serial_loop(const char *port, render_engine_t *render) {
+static void serial_loop(const char *port) {
 	FILE *fp = fopen(port, "rb");
 	if (!fp) {
 		fprintf(stderr, "[E][injector] Cannot open serial port: %s\n", port);
@@ -169,22 +275,7 @@ static void serial_loop(const char *port, render_engine_t *render) {
 
 	int c;
 	while ((c = fgetc(fp)) != EOF) {
-		telemetry_status_t s = telemetry_consumer_feed_byte((uint8_t)c);
-		if (s == TELEM_PACKET_READY) {
-			const telemetry_snapshot_t *snap =
-				telemetry_consumer_get_snapshot();
-			if (snap->powertrain_valid) {
-				render_engine_update(render, TELEM_PKT_POWERTRAIN,
-									&snap->powertrain);
-			}
-			if (snap->session_valid) {
-				render_engine_update(render, TELEM_PKT_SESSION, &snap->session);
-			}
-			if (snap->electronics_valid) {
-				render_engine_update(render, TELEM_PKT_ELECTRONICS,
-									&snap->electronics);
-			}
-		}
+		telemetry_consumer_feed_byte((uint8_t)c);
 	}
 	fclose(fp);
 }
@@ -196,9 +287,9 @@ void *telemetry_thread(void *arg) {
 	telemetry_consumer_init();
 
 	if (a->serial_port) {
-		serial_loop(a->serial_port, a->render);
+		serial_loop(a->serial_port);
 	} else {
-		synthetic_loop(a->render);
+		synthetic_loop();
 	}
 
 	return NULL;

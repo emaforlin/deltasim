@@ -1,0 +1,49 @@
+/**
+ * @file lvgl.h
+ * @brief Minimal LVGL type stubs for host-side unit tests.
+ *
+ * Provides only the types and no-op functions referenced by render_engine.c
+ * and skin_engine headers so they compile without the full LVGL source tree.
+ * Tests must not rely on LVGL behavior — these are stubs only.
+ */
+
+#ifndef LVGL_STUB_H
+#define LVGL_STUB_H
+
+#include <stdint.h>
+#include <stddef.h>
+
+/* ── Types ─────────────────────────────────────────────────────────────── */
+
+typedef struct { void *user_data; } lv_obj_t;
+typedef struct { int _dummy; } lv_font_t;
+typedef struct { uint8_t r, g, b; } lv_color_t;
+
+typedef struct {
+	uint8_t header[12];
+	const uint8_t *data;
+	uint32_t data_size;
+} lv_image_dsc_t;
+
+/* ── Constants ─────────────────────────────────────────────────────────── */
+
+#define LV_PART_MAIN 0
+#define LV_PART_INDICATOR 1
+#define LV_ANIM_OFF 0
+#define LV_OPA_COVER 255
+
+/* ── No-op stubs ───────────────────────────────────────────────────────── */
+
+static inline lv_color_t lv_color_make(uint8_t r, uint8_t g, uint8_t b) {
+	return (lv_color_t){r, g, b};
+}
+
+static inline void lv_binfont_destroy(lv_font_t *f) { (void)f; }
+static inline void lv_label_set_text(lv_obj_t *o, const char *t) { (void)o; (void)t; }
+static inline void lv_bar_set_value(lv_obj_t *o, int32_t v, int a) { (void)o; (void)v; (void)a; }
+static inline void lv_obj_set_style_bg_color(lv_obj_t *o, lv_color_t c, int p) { (void)o; (void)c; (void)p; }
+
+static inline void lv_obj_set_user_data(lv_obj_t *o, void *d) { o->user_data = d; }
+static inline void *lv_obj_get_user_data(lv_obj_t *o) { return o->user_data; }
+
+#endif /* LVGL_STUB_H */
