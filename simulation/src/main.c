@@ -1,106 +1,109 @@
 #include "hal/hal.h"
 #include "lvgl/lvgl.h"
+#include "render_engine.h"
+#include "skin_engine.h"
 #include "telemetry_consumer.h"
-#include "telemetry_protocol.h"
-#include "ui.h"
-#include <fcntl.h>
+#include "telemetry_injector.h"
 #include <pthread.h>
 #include <stdio.h>
-#include <termios.h>
+#include <string.h>
+#include <sys/time.h>
 #include <unistd.h>
 
-pthread_mutex_t data_mutex = PTHREAD_MUTEX_INITIALIZER;
+#define LOG_TAG "SIM"
+#define SIM_LOGI(fmt, ...) printf("[I][" LOG_TAG "] " fmt "\n", ##__VA_ARGS__)
+#define SIM_LOGE(fmt, ...) fprintf(stderr, "[E][" LOG_TAG "] " fmt "\n", ##__VA_ARGS__)
+#define STATS_INTERVAL_MS 5000
+#define SIM_TICK_US 10000
 
-/* Serial reader thread — simulates the UART task running on Core 0 of the
- * ESP32. Reads raw bytes from a virtual serial port and feeds them to the
- * telemetry parser. Use 'socat' to create a virtual port pair and point
- * serial_port to one end. */
-void *serial_thread(void *arg) {
-  /* Change this to match the port provided by socat (e.g. /dev/pts/3) */
-  const char *serial_port = "/dev/pts/3";
-
-  printf("Opening serial port: %s\n", serial_port);
-
-  int fd = open(serial_port, O_RDWR | O_NOCTTY);
-  if (fd < 0) {
-    printf("Error: failed to open serial port %s\n", serial_port);
-    return NULL;
-  }
-
-  printf("Serial port open\n");
-  telemetry_consumer_init();
-  printf("Waiting for telemetry data...\n\n");
-
-  uint8_t buffer[256];
-
-  while (1) {
-    int n = read(fd, buffer, sizeof(buffer));
-    if (n > 0) {
-      pthread_mutex_lock(&data_mutex);
-
-      for (int i = 0; i < n; i++) {
-        telemetry_status_t status = telemetry_consumer_feed_byte(buffer[i]);
-        if (status == TELEM_PACKET_READY) {
-          /* Packet decoded — main loop will pick it up via get_snapshot() */
-        } else if (status == TELEM_ERR_CRC) {
-          printf("CRC error\n");
-        } else if (status == TELEM_ERR_UNKNOWN_TYPE) {
-          printf("Unknown packet type\n");
-        }
-      }
-
-      pthread_mutex_unlock(&data_mutex);
-    }
-
-    usleep(2000);
-  }
-
-  return NULL;
+static uint64_t now_ms(void) {
+	struct timeval tv;
+	gettimeofday(&tv, NULL);
+	return (uint64_t)tv.tv_sec * 1000 + (uint64_t)tv.tv_usec / 1000;
 }
 
-/* Main entry point — simulates the rendering task running on Core 1 of the
- * ESP32. */
 int main(int argc, char **argv) {
-  printf("Starting simulation\n");
-  lv_init();
+	const char *skin_dir = (argc > 1) ? argv[1] : "./assets/test_skin";
+	const char *serial_port = NULL;
 
-  /* Initialize the display via SDL */
-  sdl_hal_init(1024, 600);
+	for (int i = 1; i < argc - 1; i++) {
+		if (strcmp(argv[i], "--serial") == 0)
+			serial_port = argv[i + 1];
+		if (strcmp(argv[i], "--skin") == 0)
+			skin_dir = argv[i + 1];
+	}
 
-  /* Initialize the SquareLine Studio UI */
-  ui_init();
+	/* ── 1. Init LVGL + display ────────────────────────────────────────── */
+	SIM_LOGI("Initializing LVGL + SDL display...");
+	lv_init();
+	sdl_hal_init(1024, 600);
 
-  /* Launch the serial reader thread (mirrors Core 0 on the ESP32) */
-  pthread_t thread_id;
-  pthread_create(&thread_id, NULL, serial_thread, NULL);
+	/* ── 2. Init render engine ─────────────────────────────────────────── */
+	static render_engine_t render;
+	render_engine_init(&render);
 
-  while (1) {
-    /* Update LVGL widgets with the latest telemetry snapshot */
-    pthread_mutex_lock(&data_mutex);
-    const telemetry_snapshot_t *snap = telemetry_consumer_get_snapshot();
+	/* ── 3. Load skin (parse JSON + load assets) ───────────────────────── */
+	static skin_engine_t skin;
+	esp_err_t err = skin_engine_init(&skin, &render, skin_dir);
+	if (err != ESP_OK) {
+		SIM_LOGE("skin_engine_init failed: 0x%x", err);
+		return 1;
+	}
 
-    if (snap->dashboard_valid) {
-      char speed_kph[32];
-      char gear_text[8];
+	err = skin_engine_load_assets(&skin);
+	if (err != ESP_OK) {
+		SIM_LOGE("skin_engine_load_assets failed: 0x%x — check skin path: %s", err, skin_dir);
+		return 1;
+	}
 
-      snprintf(speed_kph, sizeof(speed_kph), "%u RPM",
-               snap->dashboard.speed_kph);
+	/* ── 4. Build UI (create LVGL widgets + register bindings) ─────────── */
+	err = skin_engine_build_ui(&skin);
+	if (err != ESP_OK) {
+		SIM_LOGE("skin_engine_build_ui failed: 0x%x", err);
+		return 1;
+	}
 
-      if (snap->dashboard.gear == -1)
-        snprintf(gear_text, sizeof(gear_text), "R");
-      else if (snap->dashboard.gear == 0)
-        snprintf(gear_text, sizeof(gear_text), "N");
-      else
-        snprintf(gear_text, sizeof(gear_text), "%d", snap->dashboard.gear);
+	SIM_LOGI("Render engine: %zu binding(s) registered", render.count);
+	if (render.count == 0) {
+		SIM_LOGE("No bindings registered — labels will not update. "
+				 "Check that skin.json uses valid binding keys (e.g. \"powertrain.rpm\")");
+	}
 
-      lv_label_set_text(uic_SpeedVal, speed_kph);
-      lv_label_set_text(uic_GearVal, gear_text);
-    }
+	/* ── 5. Start telemetry producer thread ─────────────────────────────── */
+	SIM_LOGI("Starting telemetry %s...", serial_port ? "serial reader" : "synthetic generator");
+	injector_args_t args = {.serial_port = serial_port};
+	pthread_t tid;
+	pthread_create(&tid, NULL, telemetry_thread, &args);
 
-    pthread_mutex_unlock(&data_mutex);
+	/* ── 6. Main loop: poll telemetry → update render → tick LVGL ──────── */
+	SIM_LOGI("Entering main loop (tick=%d us, stats every %d ms)", SIM_TICK_US, STATS_INTERVAL_MS);
 
-    /* Drive the LVGL timer engine */
-    lv_timer_handler();
-    usleep(10000);
-  }
+	uint64_t last_stats_ms = now_ms();
+	uint32_t render_updates = 0;
+	uint32_t frames = 0;
+
+	while (1) {
+		render_updates += (uint32_t)render_engine_poll_telemetry(&render);
+
+		lv_timer_handler();
+		frames++;
+
+		/* Periodic stats — mirrors firmware UART task stats logging */
+		uint64_t now = now_ms();
+		if (now - last_stats_ms >= STATS_INTERVAL_MS) {
+			const telemetry_snapshot_t *snap = telemetry_consumer_get_snapshot();
+			SIM_LOGI("Stats: pkts=%u errs=%u | render_updates=%u | frames=%u",
+					 snap->packets_received, snap->packets_errors, render_updates, frames);
+
+			if (snap->packets_received > 0 && render_updates == 0) {
+				SIM_LOGE("Telemetry packets received but zero render updates — check bindings");
+			}
+
+			render_updates = 0;
+			frames = 0;
+			last_stats_ms = now;
+		}
+
+		usleep(SIM_TICK_US);
+	}
 }

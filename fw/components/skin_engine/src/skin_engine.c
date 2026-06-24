@@ -1,6 +1,4 @@
 #include "skin_engine.h"
-#include "esp_log.h"
-#include "lvgl_port.h"
 #include "render_engine.h"
 #include "skin_assets.h"
 #include "skin_builder.h"
@@ -16,19 +14,13 @@
 #include <sys/stat.h>
 
 #ifdef ESP_PLATFORM
+#include "esp_heap_caps.h"
+#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#endif
-
-#ifdef CONFIG_SPIRAM
-#include "esp_heap_caps.h"
+#include "lvgl_port.h"
 #else
-/* Desktop / simulation builds: fall back to plain malloc */
-static inline void *heap_caps_malloc(size_t s, uint32_t caps) {
-	(void)caps;
-	return malloc(s);
-}
-#define MALLOC_CAP_SPIRAM 0
+#include "esp_compat.h"
 #endif
 
 static const char *TAG = "SKIN_ENGINE";
@@ -226,7 +218,9 @@ esp_err_t skin_engine_build_ui(skin_engine_t *engine) {
 				engine->assets[i].psram_buf = NULL;
 				engine->assets[i].size = 0;
 			}
+#ifdef ESP_PLATFORM
 			vTaskDelay(pdMS_TO_TICKS(1));
+#endif
 		}
 	}
 
@@ -252,9 +246,13 @@ esp_err_t skin_engine_load(skin_engine_t *engine) {
 	if (err != ESP_OK) {
 		return err;
 	}
+#ifdef ESP_PLATFORM
 	lvgl_port_lock(-1);
+#endif
 	err = skin_engine_build_ui(engine);
+#ifdef ESP_PLATFORM
 	lvgl_port_unlock();
+#endif
 	return err;
 }
 

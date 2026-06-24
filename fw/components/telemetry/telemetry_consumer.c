@@ -8,6 +8,7 @@
  */
 
 #include "telemetry_consumer.h"
+#include <stdlib.h>
 #include <string.h>
 
 /* ── Platform abstraction ─────────────────────────────────────────────── */
@@ -27,6 +28,7 @@ typedef SemaphoreHandle_t platform_mutex_t;
 #else /* Desktop / simulation */
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #define TELEM_TAG "TELEM"
 #define TELEM_LOGE(tag, fmt, ...)                                              \
 	fprintf(stderr, "[E][%s] " fmt "\n", tag, ##__VA_ARGS__)
@@ -288,8 +290,29 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
 			status = TELEM_PACKET_READY;
 			break;
 
+		case TELEM_PKT_SESSION:
+			if (pkt->length >= sizeof(telemetry_session_t)) {
+				memcpy(&ctx.snapshot.session, pkt->payload,
+					   sizeof(telemetry_session_t));
+				ctx.snapshot.session_valid = true;
+				ctx.snapshot.session_update_count++;
+				ctx.new_timing = true;
+			}
+			status = TELEM_PACKET_READY;
+			break;
+
+		case TELEM_PKT_ELECTRONICS:
+			if (pkt->length >= sizeof(telemetry_electronics_t)) {
+				memcpy(&ctx.snapshot.electronics, pkt->payload,
+					   sizeof(telemetry_electronics_t));
+				ctx.snapshot.electronics_valid = true;
+				ctx.snapshot.electronics_update_count++;
+				ctx.new_dashboard = true;
+			}
+			status = TELEM_PACKET_READY;
+			break;
+
 		case TELEM_PKT_HEARTBEAT:
-			/* Heartbeat — no payload to decode, just count it */
 			status = TELEM_PACKET_READY;
 			break;
 

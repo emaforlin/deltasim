@@ -35,7 +35,9 @@
 
 #ifdef ESP_PLATFORM
 #include "esp_err.h"
-#endif /* ESP_PLATFORM */
+#else
+#include "esp_compat.h"
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -110,8 +112,6 @@ bool skin_image_read_dims(const uint8_t *buf, size_t len, uint16_t *w_out,
  */
 int skin_asset_find(const skin_asset_t *assets, size_t count, const char *path);
 
-#ifdef ESP_PLATFORM
-
 /**
  * @brief Load one binary asset from the SD card into PSRAM.
  *
@@ -147,8 +147,6 @@ esp_err_t skin_asset_load(const char *skin_dir, const char *rel_path,
  * @param runtime  The asset entry to free.
  */
 void skin_asset_free(skin_asset_runtime_t *runtime);
-
-#endif /* ESP_PLATFORM */
 
 #ifdef __cplusplus
 }

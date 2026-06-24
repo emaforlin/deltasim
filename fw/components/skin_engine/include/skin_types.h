@@ -10,6 +10,7 @@
 #ifndef SKIN_TYPES_H
 #define SKIN_TYPES_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -31,6 +32,9 @@ typedef enum {
 	SKIN_WIDGET_TYPE_LABEL = 0,
 	SKIN_WIDGET_TYPE_RECT = 1,
 	SKIN_WIDGET_TYPE_IMAGE = 2,
+	SKIN_WIDGET_TYPE_BAR = 3,
+	SKIN_WIDGET_TYPE_INDICATOR = 4,
+	SKIN_WIDGET_TYPE_LED_STRIP = 5,
 } skin_widget_type_t;
 
 typedef enum {
@@ -61,8 +65,7 @@ typedef struct {
 	union {
 		/** Fields specifics to type == SKIN_WIDGET_TYPE_LABEL */
 		struct {
-			char
-				font_id[SKIN_ASSET_PATH_MAX]; /**< Relative path to .bin font */
+			char font_id[SKIN_ASSET_PATH_MAX]; /**< Relative path to .bin font */
 			skin_color_t text_color;
 			skin_align_t align;
 			char binding[SKIN_BINDING_KEY_MAX];
@@ -82,6 +85,39 @@ typedef struct {
 		struct {
 			char src[SKIN_ASSET_PATH_MAX]; /**< Relative path to .bin image */
 		} image;
+
+		/** Fields specifics to type == SKIN_WIDGET_TYPE_BAR */
+		struct {
+			char binding[SKIN_BINDING_KEY_MAX];
+			float min_val, max_val;
+			skin_color_t bg_color;
+			uint8_t direction; /* 0 = horizontal, 1 = vertical */
+			uint8_t threshold_count;
+			struct {
+				float value;
+				skin_color_t color;
+			} thresholds[8];
+		} bar;
+
+		/** Fields specifics to type == SKIN_WIDGET_TYPE_INDICATOR */
+		struct {
+			char binding[64];
+			uint8_t bit_mask;	/* >0: ON when (value & bit_mask) != 0 */
+			float threshold_on; /* bit_mask==0: ON when value >= threshold_on */
+			skin_color_t color_on, color_off;
+		} indicator;
+
+		/** Fields specifics to type == SKIN_WIDGET_TYPE_LED_STRIP */
+		struct {
+			char binding[64];
+			float min_val, max_val;
+			uint8_t led_count;  /* max 20 */
+			uint8_t gap;
+			skin_color_t bg_color_off;
+			uint8_t threshold_count;
+			struct { float value; skin_color_t color; } thresholds[8];
+			float blink_above;
+		} led_strip;
 	};
 } skin_widget_desc_t;
 

@@ -123,7 +123,10 @@ if(USE_FREERTOS)
     target_include_directories(freertos_config SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/config)
     target_compile_definitions(freertos_config INTERFACE projCOVERAGE_TEST=0)
 else()
-    list(APPEND MAIN_SOURCES src/main.c)
+    list(APPEND MAIN_SOURCES
+        src/main.c
+        src/telemetry_injector.c
+    )
 endif()
 
 # ==============================================================================
@@ -146,6 +149,7 @@ target_include_directories(simulation_main PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/hal
     ${CMAKE_CURRENT_SOURCE_DIR}/config
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${SDL2_INCLUDE_DIRS}
 )
 
@@ -156,6 +160,8 @@ set(MAIN_LIBS
     # Shared libraries from monorepo
     SimRacing::CommonUI
     SimRacing::Telemetry
+    SimRacing::RenderEngine
+    SimRacing::SkinEngine
     
     # External dependencies
     lvgl

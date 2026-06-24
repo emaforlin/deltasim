@@ -223,6 +223,15 @@ void app_main(void) {
 	waveshare_rgb_lcd_restart();
 	wavesahre_rgb_lcd_bl_on();
 
-	ESP_LOGI(TAG, "Initialization complete!");
-	vTaskDelay(portMAX_DELAY);
+	ESP_LOGI(TAG, "Render engine: %zu binding(s) registered", render.count);
+	ESP_LOGI(TAG, "Initialization complete — entering render loop");
+
+	xTaskCreate(uart_task, "uart_rx", UART_TASK_STACK_SIZE, NULL, 5, NULL);
+
+	while (1) {
+		lvgl_port_lock(-1);
+		render_engine_poll_telemetry(&render);
+		lvgl_port_unlock();
+		vTaskDelay(pdMS_TO_TICKS(10));
+	}
 }

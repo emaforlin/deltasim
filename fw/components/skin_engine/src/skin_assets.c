@@ -56,9 +56,11 @@ int skin_asset_find(const skin_asset_t *assets, size_t count,
 }
 
 #ifdef ESP_PLATFORM
-
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#else
+#include "esp_compat.h"
+#endif
 #include <stdio.h>
 
 static const char *TAG = "SKIN_ASSETS";
@@ -162,5 +164,3 @@ void skin_asset_free(skin_asset_runtime_t *runtime) {
 		runtime->size = 0;
 	}
 }
-
-#endif /* ESP_PLATFORM */

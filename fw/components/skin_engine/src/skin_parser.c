@@ -1,7 +1,12 @@
 #include "skin_parser.h"
 #include "cJSON.h"
-#include "esp_log.h"
 #include "skin_color.h"
+
+#ifdef ESP_PLATFORM
+#include "esp_log.h"
+#else
+#include "esp_compat.h"
+#endif
 #include "skin_types.h"
 #include <stdint.h>
 #include <string.h>
@@ -32,6 +37,11 @@ static int parse_field_int(const cJSON *obj, const char *field, int def) {
 	return cJSON_IsNumber(item) ? (int)item->valuedouble : def;
 }
 
+static float parse_field_float(const cJSON *obj, const char *field, float def) {
+	const cJSON *item = cJSON_GetObjectItemCaseSensitive(obj, field);
+	return cJSON_IsNumber(item) ? (float)item->valuedouble : def;
+}
+
 static skin_align_t parse_align(const cJSON *obj, const char *field) {
 	const cJSON *item = cJSON_GetObjectItemCaseSensitive(obj, field);
 	if (!cJSON_IsString(item) || !item->valuestring) {
@@ -58,50 +68,36 @@ static void parse_widget(const cJSON *jw, skin_widget_desc_t *w) {
 
 	/* Type */
 	const cJSON *jtype = cJSON_GetObjectItemCaseSensitive(jw, "type");
-	const char *tstr =
-		(cJSON_IsString(jtype) && jtype->valuestring) ? jtype->valuestring : "";
+	const char *tstr = (cJSON_IsString(jtype) && jtype->valuestring) ? jtype->valuestring : "";
 
 	ESP_LOGD(SKIN_PARSER_TAG, "Widget type: %s", tstr);
 	if (strcmp(tstr, "label") == 0) {
 		w->type = SKIN_WIDGET_TYPE_LABEL;
 
 		const cJSON *jfont = cJSON_GetObjectItemCaseSensitive(jw, "font");
-		safe_strncpy(w->label.font_id,
-					 (cJSON_IsString(jfont) && jfont->valuestring)
-						 ? jfont->valuestring
-						 : "",
+		safe_strncpy(w->label.font_id, (cJSON_IsString(jfont) && jfont->valuestring) ? jfont->valuestring : "",
 					 sizeof(w->label.font_id));
 
 		w->label.text_color = parse_color_field(jw, "text_color");
 		w->label.align = parse_align(jw, "align");
 
 		ESP_LOGD(SKIN_PARSER_TAG, "Label font_id: %s", w->label.font_id);
-		ESP_LOGD(SKIN_PARSER_TAG, "Label text_color: #%02X%02X%02X%02X",
-				 w->label.text_color.a, w->label.text_color.r,
+		ESP_LOGD(SKIN_PARSER_TAG, "Label text_color: #%02X%02X%02X%02X", w->label.text_color.a, w->label.text_color.r,
 				 w->label.text_color.g, w->label.text_color.b);
 		ESP_LOGD(SKIN_PARSER_TAG, "Label align: %d", w->label.align);
 
 		/** Bind */
 		const cJSON *jbind = cJSON_GetObjectItemCaseSensitive(jw, "binding");
-		safe_strncpy(w->label.binding,
-					 (cJSON_IsString(jbind) ? jbind->valuestring : ""),
-					 sizeof(w->label.binding));
+		safe_strncpy(w->label.binding, (cJSON_IsString(jbind) ? jbind->valuestring : ""), sizeof(w->label.binding));
 
 		/** Format */
 		const cJSON *jfmt = cJSON_GetObjectItemCaseSensitive(jw, "format");
-		safe_strncpy(w->label.format,
-					 (cJSON_IsString(jfmt) && jfmt->valuestring)
-						 ? jfmt->valuestring
-						 : "",
+		safe_strncpy(w->label.format, (cJSON_IsString(jfmt) && jfmt->valuestring) ? jfmt->valuestring : "",
 					 sizeof(w->label.format));
 
 		/** Static text */
-		const cJSON *jtext =
-			cJSON_GetObjectItemCaseSensitive(jw, "static_text");
-		safe_strncpy(w->label.static_text,
-					 (cJSON_IsString(jtext) && jtext->valuestring)
-						 ? jtext->valuestring
-						 : "---",
+		const cJSON *jtext = cJSON_GetObjectItemCaseSensitive(jw, "static_text");
+		safe_strncpy(w->label.static_text, (cJSON_IsString(jtext) && jtext->valuestring) ? jtext->valuestring : "---",
 					 sizeof(w->label.static_text));
 
 	} else if (strcmp(tstr, "rect") == 0) {
@@ -116,11 +112,81 @@ static void parse_widget(const cJSON *jw, skin_widget_desc_t *w) {
 		w->type = SKIN_WIDGET_TYPE_IMAGE;
 
 		const cJSON *jsrc = cJSON_GetObjectItemCaseSensitive(jw, "src");
-		safe_strncpy(w->image.src,
-					 (cJSON_IsString(jsrc) && jsrc->valuestring)
-						 ? jsrc->valuestring
-						 : "",
+		safe_strncpy(w->image.src, (cJSON_IsString(jsrc) && jsrc->valuestring) ? jsrc->valuestring : "",
 					 sizeof(w->image.src));
+	} else if (strcmp(tstr, "bar") == 0) {
+		w->type = SKIN_WIDGET_TYPE_BAR;
+
+		w->bar.min_val = parse_field_float(jw, "min_val", 0.0);
+		w->bar.max_val = parse_field_float(jw, "max_val", 100.0);
+		w->bar.bg_color = parse_color_field(jw, "bg_color");
+
+		const cJSON *jbind = cJSON_GetObjectItemCaseSensitive(jw, "binding");
+		safe_strncpy(w->bar.binding, (cJSON_IsString(jbind) ? jbind->valuestring : ""), sizeof(w->bar.binding));
+
+		w->bar.direction = (uint8_t)parse_field_int(jw, "direction", 0);
+
+		const cJSON *jthresh = cJSON_GetObjectItemCaseSensitive(jw, "thresholds");
+		int nthresh = cJSON_IsArray(jthresh) ? cJSON_GetArraySize(jthresh) : 0;
+		if (nthresh > 8)
+			nthresh = 8;
+		w->bar.threshold_count = (uint8_t)nthresh;
+
+		for (int i = 0; i < nthresh; i++) {
+			const cJSON *jt = cJSON_GetArrayItem(jthresh, i);
+			w->bar.thresholds[i].value = parse_field_float(jt, "value", 0.0f);
+			w->bar.thresholds[i].color = parse_color_field(jt, "color");
+		}
+	} else if (strcmp(tstr, "indicator") == 0) {
+		w->type = SKIN_WIDGET_TYPE_INDICATOR;
+
+		const cJSON *jbind = cJSON_GetObjectItemCaseSensitive(jw, "binding");
+		safe_strncpy(w->indicator.binding, (cJSON_IsString(jbind) ? jbind->valuestring : ""),
+					 sizeof(w->indicator.binding));
+
+		w->indicator.color_off = parse_color_field(jw, "color_off");
+		w->indicator.color_on = parse_color_field(jw, "color_on");
+
+		int mask = parse_field_int(jw, "bit_mask", 0);
+		if (mask > 0) {
+			w->indicator.bit_mask = (uint8_t)mask;
+			w->indicator.threshold_on = 0.0f;
+		} else {
+			w->indicator.bit_mask = 0;
+			w->indicator.threshold_on = parse_field_float(jw, "threshold_on", 0.0f);
+		}
+	} else if (strcmp(tstr, "led_strip") == 0) {
+		ESP_LOGD(SKIN_PARSER_TAG, "Parsing LED strip widget");
+		w->type = SKIN_WIDGET_TYPE_LED_STRIP;
+
+		const cJSON *jbind = cJSON_GetObjectItemCaseSensitive(jw, "binding");
+		safe_strncpy(w->led_strip.binding, (cJSON_IsString(jbind) ? jbind->valuestring : ""),
+					 sizeof(w->led_strip.binding));
+
+		w->led_strip.min_val = parse_field_float(jw, "min_val", 0.0f);
+		w->led_strip.max_val = parse_field_float(jw, "max_val", 100.0f);
+		w->led_strip.bg_color_off = parse_color_field(jw, "bg_color_off");
+
+		int led_count = parse_field_int(jw, "led_count", 0);
+		if (led_count > 20)
+			led_count = 20;
+		w->led_strip.led_count = (uint8_t)led_count;
+
+		w->led_strip.gap = (uint8_t)parse_field_int(jw, "gap", 0);
+
+		const cJSON *jthresh = cJSON_GetObjectItemCaseSensitive(jw, "thresholds");
+		int nthresh = cJSON_IsArray(jthresh) ? cJSON_GetArraySize(jthresh) : 0;
+		if (nthresh > 8)
+			nthresh = 8;
+		w->led_strip.threshold_count = (uint8_t)nthresh;
+
+		for (int i = 0; i < nthresh; i++) {
+			const cJSON *jt = cJSON_GetArrayItem(jthresh, i);
+			w->led_strip.thresholds[i].value = parse_field_float(jt, "value", 0.0f);
+			w->led_strip.thresholds[i].color = parse_color_field(jt, "color");
+		}
+
+		w->led_strip.blink_above = parse_field_float(jw, "blink_above", w->led_strip.max_val);
 	}
 }
 
@@ -147,8 +213,7 @@ int skin_json_parse(const char *json_str, skin_desc_t *out) {
 
 	/* Top Level metadata */
 	const cJSON *jname = cJSON_GetObjectItemCaseSensitive(root, "name");
-	safe_strncpy(out->name, (cJSON_IsString(jname) ? jname->valuestring : ""),
-				 sizeof(out->name));
+	safe_strncpy(out->name, (cJSON_IsString(jname) ? jname->valuestring : ""), sizeof(out->name));
 
 	const cJSON *jres = cJSON_GetObjectItemCaseSensitive(root, "resolution");
 	if (cJSON_IsArray(jres) && cJSON_GetArraySize(jres) == 2) {
@@ -181,8 +246,7 @@ int skin_json_parse(const char *json_str, skin_desc_t *out) {
 
 		/* Screen name */
 		const cJSON *jsn = cJSON_GetObjectItemCaseSensitive(js, "name");
-		safe_strncpy(sc->name, (cJSON_IsString(jsn) ? jsn->valuestring : ""),
-					 sizeof(sc->name));
+		safe_strncpy(sc->name, (cJSON_IsString(jsn) ? jsn->valuestring : ""), sizeof(sc->name));
 
 		/* Background color */
 		sc->bg_color = parse_color_field(js, "bg_color");

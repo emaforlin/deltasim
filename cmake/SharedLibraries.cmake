@@ -28,4 +28,21 @@ add_subdirectory(
 )
 message(STATUS "  ✓ Common UI library configured")
 
+# Render engine — depends on Telemetry only (pure C, no ESP-IDF deps)
+add_subdirectory(
+    "${CMAKE_SOURCE_DIR}/fw/components/render_engine"
+    "${CMAKE_BINARY_DIR}/render_engine"
+)
+message(STATUS "  ✓ Render engine configured")
+
+# Skin engine — depends on LVGL, Render engine, cJSON
+add_subdirectory(
+    "${CMAKE_SOURCE_DIR}/fw/components/skin_engine"
+    "${CMAKE_BINARY_DIR}/skin_engine"
+)
+target_include_directories(skin_engine PRIVATE
+    "${CMAKE_SOURCE_DIR}/simulation/include"
+)
+message(STATUS "  ✓ Skin engine configured")
+
 message(STATUS "All shared libraries configured successfully")
