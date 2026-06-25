@@ -10,6 +10,17 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+typedef struct {
+	skin_engine_t *skin;
+	uint8_t current_screen;
+} sim_screen_nav_t;
+
+static void next_screen_cb(lv_event_t *e) {
+	sim_screen_nav_t *nav = lv_event_get_user_data(e);
+	nav->current_screen = (nav->current_screen + 1) % nav->skin->screen_count;
+	skin_engine_show_screen(nav->skin, nav->current_screen);
+}
+
 #define LOG_TAG "SIM"
 #define SIM_LOGI(fmt, ...) printf("[I][" LOG_TAG "] " fmt "\n", ##__VA_ARGS__)
 #define SIM_LOGE(fmt, ...) fprintf(stderr, "[E][" LOG_TAG "] " fmt "\n", ##__VA_ARGS__)
@@ -61,6 +72,23 @@ int main(int argc, char **argv) {
 	if (err != ESP_OK) {
 		SIM_LOGE("skin_engine_build_ui failed: 0x%x", err);
 		return 1;
+	}
+
+	if (skin.screen_count > 1) {
+		static sim_screen_nav_t nav;
+		nav.skin = &skin;
+		nav.current_screen = 0;
+
+		lv_obj_t *btn = lv_button_create(lv_layer_top());
+		lv_obj_set_size(btn, 80, 35);
+		lv_obj_align(btn, LV_ALIGN_TOP_RIGHT, -10, 10);
+		lv_obj_set_style_bg_opa(btn, LV_OPA_70, 0);
+
+		lv_obj_t *label = lv_label_create(btn);
+		lv_label_set_text(label, "Next >");
+		lv_obj_center(label);
+
+		lv_obj_add_event_cb(btn, next_screen_cb, LV_EVENT_CLICKED, &nav);
 	}
 
 	SIM_LOGI("Render engine: %zu binding(s) registered", render.count);
