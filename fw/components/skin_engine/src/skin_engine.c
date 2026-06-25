@@ -256,6 +256,13 @@ esp_err_t skin_engine_load(skin_engine_t *engine) {
 	return err;
 }
 
+void skin_engine_show_screen(skin_engine_t *engine, uint8_t screen_index) {
+	if (!engine || screen_index >= engine->screen_count) {
+		return;
+	}
+	lv_screen_load(engine->screens[screen_index]);
+}
+
 const lv_image_dsc_t *skin_engine_get_image(skin_engine_t *engine,
 											const char *path) {
 	if (!engine || !path) {

@@ -117,6 +117,14 @@ esp_err_t skin_engine_load(skin_engine_t *engine);
 void skin_engine_unload(skin_engine_t *engine);
 
 /**
+ * @brief Display a specific screen.
+ *
+ * @param engine  The engine context.
+ * @param screen_index  The index of the screen to display.
+ */
+void skin_engine_show_screen(skin_engine_t *engine, uint8_t screen_index);
+
+/**
  * @brief Retrieve a loaded image descriptor by its relative path ID.
  *
  * @param engine  The engine context.
@@ -134,6 +142,7 @@ const lv_image_dsc_t *skin_engine_get_image(skin_engine_t *engine,
  * @return Pointer to the LVGL font, or NULL if not found.
  */
 const lv_font_t *skin_engine_get_font(skin_engine_t *engine, const char *path);
+
 
 #ifdef __cplusplus
 }
