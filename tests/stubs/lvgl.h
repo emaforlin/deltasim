@@ -32,6 +32,9 @@ typedef struct {
 #define LV_ANIM_OFF 0
 #define LV_OPA_COVER 255
 
+#define LV_MAX(a, b) ((a) > (b) ? (a) : (b))
+#define LV_MIN(a, b) ((a) < (b) ? (a) : (b))
+
 /* ── No-op stubs ───────────────────────────────────────────────────────── */
 
 static inline lv_color_t lv_color_make(uint8_t r, uint8_t g, uint8_t b) {
@@ -45,5 +48,7 @@ static inline void lv_obj_set_style_bg_color(lv_obj_t *o, lv_color_t c, int p) {
 
 static inline void lv_obj_set_user_data(lv_obj_t *o, void *d) { o->user_data = d; }
 static inline void *lv_obj_get_user_data(lv_obj_t *o) { return o->user_data; }
+static inline uint32_t lv_tick_get(void) { return 0; }
+static inline lv_obj_t *lv_obj_get_child(lv_obj_t *o, int32_t idx) { (void)o; (void)idx; return NULL; }
 
 #endif /* LVGL_STUB_H */

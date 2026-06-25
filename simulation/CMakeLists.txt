@@ -158,16 +158,16 @@ target_include_directories(simulation_main PRIVATE
 # ==============================================================================
 set(MAIN_LIBS
     # Shared libraries from monorepo
-    SimRacing::CommonUI
+    # SimRacing::CommonUI
     SimRacing::Telemetry
     SimRacing::RenderEngine
     SimRacing::SkinEngine
     
     # External dependencies
     lvgl
-    lvgl::examples
-    lvgl::demos
-    lvgl::thorvg
+    # lvgl::examples
+    # lvgl::demos
+    # lvgl::thorvg
     
     # System libraries
     ${SDL2_LIBRARIES}
