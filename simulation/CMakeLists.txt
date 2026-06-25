@@ -165,9 +165,9 @@ set(MAIN_LIBS
     
     # External dependencies
     lvgl
-    lvgl::examples
-    lvgl::demos
-    lvgl::thorvg
+    # lvgl::examples
+    # lvgl::demos
+    # lvgl::thorvg
     
     # System libraries
     ${SDL2_LIBRARIES}
