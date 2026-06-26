@@ -1,4 +1,5 @@
-.PHONY: help config build rebuild clean run run-debug simulation install test all
+.PHONY: help config build rebuild clean run run-debug simulation install test all \
+       config-exporter build-exporter rebuild-exporter distclean-exporter
 
 # Configure CMake (default: Debug build)
 config:
@@ -55,6 +56,22 @@ test:
 	cmake -B build-test -S tests -DCMAKE_BUILD_TYPE=Debug
 	cmake --build build-test --parallel
 	ctest --test-dir build-test --output-on-failure
+
+# ── Telemetry Exporter (Windows-only, standalone build) ──
+
+config-exporter:
+	@echo "Configuring telemetry exporter..."
+	cmake -S telemetry_exporter -B build-exporter -DCMAKE_BUILD_TYPE=Debug
+
+build-exporter:
+	@echo "Building telemetry exporter..."
+	cmake --build build-exporter -j$(shell nproc)
+
+rebuild-exporter: distclean-exporter config-exporter build-exporter
+
+distclean-exporter:
+	@echo "Removing exporter build directory..."
+	rm -rf build-exporter
 
 # Full workflow: configure and build
 all: config build
