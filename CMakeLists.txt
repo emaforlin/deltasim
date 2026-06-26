@@ -22,6 +22,7 @@ option(BUILD_SHARED_LIBS "Build shared libraries" OFF)
 option(ENABLE_TESTING "Enable testing" OFF)
 option(WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(USE_FREERTOS "Enable FreeRTOS support" OFF)
+option(BUILD_TELEMETRY_EXPORTER "Build telemetry exporter (Windows only)" OFF)
 
 # ==============================================================================
 # Global Project Configuration
@@ -76,6 +77,16 @@ if(BUILD_FIRMWARE)
     # add_subdirectory(fw)
 endif()
 
+if(BUILD_TELEMETRY_EXPORTER)
+    if(WIN32)
+        message(STATUS "Configuring telemetry exporter...")
+        add_subdirectory(telemetry_exporter)
+    else()
+        message(WARNING "Telemetry exporter is a Windows-only project")
+        message(STATUS "  Build standalone on Windows: cmake -S telemetry_exporter -B build-exporter")
+    endif()
+endif()
+
 # ==============================================================================
 # Testing
 # ==============================================================================
@@ -102,6 +113,7 @@ message(STATUS "")
 message(STATUS "Projects:")
 message(STATUS "  Simulation:     ${BUILD_SIMULATION}")
 message(STATUS "  Firmware:       ${BUILD_FIRMWARE}")
+message(STATUS "  Tel. Exporter:  ${BUILD_TELEMETRY_EXPORTER}")
 message(STATUS "")
 message(STATUS "Options:")
 message(STATUS "  Testing:        ${ENABLE_TESTING}")
