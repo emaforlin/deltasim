@@ -288,4 +288,52 @@ struct SPageFileGraphic {
   int gapBehind;                           // distance in ms to car behind
 };
 
+struct SPageFileStatic {
+  wchar_t smVersion[15]; // shared memory version
+  wchar_t acVersion[15]; // Assetto Corsa version
+  int numberOfSessions; // number of sessions
+  int numCars; // number of cars
+  wchar_t carModel[33]; // Player car model see Appendix 2
+  wchar_t track[33]; // Track name
+  wchar_t playerName[33]; // Player name
+  wchar_t playerSurname[33]; // Player surname
+  wchar_t playerNick[33]; // Player nickname
+  int sectorCount; // number of sectors on track
+  float maxTorque; // Field not used. DO NOT REMOVE to keep memory alignment
+  float maxPower;  // Field not used. DO NOT REMOVE to keep memory alignment
+  int maxRpm;      // Maximum RPM
+  int maxFuel;     // Maximum fuel capacity
+  float suspensionMaxTravel[4]; // Field not used. DO NOT REMOVE to keep memory alignment
+  float tyreRadius[4];           // Field not used. DO NOT REMOVE to keep memory
+  float maxTurboBoost;          // Field not used. DO NOT REMOVE to keep memory alignment
+  float deprecated_1;           // Field not used. DO NOT REMOVE to keep memory alignment
+  float deprecated_2;           // Field not used. DO NOT REMOVE to keep memory alignment
+  int penaltiesEnabled;         // penalties enabled
+  float aidFuelRate;            // fuel consumption rate
+  float aidTireRate;             // tire wear rate
+  float aidMechanicalDamage;     // mechanical damage rate
+  float allowTyreBlankets;          // allow tyre blankets
+  float aidStability;                // stability control used
+  int aidAutoClutch;                 // auto clutch used
+  int aidAutoBlip;                   // always true in ACC
+  int hasDRS;                        // Field not used. DO NOT REMOVE to keep memory alignment
+  int hasERS;                        // Field not used. DO NOT REMOVE to keep memory alignment
+  int hasKERS;                       // Field not used. DO NOT REMOVE to keep memory alignment
+  float kersMaxJ;                      // Field not used. DO NOT REMOVE to keep memory alignment
+  int engineBrakeSettingsCount;      // Field not used. DO NOT REMOVE to keep memory
+  int ersPowerControllerCount;      // Field not used. DO NOT REMOVE to keep memory alignment
+  float trackSplineLength; // Field not used. DO NOT REMOVE to keep memory alignment
+  wchar_t trackConfiguration; // Track configuration name
+  float ersMaxJ; // Field not used. DO NOT REMOVE to keep memory alignment
+  int isTimedRace; // Field not used. DO NOT REMOVE to keep memory alignment
+  int hasExtraLap; // Field not used. DO NOT REMOVE to keep memory alignment
+  wchar_t carSkin[33]; // Field not used. DO NOT REMOVE to keep memory alignment
+  int reversedGridPositions; // Field not used. DO NOT REMOVE to keep memory alignment
+  int pitWindowStart; // Pit window opening time
+  int pitWindowEnd;   // Pit window closing time
+  int isOnline; // is a multiplayer session
+  wchar_t dryTyresName[33]; // name of dry tyres
+  wchar_t wetTyresName[33]; // name of wet tyres
+};
+
 #pragma pack(pop)
