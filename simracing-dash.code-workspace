@@ -8,6 +8,14 @@
             "name": "Firmware ESP32",
             "path": "fw/"
         },
+        {
+            "name": "Exporter",
+            "path": "telemetry_exporter/"
+        },
+        {
+            "name": "Simulation",
+            "path": "simulation/"
+        }
     ],
     "settings": {
         "files.exclude": {
