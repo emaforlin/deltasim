@@ -24,6 +24,8 @@
 telemetry_powertrain_t CuratePowertrain(const NormalizedTelemetry& t);
 telemetry_session_t CurateSession(const NormalizedTelemetry& t);
 telemetry_electronics_t CurateElectronics(const NormalizedTelemetry& t);
+telemetry_tyres_t CurateTyres(const NormalizedTelemetry& t);
+telemetry_session_id_t CurateSessionId(const NormalizedTelemetry& t);
 
 /* ── Packaging / Framing ─────────────────────────────────────────────────── */
 
@@ -43,5 +45,9 @@ bool BuildElectronicsPacket(const NormalizedTelemetry& t, uint8_t* out_buf,
                             size_t* out_len);
 
 bool BuildHeartbeatPacket(uint8_t* out_buf, size_t* out_len);
+
+bool BuildSessionIdPacket(const NormalizedTelemetry& t, uint8_t* out_buf, size_t* out_len);
+
+bool BuildTyresPacket(const NormalizedTelemetry& t, uint8_t* out_buf, size_t* out_len);
 
 #endif /* TELEMETRY_PACKER_H */
