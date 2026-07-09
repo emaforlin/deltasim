@@ -28,7 +28,7 @@ extern "C" {
 
 #define TELEMETRY_START_BYTE_1 0xAA
 #define TELEMETRY_START_BYTE_2 0x55
-#define TELEMETRY_MAX_PAYLOAD 240
+#define TELEMETRY_MAX_PAYLOAD 48  /* largest struct (session, 30B) + growth margin */
 #define TELEMETRY_HEADER_SIZE 4 /* START(2) + TYPE(1) + LENGTH(1)  */
 #define TELEMETRY_CRC_SIZE 1
 
@@ -42,38 +42,12 @@ typedef enum {
 } telemetry_packet_type_t;
 
 /* Electronics flags */
-#define TELEM_FLAG_PIT_LIMITER (1u << 0)
-#define TELEM_FLAG_ABS_ACTIVE (1u << 1)
-#define TELEM_FLAG_TC_ACTIVE (1u << 2)
-#define TELEM_FLAG_DRS_ENABLED (1u << 3)
-#define TELEM_FLAG_DRS_ACTIVE (1u << 4)
+#define TELEM_FLAG_IGNITION (1u << 0)
+#define TELEM_FLAG_STARTER (1u << 1)
+#define TELEM_FLAG_PIT_LIMITER (1u << 2)
+#define TELEM_FLAG_ABS_ACTIVE (1u << 3)
+#define TELEM_FLAG_TC_ACTIVE (1u << 4)
 #define TELEM_FLAG_HEADLIGHTS (1u << 5)
-#define TELEM_FLAG_IGNITION (1u << 6)
-#define TELEM_FLAG_STARTER (1u << 7)
-
-/* ── Payload: Powertrain (TELEM_PKT_POWERTRAIN) ──────────────────────── */
-typedef struct __attribute__((packed)) {
-	uint16_t rpm;
-	int8_t gear; /**< Protocol gear: -1 = R, 0 = N, 1..N = Forward */
-	float speed_kph;
-	float fuel_kg;
-	float water_temp_c;
-	uint8_t throttle_pct;
-	uint8_t brake_pct;
-	uint8_t clutch_pct;
-} telemetry_powertrain_t;
-
-/* ── Payload: Session (TELEM_PKT_SESSION) ──────────────────────────────── */
-typedef struct __attribute__((packed)) {
-	uint32_t current_lap_time_ms;
-	uint32_t best_lap_time_ms;
-	uint32_t last_lap_time_ms;
-	uint16_t current_lap;
-	uint16_t total_laps;
-	int16_t position;
-	int16_t total_cars;
-	uint8_t track_status; /**< e.g. Green, Fast, Flooded */
-} telemetry_session_t;
 
 /* ── Payload: Electronics (TELEM_PKT_ELECTRONICS) ──────────────────────── */
 typedef struct __attribute__((packed)) {
@@ -81,7 +55,49 @@ typedef struct __attribute__((packed)) {
 	uint8_t tc_level;
 	uint8_t engine_map;
 	uint8_t flags; /**< Includes pit limiter, abs/tc active, etc */
+	float brake_temp[4];
 } telemetry_electronics_t;
+
+/* ── Payload: Powertrain (TELEM_PKT_POWERTRAIN) ──────────────────────── */
+typedef struct __attribute__((packed)) {
+	int8_t gear; /** < Protocol gear: -1 = R, 0 = N, 1..G-1 = Forward - G = number of gears */
+	uint8_t throttle_pct;
+	uint8_t brake_pct;
+	uint8_t clutch_pct;
+	uint16_t rpm;
+	float speed;
+	float fuel_remaining;
+	float fuel_per_lap;
+	float laps_remaining_on_fuel;
+	float water_temp;
+	float oil_temp;
+} telemetry_powertrain_t;
+
+/* ── Payload: Session (TELEM_PKT_SESSION) ──────────────────────────────── */
+typedef struct __attribute__((packed)) {
+	int16_t delta_time_ms;
+
+	uint32_t current_lap_time_ms;
+	uint32_t best_lap_time_ms;
+	uint32_t last_lap_time_ms;
+
+	uint32_t current_sector_time_ms;
+	uint32_t last_sector_time_ms;
+	
+	uint16_t current_lap;
+	uint16_t total_laps;
+	int16_t position;
+	int16_t total_cars;
+} telemetry_session_t;
+
+typedef struct __attribute__((packed)) {
+	float tyre_pressure[4];
+	float tyre_temp[4];
+} telemetry_tyres_t;
+
+_Static_assert(sizeof(telemetry_powertrain_t) <= TELEMETRY_MAX_PAYLOAD, "powertrain payload too large");
+_Static_assert(sizeof(telemetry_session_t)    <= TELEMETRY_MAX_PAYLOAD, "session payload too large");
+_Static_assert(sizeof(telemetry_electronics_t)<= TELEMETRY_MAX_PAYLOAD, "electronics payload too large");
 
 /* ── Raw packet structure (used internally by parser) ─────────────────── */
 typedef struct {

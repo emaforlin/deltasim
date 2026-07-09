@@ -48,13 +48,13 @@ struct NormalizedTelemetry {
   /* the tyres positions indexes are FL=0, FR=1, RL=2, RR=3 */
   float tyre_pressure[4];
   float tyre_temp[4];
-  tyre_compound_t tyre_compound[4];
+  tyre_compound_t tyre_compound;
 
 
   /** Powertrain ── PKT_POWERTRAIN */
   int rpm;
+  int gear;
   float speed;
-  int gear;       // -1=R, 0=N, 1..G-1=forward, G=number of gears
   float throttle_pct; // 0.0 – 1.0
   float brake_pct;    // 0.0 – 1.0
   float clutch_pct;   // 0.0 – 1.0
@@ -66,10 +66,11 @@ struct NormalizedTelemetry {
 
   /** Electronics & Setup ── PKT_ELECTRONICS */
   bool ignition;
+  bool starter_engaged;
   bool pit_limiter;
   bool abs_working;
   bool tc_working;
-  bool starter;
+  bool headlights_on;
   int abs_level;      // 0=off, 1..N=level
   int tc_level;       // 0=off, 1..N=level
   int engine_map;
