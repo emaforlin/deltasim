@@ -26,9 +26,12 @@ telemetry_powertrain_t CuratePowertrain(const NormalizedTelemetry& t) {
     
     pkt.rpm = static_cast<uint16_t>(clamp(t.rpm, 0, 20000));
     pkt.gear = static_cast<int8_t>(t.gear);
-    pkt.speed_kph = t.speed;
-    pkt.fuel_kg = t.fuel;
-    pkt.water_temp_c = t.water_temp;
+    pkt.speed = t.speed;
+    pkt.fuel_remaining = t.fuel_remaining;
+    pkt.fuel_per_lap = t.fuel_per_lap;
+    pkt.laps_remaining_on_fuel = t.laps_remaining_on_fuel;
+    pkt.water_temp = t.water_temp;
+    pkt.oil_temp = t.oil_temp;
     pkt.throttle_pct = float_to_pct(t.throttle);
     pkt.brake_pct = float_to_pct(t.brake);
     pkt.clutch_pct = float_to_pct(t.clutch);
@@ -47,7 +50,6 @@ telemetry_session_t CurateSession(const NormalizedTelemetry& t) {
     pkt.total_laps = static_cast<uint16_t>(t.total_laps);
     pkt.position = static_cast<int16_t>(t.position);
     pkt.total_cars = static_cast<int16_t>(t.total_cars);
-    pkt.track_status = static_cast<uint8_t>(t.track_status);
     
     return pkt;
 }
@@ -59,17 +61,51 @@ telemetry_electronics_t CurateElectronics(const NormalizedTelemetry& t) {
     pkt.abs_level = static_cast<uint8_t>(t.abs_level);
     pkt.tc_level = static_cast<uint8_t>(t.tc_level);
     pkt.engine_map = static_cast<uint8_t>(t.engine_map);
-    
+    pkt.brake_temp[0] = t.brake_temp[0];
+    pkt.brake_temp[1] = t.brake_temp[1];
+    pkt.brake_temp[2] = t.brake_temp[2];
+    pkt.brake_temp[3] = t.brake_temp[3];    
+
     uint8_t flags = 0;
-    if (t.pit_limiter) flags |= TELEM_FLAG_PIT_LIMITER;
-    if (t.abs_active)  flags |= TELEM_FLAG_ABS_ACTIVE;
-    if (t.tc_active)   flags |= TELEM_FLAG_TC_ACTIVE;
-    if (t.ignition)    flags |= TELEM_FLAG_IGNITION;
-    if (t.starter)     flags |= TELEM_FLAG_STARTER;
-    // (Other flags like DRS or Headlights could be added to NormalizedTelemetry if needed)
+    if (t.pit_limiter)      flags |= TELEM_FLAG_PIT_LIMITER;
+    if (t.abs_working)      flags |= TELEM_FLAG_ABS_ACTIVE;
+    if (t.tc_working)       flags |= TELEM_FLAG_TC_ACTIVE;
+    if (t.ignition)         flags |= TELEM_FLAG_IGNITION;
+    if (t.starter_engaged)  flags |= TELEM_FLAG_STARTER;
+    if (t.headlights_on)    flags |= TELEM_FLAG_HEADLIGHTS;
     
     pkt.flags = flags;
     
+    return pkt;
+}
+
+telemetry_session_id_t CurateSessionId(const NormalizedTelemetry& t) {
+    telemetry_session_id_t pkt;
+    std::memset(&pkt, 0, sizeof(pkt));
+    
+    strncpy_s(pkt.track_name, t.track_name, sizeof(pkt.track_name) - 1);
+    strncpy_s(pkt.car_mode, t.car_model, sizeof(pkt.car_mode) - 1);
+    pkt.session_type = static_cast<uint8_t>(t.session_type);
+    
+    return pkt;
+}
+
+telemetry_tyres_t CurateTyres(const NormalizedTelemetry& t) {
+    telemetry_tyres_t pkt;
+    std::memset(&pkt, 0, sizeof(pkt));
+    
+    pkt.tyre_pressure[0] = t.tyre_pressure[0];
+    pkt.tyre_pressure[1] = t.tyre_pressure[1];
+    pkt.tyre_pressure[2] = t.tyre_pressure[2];
+    pkt.tyre_pressure[3] = t.tyre_pressure[3];
+
+    pkt.tyre_temp[0] = t.tyre_temp[0];
+    pkt.tyre_temp[1] = t.tyre_temp[1];
+    pkt.tyre_temp[2] = t.tyre_temp[2];
+    pkt.tyre_temp[3] = t.tyre_temp[3];
+
+    pkt.tyre_compound = static_cast<uint8_t>(t.tyre_compound);
+
     return pkt;
 }
 
@@ -121,4 +157,14 @@ bool BuildElectronicsPacket(const NormalizedTelemetry& t, uint8_t* out_buf, size
 
 bool BuildHeartbeatPacket(uint8_t* out_buf, size_t* out_len) {
     return PackPacket(TELEM_PKT_HEARTBEAT, nullptr, 0, out_buf, out_len);
+}
+
+bool BuildSessionIdPacket(const NormalizedTelemetry& t, uint8_t* out_buf, size_t* out_len) {
+    telemetry_session_id_t pkt = CurateSessionId(t);
+    return PackPacket(TELEM_PKT_SESSION_ID, &pkt, sizeof(pkt), out_buf, out_len);
+}
+
+bool BuildTyresPacket(const NormalizedTelemetry& t, uint8_t* out_buf, size_t* out_len) {
+    telemetry_tyres_t pkt = CurateTyres(t);
+    return PackPacket(TELEM_PKT_TYRES, &pkt, sizeof(pkt), out_buf, out_len);
 }

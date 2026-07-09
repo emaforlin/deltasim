@@ -38,6 +38,8 @@ typedef enum {
 	TELEM_PKT_POWERTRAIN = 0x01,  /**< Powertrain & transmission       */
 	TELEM_PKT_SESSION = 0x02,	  /**< Lap / sector timing, flags      */
 	TELEM_PKT_ELECTRONICS = 0x03, /**< TC, ABS, setup, limits          */
+	TELEM_PKT_TYRES = 0x04,		  /**< Tyre pressures, temps, compounds */
+	TELEM_PKT_SESSION_ID = 0x05,  /**< Track name, car model */
 	TELEM_PKT_HEARTBEAT = 0xFE,	  /**< Keep-alive, zero-length payload */
 } telemetry_packet_type_t;
 

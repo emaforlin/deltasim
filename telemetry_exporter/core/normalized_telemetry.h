@@ -25,7 +25,6 @@ struct NormalizedTelemetry {
   char car_model[24];
   session_type_t session_type;
 
-
   /** Session & Timing ── PKT_SESSION */  
   int delta_time_ms;
 
@@ -55,9 +54,9 @@ struct NormalizedTelemetry {
   int rpm;
   int gear;
   float speed;
-  float throttle_pct; // 0.0 – 1.0
-  float brake_pct;    // 0.0 – 1.0
-  float clutch_pct;   // 0.0 – 1.0
+  float throttle; // 0.0 – 1.0
+  float brake;    // 0.0 – 1.0
+  float clutch;   // 0.0 – 1.0
   float fuel_remaining;
   float fuel_per_lap;
   float laps_remaining_on_fuel;
