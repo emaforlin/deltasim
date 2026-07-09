@@ -28,7 +28,7 @@ extern "C" {
 
 #define TELEMETRY_START_BYTE_1 0xAA
 #define TELEMETRY_START_BYTE_2 0x55
-#define TELEMETRY_MAX_PAYLOAD 48  /* largest struct (tyres, 32B) + growth margin */
+#define TELEMETRY_MAX_PAYLOAD 64  /* largest struct (session id, 49B) + growth margin */
 #define TELEMETRY_HEADER_SIZE 4 /* START(2) + TYPE(1) + LENGTH(1)  */
 #define TELEMETRY_CRC_SIZE 1
 
@@ -93,12 +93,20 @@ typedef struct __attribute__((packed)) {
 typedef struct __attribute__((packed)) {
 	float tyre_pressure[4];
 	float tyre_temp[4];
+	uint8_t tyre_compound;
 } telemetry_tyres_t;
+
+typedef struct __attribute__((packed)) {
+	char track_name[24];
+	char car_mode[24];
+	uint8_t session_type;
+} telemetry_session_id_t;
 
 _Static_assert(sizeof(telemetry_powertrain_t) <= TELEMETRY_MAX_PAYLOAD, "powertrain payload too large");
 _Static_assert(sizeof(telemetry_session_t)    <= TELEMETRY_MAX_PAYLOAD, "session payload too large");
 _Static_assert(sizeof(telemetry_electronics_t)<= TELEMETRY_MAX_PAYLOAD, "electronics payload too large");
 _Static_assert(sizeof(telemetry_tyres_t)     <= TELEMETRY_MAX_PAYLOAD, "tyres payload too large");
+_Static_assert(sizeof(telemetry_session_id_t) <= TELEMETRY_MAX_PAYLOAD, "session id payload too large");
 
 /* ── Raw packet structure (used internally by parser) ─────────────────── */
 typedef struct {

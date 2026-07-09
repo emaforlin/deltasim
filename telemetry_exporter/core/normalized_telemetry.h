@@ -22,7 +22,7 @@ typedef enum {
 struct NormalizedTelemetry {
   /** Session Identity ── PKT_SESSION_ID */ 
   char track_name[24];
-  char car_mode[24];
+  char car_model[24];
   session_type_t session_type;
 
 
