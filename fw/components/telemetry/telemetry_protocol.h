@@ -104,11 +104,17 @@ typedef struct __attribute__((packed)) {
 	uint8_t session_type;
 } telemetry_session_id_t;
 
-_Static_assert(sizeof(telemetry_powertrain_t) <= TELEMETRY_MAX_PAYLOAD, "powertrain payload too large");
-_Static_assert(sizeof(telemetry_session_t)    <= TELEMETRY_MAX_PAYLOAD, "session payload too large");
-_Static_assert(sizeof(telemetry_electronics_t)<= TELEMETRY_MAX_PAYLOAD, "electronics payload too large");
-_Static_assert(sizeof(telemetry_tyres_t)     <= TELEMETRY_MAX_PAYLOAD, "tyres payload too large");
-_Static_assert(sizeof(telemetry_session_id_t) <= TELEMETRY_MAX_PAYLOAD, "session id payload too large");
+#ifdef __cplusplus
+#define TELEMETRY_STATIC_ASSERT(cond, msg) static_assert(cond, msg)
+#else
+#define TELEMETRY_STATIC_ASSERT(cond, msg) _Static_assert(cond, msg)
+#endif
+
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_powertrain_t) <= TELEMETRY_MAX_PAYLOAD, "powertrain payload too large");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_session_t)    <= TELEMETRY_MAX_PAYLOAD, "session payload too large");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_electronics_t)<= TELEMETRY_MAX_PAYLOAD, "electronics payload too large");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_tyres_t)     <= TELEMETRY_MAX_PAYLOAD, "tyres payload too large");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_session_id_t) <= TELEMETRY_MAX_PAYLOAD, "session id payload too large");
 
 /* ── Raw packet structure (used internally by parser) ─────────────────── */
 typedef struct {
