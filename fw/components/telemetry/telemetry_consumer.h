@@ -39,10 +39,20 @@ typedef enum {
  * packet of that type has been successfully received.                   */
 
 typedef struct {
+	/* Session ID*/
+	telemetry_session_id_t session_id;
+	bool session_id_valid;
+	uint32_t session_id_count;
+
 	/* Dashboard */
 	telemetry_powertrain_t powertrain;
 	bool powertrain_valid;
 	uint32_t powertrain_update_count;
+
+	/* Tyres */
+	telemetry_tyres_t tyres;
+	bool tyres_valid;
+	uint32_t tyres_count;
 
 	/* Timing */
 	telemetry_session_t session;
