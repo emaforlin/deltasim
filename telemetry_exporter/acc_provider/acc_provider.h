@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Windows.h>
+#include <windows.h>
 
 #include "acc_shmem.h"
 #include "game_provider/game_provider.h"

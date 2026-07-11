@@ -5,6 +5,7 @@
 
 #include "telemetry_packer.h"
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 
 /* ── Helpers ─────────────────────────────────────────────────────────────── */
@@ -16,6 +17,22 @@ static inline T clamp(T value, T lo, T hi) {
 
 static inline uint8_t float_to_pct(float v) {
     return static_cast<uint8_t>(clamp(static_cast<int>(std::round(v * 100.0f)), 0, 100));
+}
+
+/* Portable, bounded string copy. Copies at most (dst_size - 1) bytes from a
+ * fixed-size source field and always null-terminates. Avoids strncpy_s (which
+ * only exists on MSVC) and strncpy (which trips MSVC's C4996 deprecation),
+ * so it compiles warning-free on both Windows and Linux. */
+static inline void safe_copy_str(char* dst, size_t dst_size, const char* src, size_t src_size) {
+    if (dst_size == 0) {
+        return;
+    }
+    size_t limit = (src_size < dst_size - 1) ? src_size : dst_size - 1;
+    size_t i = 0;
+    for (; i < limit && src[i] != '\0'; ++i) {
+        dst[i] = src[i];
+    }
+    dst[i] = '\0';
 }
 
 /* ── Curation + Preprocessing ────────────────────────────────────────────── */
@@ -43,9 +60,9 @@ telemetry_session_t CurateSession(const NormalizedTelemetry& t) {
     telemetry_session_t pkt;
     std::memset(&pkt, 0, sizeof(pkt));
     
-    pkt.current_lap_time_ms = t.current_lap_time_ms;
-    pkt.best_lap_time_ms = t.best_lap_time_ms;
-    pkt.last_lap_time_ms = t.last_lap_time_ms;
+    pkt.current_lap_time_ms = static_cast<uint32_t>(t.current_lap_time_ms);
+    pkt.best_lap_time_ms = static_cast<uint32_t>(t.best_lap_time_ms);
+    pkt.last_lap_time_ms = static_cast<uint32_t>(t.last_lap_time_ms);
     pkt.current_lap = static_cast<uint16_t>(t.current_lap);
     pkt.total_laps = static_cast<uint16_t>(t.total_laps);
     pkt.position = static_cast<int16_t>(t.position);
@@ -83,8 +100,8 @@ telemetry_session_id_t CurateSessionId(const NormalizedTelemetry& t) {
     telemetry_session_id_t pkt;
     std::memset(&pkt, 0, sizeof(pkt));
     
-    strncpy_s(pkt.track_name, t.track_name, sizeof(pkt.track_name) - 1);
-    strncpy_s(pkt.car_mode, t.car_model, sizeof(pkt.car_mode) - 1);
+    safe_copy_str(pkt.track_name, sizeof(pkt.track_name), t.track_name, sizeof(t.track_name));
+    safe_copy_str(pkt.car_mode, sizeof(pkt.car_mode), t.car_model, sizeof(t.car_model));
     pkt.session_type = static_cast<uint8_t>(t.session_type);
     
     return pkt;

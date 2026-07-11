@@ -4,6 +4,23 @@
 
 #include "acc_shmem.h"
 
+namespace {
+// Convert a wide ACC shared-memory string into a fixed-size narrow buffer,
+// always null-terminated. Windows-only (WideCharToMultiByte); this provider
+// depends on <windows.h> anyway, so no portability concern here.
+void CopyWideToNarrow(char* dst, size_t dst_size, const wchar_t* src) {
+    if (dst_size == 0) {
+        return;
+    }
+    int written = WideCharToMultiByte(CP_UTF8, 0, src, -1, dst, static_cast<int>(dst_size), nullptr, nullptr);
+    if (written <= 0) {
+        // Conversion failed or the source did not fit; yield an empty string.
+        dst[0] = '\0';
+    }
+    dst[dst_size - 1] = '\0';
+}
+}  // namespace
+
 ACCProvider::ACCProvider() : physics_reader(ACC_PHYSICS), graphics_reader(ACC_GRAPHICS), static_reader(ACC_STATIC) {}
 
 bool ACCProvider::Connect() {
@@ -30,9 +47,9 @@ bool ACCProvider::Poll(NormalizedTelemetry& out) {
     }
 
     // ── Session ID ──
-    strcpy(&out.track_name, staticData.track);
-    strcpy(&out.car_model, staticData.carModel);
-    out.session_type = graphicsData.session;
+    CopyWideToNarrow(out.track_name, sizeof(out.track_name), staticData->track);
+    CopyWideToNarrow(out.car_model, sizeof(out.car_model), staticData->carModel);
+    out.session_type = static_cast<session_type_t>(graphicsData->session);
 
     // ── Powertrain ──
     out.rpm = physicsData->rpm;
@@ -63,16 +80,16 @@ bool ACCProvider::Poll(NormalizedTelemetry& out) {
     out.best_lap_time_ms = graphicsData->iBestTime;
     out.last_lap_time_ms = graphicsData->iLastTime;
 
-    out.current_sector_ms = graphicsData->iSplitTime;
-    out.last_sector_ms = graphicsData->lastSectorTime;
-    out.delta_time_ms = out.current_sector_ms - out.last_sector_ms;
+    out.current_sector_time_ms = graphicsData->iSplitTime;
+    out.last_sector_time_ms = graphicsData->lastSectorTime;
+    out.delta_time_ms = out.current_sector_time_ms - out.last_sector_time_ms;
 
     out.current_lap = graphicsData->completedLaps;
     out.total_laps = graphicsData->numberOfLaps;
     out.position = graphicsData->position;
     out.total_cars = graphicsData->activeCars;
 
-    out.tyre_compound = -1;
+    out.tyre_compound = TYRE_UNKNOWN;
     memcpy(&out.tyre_pressure, physicsData->wheelPressure, sizeof(physicsData->wheelPressure));
     memcpy(&out.tyre_temp, physicsData->tyreCoreTemperature, sizeof(physicsData->tyreCoreTemperature));
 
