@@ -44,15 +44,15 @@ typedef struct {
 	bool session_id_valid;
 	uint32_t session_id_count;
 
-	/* Dashboard */
-	telemetry_powertrain_t powertrain;
-	bool powertrain_valid;
-	uint32_t powertrain_update_count;
-
 	/* Tyres */
 	telemetry_tyres_t tyres;
 	bool tyres_valid;
 	uint32_t tyres_count;
+
+	/* Dashboard */
+	telemetry_powertrain_t powertrain;
+	bool powertrain_valid;
+	uint32_t powertrain_update_count;
 
 	/* Timing */
 	telemetry_session_t session;
