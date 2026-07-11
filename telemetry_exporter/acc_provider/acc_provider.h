@@ -7,14 +7,15 @@
 #include "utils/shmem_reader.cpp"
 
 class ACCProvider : public IGameProvider {
- public:
-  ACCProvider();
+   public:
+    ACCProvider();
 
-  bool Connect();
-  bool Poll(NormalizedTelemetry& out);
-  const char* Name() const;
+    bool Connect();
+    bool Poll(NormalizedTelemetry& out);
+    const char* Name() const;
 
- private:
-  SharedMemReader<SPageFilePhysics> physics_reader;
-  SharedMemReader<SPageFileGraphic> graphics_reader;
+   private:
+    SharedMemReader<SPageFilePhysics> physics_reader;
+    SharedMemReader<SPageFileGraphic> graphics_reader;
+    SharedMemReader<SPageFileStatic> static_reader;
 };

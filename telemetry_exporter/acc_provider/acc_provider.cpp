@@ -1,64 +1,82 @@
 #include "acc_provider.h"
+
+#include <string.h>
+
 #include "acc_shmem.h"
 
-ACCProvider::ACCProvider()
-    : physics_reader(ACC_PHYSICS), graphics_reader(ACC_GRAPHICS) {}
+ACCProvider::ACCProvider() : physics_reader(ACC_PHYSICS), graphics_reader(ACC_GRAPHICS), static_reader(ACC_STATIC) {}
 
 bool ACCProvider::Connect() {
-  if (!physics_reader.init()) {
-    return false;
-  }
-  if (!graphics_reader.init()) {
-    return false;
-  }
-  return true;
+    if (!physics_reader.init()) {
+        return false;
+    }
+    if (!graphics_reader.init()) {
+        return false;
+    }
+    if (!static_reader.init()) {
+        return false;
+    }
+
+    return true;
 }
 
-bool ACCProvider::Poll(NormalizedTelemetry &out) {
-  auto physicsData = physics_reader.data();
-  auto graphicsData = graphics_reader.data();
+bool ACCProvider::Poll(NormalizedTelemetry& out) {
+    auto physicsData = physics_reader.data();
+    auto graphicsData = graphics_reader.data();
+    auto staticData = static_reader.data();
 
-  if (!physicsData || !graphicsData) {
-    return false;
-  }
+    if (!physicsData || !graphicsData || !staticData) {
+        return false;
+    }
 
-  // ── Powertrain ──
-  out.rpm = physicsData->rpm;
-  out.speed = physicsData->speedKmh;
-  out.gear = physicsData->gear - 1; // 0=R, 1=N, 2=1st -> -1=R, 0=N, 1=1st
-  out.throttle = physicsData->gas;
-  out.brake = physicsData->brake;
-  out.clutch = physicsData->clutch;
-  out.fuel = physicsData->fuel;
-  out.water_temp = physicsData->waterTemp;
+    // ── Session ID ──
+    strcpy(&out.track_name, staticData.track);
+    strcpy(&out.car_model, staticData.carModel);
+    out.session_type = graphicsData.session;
 
-  // ── Electronics & Setup ──
-  out.pit_limiter = physicsData->pitLimiterOn != 0;
-  out.abs_active = physicsData->abs > 0.0f;
-  out.tc_active = physicsData->tc > 0.0f;
-  out.ignition = physicsData->ignitionOn != 0;
-  out.starter = physicsData->starterEngineOn != 0;
-  out.abs_level = graphicsData->ABS;
-  out.tc_level = graphicsData->TC;
-  out.engine_map = graphicsData->EngineMap;
+    // ── Powertrain ──
+    out.rpm = physicsData->rpm;
+    out.gear = physicsData->gear - 1;  // 0=R, 1=N, 2=1st -> -1=R, 0=N, 1=1st
+    out.speed = physicsData->speedKmh;
+    out.throttle = physicsData->gas;
+    out.brake = physicsData->brake;
+    out.clutch = physicsData->clutch;
+    out.fuel_remaining = physicsData->fuel;
+    out.fuel_per_lap = graphicsData->fuelXLap;
+    out.laps_remaining_on_fuel = graphicsData->fuelEstimatedLaps;
+    out.water_temp = physicsData->waterTemp;
+    out.oil_temp = 999;
 
-  // ── Session & Timing ──
-  out.current_lap_time_ms = graphicsData->iCurrentTime;
-  out.best_lap_time_ms = graphicsData->iBestTime;
-  out.last_lap_time_ms = graphicsData->iLastTime;
-  out.current_lap = graphicsData->completedLaps;
-  out.total_laps = graphicsData->numberOfLaps;
-  out.position = graphicsData->position;
-  out.total_cars = graphicsData->activeCars;
+    // ── Electronics & Setup ──
+    out.ignition = physicsData->ignitionOn != 0;
+    out.starter_engaged = physicsData->starterEngineOn != 0;
+    out.pit_limiter = physicsData->pitLimiterOn != 0;
+    out.abs_working = physicsData->abs > 0.0f;
+    out.tc_working = physicsData->tc > 0.0f;
+    out.abs_level = graphicsData->ABS;
+    out.tc_level = graphicsData->TC;
+    out.engine_map = graphicsData->EngineMap;
+    memcpy(&out.brake_temp, physicsData->brakeTemp, sizeof(physicsData->brakeTemp));
 
-  // // Convert trackStatus string to int enum
-  // out.track_status = 0; // fallback
-  // if (wcsncmp(graphicsData->trackStatus, L"Green", 5) == 0) out.track_status
-  // = 1; else if (wcsncmp(graphicsData->trackStatus, L"Yellow", 6) == 0)
-  // out.track_status = 2; else if (wcsncmp(graphicsData->trackStatus, L"Red",
-  // 3) == 0) out.track_status = 3;
+    // ── Session & Timing ──
+    out.current_lap_time_ms = graphicsData->iCurrentTime;
+    out.best_lap_time_ms = graphicsData->iBestTime;
+    out.last_lap_time_ms = graphicsData->iLastTime;
 
-  return true;
+    out.current_sector_ms = graphicsData->iSplitTime;
+    out.last_sector_ms = graphicsData->lastSectorTime;
+    out.delta_time_ms = out.current_sector_ms - out.last_sector_ms;
+
+    out.current_lap = graphicsData->completedLaps;
+    out.total_laps = graphicsData->numberOfLaps;
+    out.position = graphicsData->position;
+    out.total_cars = graphicsData->activeCars;
+
+    out.tyre_compound = -1;
+    memcpy(&out.tyre_pressure, physicsData->wheelPressure, sizeof(physicsData->wheelPressure));
+    memcpy(&out.tyre_temp, physicsData->tyreCoreTemperature, sizeof(physicsData->tyreCoreTemperature));
+
+    return true;
 }
 
-const char *ACCProvider::Name() const { return "ACC"; }
+const char* ACCProvider::Name() const { return "ACC"; }
