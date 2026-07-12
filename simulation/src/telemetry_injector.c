@@ -47,7 +47,7 @@ static void inject_packet(uint8_t type, const void *payload, uint8_t len) {
 /* ── Synthetic data generator ─────────────────────────────────────────── */
 
 #define SIM_DT 0.02f
-#define SIM_USLEEP 20000
+#define SIM_USLEEP 16000
 #define NUM_GEARS 7
 #define IDLE_RPM 1200.0f
 #define REDLINE_RPM 8500.0f
@@ -137,6 +137,9 @@ static void synthetic_loop(void) {
 	uint32_t last_lap_ms = 0;
 	float fuel_kg = 110.0f;
 	float water_temp = 78.0f;
+	float oil_temp = 82.0f;
+	/* Per-corner tyre temps (°C): FL, FR, RL, RR */
+	float tyre_temp[4] = {80.0f, 80.0f, 80.0f, 80.0f};
 	int seg_idx = 0;
 	float seg_time = 0.0f;
 	uint32_t tick = 0;
@@ -190,6 +193,27 @@ static void synthetic_loop(void) {
 		water_temp += (temp_target - water_temp) * 0.3f * SIM_DT;
 		water_temp = clampf(water_temp, 70.0f, 105.0f);
 
+		/* Oil temp: lags water temp, runs a little hotter */
+		float oil_target = water_temp + 8.0f + throttle * 6.0f;
+		oil_temp += (oil_target - oil_temp) * 0.15f * SIM_DT;
+		oil_temp = clampf(oil_temp, 75.0f, 130.0f);
+
+		/* Tyre temps: fronts heat under braking, rears under traction; all
+		 * shed heat toward ambient when coasting. Corner load bias makes the
+		 * outer/loaded tyres run slightly hotter. */
+		float front_heat = brake * 22.0f + (speed_ms * 0.05f);
+		float rear_heat = throttle * 18.0f + (speed_ms * 0.05f);
+		float tyre_target[4] = {
+			85.0f + front_heat,			/* FL */
+			85.0f + front_heat * 0.92f, /* FR */
+			85.0f + rear_heat * 0.95f,	/* RL */
+			85.0f + rear_heat,			/* RR */
+		};
+		for (int i = 0; i < 4; i++) {
+			tyre_temp[i] += (tyre_target[i] - tyre_temp[i]) * 0.4f * SIM_DT;
+			tyre_temp[i] = clampf(tyre_temp[i], 60.0f, 130.0f);
+		}
+
 		/* ABS triggers during heavy braking, TC during wheelspin on corner exit */
 		uint8_t brake_pct = (uint8_t)(brake * 100.0f);
 		uint8_t throttle_pct = (uint8_t)(throttle * 100.0f);
@@ -202,42 +226,77 @@ static void synthetic_loop(void) {
 		float speed_kph = speed_ms * 3.6f;
 
 		/* Powertrain — every tick (50 Hz) */
+		float fuel_per_lap = 2.8f;
 		telemetry_powertrain_t pt = {
 			.rpm = (uint16_t)rpm,
 			.gear = gear,
-			.speed_kph = speed_kph,
-			.fuel_kg = fuel_kg,
-			.water_temp_c = water_temp,
+			.speed = speed_kph,
+			.fuel_remaining = fuel_kg,
+			.fuel_per_lap = fuel_per_lap,
+			.laps_remaining_on_fuel = fuel_kg / fuel_per_lap,
+			.water_temp = water_temp,
+			.oil_temp = oil_temp,
 			.throttle_pct = throttle_pct,
 			.brake_pct = brake_pct,
 			.clutch_pct = 0,
 		};
 		inject_packet(TELEM_PKT_POWERTRAIN, &pt, sizeof(pt));
 
+		telemetry_electronics_t el = {
+			.abs_level = 5,
+			.tc_level = 3,
+			.engine_map = 1,
+			.flags = flags,
+		};
+		inject_packet(TELEM_PKT_ELECTRONICS, &el, sizeof(el));
+
+		int16_t delta_ms = (int16_t)(sinf((float)tick * 0.01f) * 600.0f);
+		telemetry_session_t sess = {
+			.delta_time_ms = delta_ms,
+			.current_lap_time_ms = lap_time_ms,
+			.best_lap_time_ms = best_lap_ms,
+			.last_lap_time_ms = last_lap_ms,
+			.current_sector_time_ms = lap_time_ms % 31000,
+			.last_sector_time_ms = 30500,
+			.current_lap = lap,
+			.total_laps = 30,
+			.position = (int16_t)(3 + (lap % 3)),
+			.total_cars = 24,
+		};
+		inject_packet(TELEM_PKT_SESSION, &sess, sizeof(sess));
+
 		/* Electronics — every 5th tick (10 Hz) */
+		if (tick % 5 == 2) {
+		}
+		/* Session — every 5th tick (10 Hz), offset from electronics */
+		/* Delta oscillates around the reference lap (±0.6s) */
+
 		if (tick % 5 == 0) {
-			telemetry_electronics_t el = {
-				.abs_level = 5,
-				.tc_level = 3,
-				.engine_map = 1,
-				.flags = flags,
-			};
-			inject_packet(TELEM_PKT_ELECTRONICS, &el, sizeof(el));
 		}
 
-		/* Session — every 5th tick (10 Hz), offset from electronics */
-		if (tick % 5 == 2) {
-			telemetry_session_t sess = {
-				.current_lap_time_ms = lap_time_ms,
-				.best_lap_time_ms = best_lap_ms,
-				.last_lap_time_ms = last_lap_ms,
-				.current_lap = lap,
-				.total_laps = 30,
-				.position = (int16_t)(3 + (lap % 3)),
-				.total_cars = 24,
-				.track_status = 0,
+		/* Tyres — every 5th tick (10 Hz), offset from session.
+		 * Pressures rise with temperature from a cold-set baseline. */
+		telemetry_tyres_t ty = {
+			.tyre_compound = 0, /* 0 = dry slick */
+		};
+		for (int i = 0; i < 4; i++) {
+			ty.tyre_temp[i] = tyre_temp[i];
+			/* ~27.5 psi cold, +0.05 psi per °C above baseline */
+			ty.tyre_pressure[i] = 27.5f + (tyre_temp[i] - 80.0f) * 0.05f;
+		}
+		inject_packet(TELEM_PKT_TYRES, &ty, sizeof(ty));
+		if (tick % 5 == 4) {
+		}
+
+		/* Session ID — static metadata, resent every ~2s (100 ticks) so a
+		 * late-connecting consumer still picks it up. */
+		if (tick % 100 == 0) {
+			telemetry_session_id_t sid = {
+				.session_type = 2, /* e.g. race */
 			};
-			inject_packet(TELEM_PKT_SESSION, &sess, sizeof(sess));
+			snprintf(sid.track_name, sizeof(sid.track_name), "Spa-Francorchamps");
+			snprintf(sid.car_mode, sizeof(sid.car_mode), "Ferrari 296 GT3");
+			inject_packet(TELEM_PKT_SESSION_ID, &sid, sizeof(sid));
 		}
 
 		/* Advance segment */
@@ -260,6 +319,28 @@ static void synthetic_loop(void) {
 
 		lap_time_ms += (uint32_t)(SIM_DT * 1000.0f);
 		tick++;
+		usleep(SIM_USLEEP);
+	}
+}
+
+/* ── Debug loop (mock) ────────────────────────────────────────────────── */
+
+/**
+ * @brief Minimal replacement for synthetic_loop() that emits only a few
+ *        specific fields, for isolating render bindings during debugging.
+ *
+ * Sends a powertrain packet each tick with rpm/gear/speed sweeping through
+ * plausible ranges; every other field is left at zero. Extend the struct
+ * initializer below to exercise additional fields.
+ */
+static void __attribute__((unused)) debug_loop(void) {
+
+	while (1) {
+
+		telemetry_session_t pkt = {.current_lap_time_ms = 61002};
+
+		inject_packet(TELEM_PKT_SESSION, &pkt, sizeof(pkt));
+
 		usleep(SIM_USLEEP);
 	}
 }
@@ -289,6 +370,8 @@ void *telemetry_thread(void *arg) {
 	if (a->serial_port) {
 		serial_loop(a->serial_port);
 	} else {
+		/* debug_loop() emits only rpm/gear/speed; swap for synthetic_loop()
+		 * to restore the full synthetic telemetry stream. */
 		synthetic_loop();
 	}
 

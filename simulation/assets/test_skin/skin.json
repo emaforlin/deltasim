@@ -548,7 +548,7 @@
           "h": 26,
           "text_color": "#FFAAAAAA",
           "align": "left",
-          "static_text": "Cur Lap ms"
+          "static_text": "Cur Laptime"
         },
         {
           "type": "label",
@@ -558,7 +558,7 @@
           "h": 26,
           "text_color": "#FFFFFFFF",
           "align": "left",
-          "binding": "session.current_lap_time_ms",
+          "binding": "session.current_lap_time",
           "static_text": "0",
           "format": "uint32"
         },
@@ -570,7 +570,7 @@
           "h": 26,
           "text_color": "#FFAAAAAA",
           "align": "left",
-          "static_text": "Best ms"
+          "static_text": "Best lap time"
         },
         {
           "type": "label",
@@ -580,7 +580,7 @@
           "h": 26,
           "text_color": "#FFFFFFFF",
           "align": "left",
-          "binding": "session.best_lap_time_ms",
+          "binding": "session.best_lap_time",
           "static_text": "0",
           "format": "uint32"
         },
@@ -592,7 +592,7 @@
           "h": 26,
           "text_color": "#FFAAAAAA",
           "align": "left",
-          "static_text": "Last ms"
+          "static_text": "Last time"
         },
         {
           "type": "label",
@@ -602,7 +602,7 @@
           "h": 26,
           "text_color": "#FFFFFFFF",
           "align": "left",
-          "binding": "session.last_lap_time_ms",
+          "binding": "session.last_lap_time",
           "static_text": "0",
           "format": "uint32"
         },
@@ -624,7 +624,7 @@
           "h": 26,
           "text_color": "#FFFFFFFF",
           "align": "left",
-          "binding": "session.delta_time_ms",
+          "binding": "session.delta_time",
           "static_text": "0",
           "format": "int16"
         },
@@ -636,7 +636,7 @@
           "h": 26,
           "text_color": "#FFAAAAAA",
           "align": "left",
-          "static_text": "Cur Sector ms"
+          "static_text": "Cur Sector time"
         },
         {
           "type": "label",
@@ -646,7 +646,7 @@
           "h": 26,
           "text_color": "#FFFFFFFF",
           "align": "left",
-          "binding": "session.current_sector_time_ms",
+          "binding": "session.current_sector_time",
           "static_text": "0",
           "format": "uint32"
         },
@@ -658,7 +658,7 @@
           "h": 26,
           "text_color": "#FFAAAAAA",
           "align": "left",
-          "static_text": "Last Sector ms"
+          "static_text": "Last Sector time"
         },
         {
           "type": "label",
@@ -668,7 +668,7 @@
           "h": 26,
           "text_color": "#FFFFFFFF",
           "align": "left",
-          "binding": "session.last_sector_time_ms",
+          "binding": "session.last_sector_time",
           "static_text": "0",
           "format": "uint32"
         },
