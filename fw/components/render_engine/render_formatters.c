@@ -77,9 +77,9 @@ static const render_binding_entry_t binding_table[] = {
 	/* powertrain.* → TELEM_PKT_POWERTRAIN */
 	{"powertrain.rpm", TELEM_PKT_POWERTRAIN, fmt_uint16, offsetof(telemetry_powertrain_t, rpm)},
 	{"powertrain.gear", TELEM_PKT_POWERTRAIN, fmt_gear, offsetof(telemetry_powertrain_t, gear)},
-	{"powertrain.speed_kph", TELEM_PKT_POWERTRAIN, fmt_float0, offsetof(telemetry_powertrain_t, speed_kph)},
-	{"powertrain.fuel_kg", TELEM_PKT_POWERTRAIN, fmt_uint16, offsetof(telemetry_powertrain_t, fuel_kg)},
-	{"powertrain.water_temp_c", TELEM_PKT_POWERTRAIN, fmt_float1, offsetof(telemetry_powertrain_t, water_temp_c)},
+	{"powertrain.speed_kph", TELEM_PKT_POWERTRAIN, fmt_float0, offsetof(telemetry_powertrain_t, speed)},
+	{"powertrain.fuel_kg", TELEM_PKT_POWERTRAIN, fmt_uint16, offsetof(telemetry_powertrain_t, fuel_remaining)},
+	{"powertrain.water_temp_c", TELEM_PKT_POWERTRAIN, fmt_float1, offsetof(telemetry_powertrain_t, water_temp)},
 	{"powertrain.throttle_pct", TELEM_PKT_POWERTRAIN, fmt_uint8, offsetof(telemetry_powertrain_t, throttle_pct)},
 	{"powertrain.brake_pct", TELEM_PKT_POWERTRAIN, fmt_uint8, offsetof(telemetry_powertrain_t, brake_pct)},
 	{"powertrain.clutch_pct", TELEM_PKT_POWERTRAIN, fmt_uint8, offsetof(telemetry_powertrain_t, clutch_pct)},
@@ -92,7 +92,6 @@ static const render_binding_entry_t binding_table[] = {
 	{"session.total_laps", TELEM_PKT_SESSION, fmt_uint16, offsetof(telemetry_session_t, total_laps)},
 	{"session.position", TELEM_PKT_SESSION, fmt_int16, offsetof(telemetry_session_t, position)},
 	{"session.total_cars", TELEM_PKT_SESSION, fmt_int16, offsetof(telemetry_session_t, total_cars)},
-	{"session.track_status", TELEM_PKT_SESSION, fmt_uint8, offsetof(telemetry_session_t, track_status)},
 
 	/* electronics.* → TELEM_PKT_ELECTRONICS */
 	{"electronics.abs_level", TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, abs_level)},
