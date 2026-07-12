@@ -1,0 +1,20 @@
+# clangd project configuration (portable, committed).
+#
+# This repo has TWO compile databases with TWO compilers:
+#   - build/compile_commands.json      -> desktop simulation  (/usr/bin/gcc, x86)
+#   - fw/build/compile_commands.json   -> ESP32-S3 firmware    (xtensa-esp32s3-elf-gcc)
+# clangd auto-routes each source file to the nearest ancestor database, so no
+# CompilationDatabase entry is needed here.
+#
+# The machine-specific clangd binary (Espressif's Xtensa-aware esp-clang) and the
+# --query-driver allowlist live in VSCode User settings, since their absolute paths
+# vary per machine and toolchain version.
+CompileFlags:
+  # esp-clang accepts the Xtensa/RISC-V codegen flags from the firmware build,
+  # but the desktop build passes a few GCC-only warning flags; don't error on them.
+  Add: [-Wno-unknown-warning-option]
+Diagnostics:
+  # Header inclusion is driven by the build; IWYU-style include noise isn't actionable here.
+  UnusedIncludes: None
+Index:
+  Background: Build
