@@ -21,6 +21,7 @@
         "files.exclude": {
             "fw/": true
         },
+        "problems.autoReveal": false,
         "idf.projectPath": "${workspaceFolder:Firmware ESP32}",
         "makefile.configureOnOpen": true
     }

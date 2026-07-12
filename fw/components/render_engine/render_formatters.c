@@ -52,6 +52,20 @@ bool fmt_float1(const void *d, const void *ctx, char *buf, size_t len) {
 	return true;
 }
 
+bool fmt_float2(const void *d, const void *ctx, char *buf, size_t len) {
+	size_t offset = (size_t)ctx;
+	float val = *(const float *)((const uint8_t *)d + offset);
+	snprintf(buf, len, "%.2f", val);
+	return true;
+}
+
+/* Reads a NUL-terminated string embedded inline in the struct at ctx offset. */
+bool fmt_string(const void *d, const void *ctx, char *buf, size_t len) {
+	size_t offset = (size_t)ctx;
+	snprintf(buf, len, "%s", (const char *)((const uint8_t *)d + offset));
+	return true;
+}
+
 /* ── Specialized formatters (ctx is ignored) ───────────────────────────── */
 
 bool fmt_gear(const void *d, const void *ctx, char *buf, size_t len) {
@@ -67,6 +81,18 @@ bool fmt_gear(const void *d, const void *ctx, char *buf, size_t len) {
 	return true;
 }
 
+bool fmt_time(const void *d, const void *ctx, char *buf, size_t len) {
+	size_t offset = (size_t)ctx;
+	uint32_t ms = *(const uint32_t *)((const uint8_t *)d + offset);
+
+	uint32_t minutes = ms / 60000u;
+	uint32_t seconds = (ms / 1000u) % 60u;
+	uint32_t millis = ms % 1000u;
+
+	snprintf(buf, len, "%0u:%02u.%03u", (unsigned)minutes, (unsigned)seconds, (unsigned)millis);
+	return true;
+}
+
 /* ── Binding lookup table ────────────────────────────────────────────────
  * Maps skin JSON binding keys to the telemetry packet type, formatter,
  * and field offset required by render_engine_bind().
@@ -78,16 +104,23 @@ static const render_binding_entry_t binding_table[] = {
 	{"powertrain.rpm", TELEM_PKT_POWERTRAIN, fmt_uint16, offsetof(telemetry_powertrain_t, rpm)},
 	{"powertrain.gear", TELEM_PKT_POWERTRAIN, fmt_gear, offsetof(telemetry_powertrain_t, gear)},
 	{"powertrain.speed_kph", TELEM_PKT_POWERTRAIN, fmt_float0, offsetof(telemetry_powertrain_t, speed)},
-	{"powertrain.fuel_kg", TELEM_PKT_POWERTRAIN, fmt_uint16, offsetof(telemetry_powertrain_t, fuel_remaining)},
+	{"powertrain.fuel_remaining", TELEM_PKT_POWERTRAIN, fmt_float1, offsetof(telemetry_powertrain_t, fuel_remaining)},
+	{"powertrain.fuel_per_lap", TELEM_PKT_POWERTRAIN, fmt_float1, offsetof(telemetry_powertrain_t, fuel_per_lap)},
+	{"powertrain.laps_remaining_on_fuel", TELEM_PKT_POWERTRAIN, fmt_float1,
+	 offsetof(telemetry_powertrain_t, laps_remaining_on_fuel)},
 	{"powertrain.water_temp_c", TELEM_PKT_POWERTRAIN, fmt_float1, offsetof(telemetry_powertrain_t, water_temp)},
+	{"powertrain.oil_temp_c", TELEM_PKT_POWERTRAIN, fmt_float1, offsetof(telemetry_powertrain_t, oil_temp)},
 	{"powertrain.throttle_pct", TELEM_PKT_POWERTRAIN, fmt_uint8, offsetof(telemetry_powertrain_t, throttle_pct)},
 	{"powertrain.brake_pct", TELEM_PKT_POWERTRAIN, fmt_uint8, offsetof(telemetry_powertrain_t, brake_pct)},
 	{"powertrain.clutch_pct", TELEM_PKT_POWERTRAIN, fmt_uint8, offsetof(telemetry_powertrain_t, clutch_pct)},
 
 	/* session.* → TELEM_PKT_SESSION */
-	{"session.current_lap_time_ms", TELEM_PKT_SESSION, fmt_uint32, offsetof(telemetry_session_t, current_lap_time_ms)},
-	{"session.best_lap_time_ms", TELEM_PKT_SESSION, fmt_uint32, offsetof(telemetry_session_t, best_lap_time_ms)},
-	{"session.last_lap_time_ms", TELEM_PKT_SESSION, fmt_uint32, offsetof(telemetry_session_t, last_lap_time_ms)},
+	{"session.delta_time", TELEM_PKT_SESSION, fmt_int16, offsetof(telemetry_session_t, delta_time_ms)},
+	{"session.current_lap_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, current_lap_time_ms)},
+	{"session.best_lap_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, best_lap_time_ms)},
+	{"session.last_lap_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, last_lap_time_ms)},
+	{"session.current_sector_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, current_sector_time_ms)},
+	{"session.last_sector_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, last_sector_time_ms)},
 	{"session.current_lap", TELEM_PKT_SESSION, fmt_uint16, offsetof(telemetry_session_t, current_lap)},
 	{"session.total_laps", TELEM_PKT_SESSION, fmt_uint16, offsetof(telemetry_session_t, total_laps)},
 	{"session.position", TELEM_PKT_SESSION, fmt_int16, offsetof(telemetry_session_t, position)},
@@ -98,6 +131,22 @@ static const render_binding_entry_t binding_table[] = {
 	{"electronics.tc_level", TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, tc_level)},
 	{"electronics.engine_map", TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, engine_map)},
 	{"electronics.flags", TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, flags)},
+
+	/* tyres.* → TELEM_PKT_TYRES (per-corner arrays: [0]=FL [1]=FR [2]=RL [3]=RR) */
+	{"tyres.temp_fl", TELEM_PKT_TYRES, fmt_float1, offsetof(telemetry_tyres_t, tyre_temp) + 0 * sizeof(float)},
+	{"tyres.temp_fr", TELEM_PKT_TYRES, fmt_float1, offsetof(telemetry_tyres_t, tyre_temp) + 1 * sizeof(float)},
+	{"tyres.temp_rl", TELEM_PKT_TYRES, fmt_float1, offsetof(telemetry_tyres_t, tyre_temp) + 2 * sizeof(float)},
+	{"tyres.temp_rr", TELEM_PKT_TYRES, fmt_float1, offsetof(telemetry_tyres_t, tyre_temp) + 3 * sizeof(float)},
+	{"tyres.pressure_fl", TELEM_PKT_TYRES, fmt_float1, offsetof(telemetry_tyres_t, tyre_pressure) + 0 * sizeof(float)},
+	{"tyres.pressure_fr", TELEM_PKT_TYRES, fmt_float1, offsetof(telemetry_tyres_t, tyre_pressure) + 1 * sizeof(float)},
+	{"tyres.pressure_rl", TELEM_PKT_TYRES, fmt_float1, offsetof(telemetry_tyres_t, tyre_pressure) + 2 * sizeof(float)},
+	{"tyres.pressure_rr", TELEM_PKT_TYRES, fmt_float1, offsetof(telemetry_tyres_t, tyre_pressure) + 3 * sizeof(float)},
+	{"tyres.compound", TELEM_PKT_TYRES, fmt_uint8, offsetof(telemetry_tyres_t, tyre_compound)},
+
+	/* session_id.* → TELEM_PKT_SESSION_ID */
+	{"session_id.track_name", TELEM_PKT_SESSION_ID, fmt_string, offsetof(telemetry_session_id_t, track_name)},
+	{"session_id.car_mode", TELEM_PKT_SESSION_ID, fmt_string, offsetof(telemetry_session_id_t, car_mode)},
+	{"session_id.session_type", TELEM_PKT_SESSION_ID, fmt_uint8, offsetof(telemetry_session_id_t, session_type)},
 };
 
 #define BINDING_TABLE_SIZE (sizeof(binding_table) / sizeof(binding_table[0]))

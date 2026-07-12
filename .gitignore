@@ -85,7 +85,5 @@ Desktop.ini
 **.temp
 
 # Personal files
-test_skins/
 TODO.md
 *.env
-simulation/assets
