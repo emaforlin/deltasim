@@ -265,6 +265,33 @@ bool telemetry_consumer_get_electronics(telemetry_electronics_t *out) {
 	return result;
 }
 
+bool telemetry_consumer_get_session_id(telemetry_session_id_t *out) {
+	if (out == NULL) {
+		return false;
+	}
+	bool result = false;
+	if (MUTEX_LOCK(ctx_mutex)) {
+		if (ctx.snapshot.session_id_valid) {
+			memcpy(out, &ctx.snapshot.session_id, sizeof(telemetry_session_id_t));
+			result = true;
+		}
+		MUTEX_UNLOCK(ctx_mutex);
+	}
+	return result;
+}
+
+bool telemetry_consumer_get_tyres(telemetry_tyres_t *out) {
+	if (out == NULL)
+		return false;
+
+	bool result = false;
+	if (ctx.snapshot.tyres_valid) {
+		memcpy(out, &ctx.snapshot.tyres, sizeof(telemetry_tyres_t));
+		result = true;
+	}
+	return result;
+}
+
 /* ── Private: dispatch a validated packet to the correct handler ──────── */
 
 static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
@@ -287,7 +314,7 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
 			break;
 		case TELEM_PKT_TYRES:
 			if (pkt->length >= sizeof(telemetry_tyres_t)) {
-				memcpy(&ctx.snapshot.tyres, pkt->payload, sizeof(telemetry_session_id_t));
+				memcpy(&ctx.snapshot.tyres, pkt->payload, sizeof(telemetry_tyres_t));
 				ctx.snapshot.tyres_valid = true;
 				ctx.snapshot.tyres_count++;
 				ctx.new_dashboard = true;
