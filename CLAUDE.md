@@ -49,7 +49,7 @@ UART (Core 0)  ──bytes──▸  telemetry_consumer  ──snapshot──▸
 - **skin_engine** (WIP) — intended to load dashboard layouts from JSON files on SD card at runtime.
 
 ### Telemetry protocol
-Binary packet format over serial: `[0xAA 0x55] [TYPE] [LEN] [PAYLOAD] [CRC8]`. Packet types: powertrain (0x01), session (0x02), electronics (0x03), heartbeat (0xFE). CRC-8/MAXIM over TYPE+LENGTH+PAYLOAD. Protocol structs in `fw/components/telemetry/telemetry_protocol.h` must stay in sync with the external Telemetry Exporter application.
+Binary packet format over serial: `[0xAA 0x55] [TYPE] [LEN] [PAYLOAD] [CRC8]`. Packet types: powertrain (0x01), session (0x02), electronics (0x03), tyres (0x04), session_id (0x05), heartbeat (0xFE). CRC-8/MAXIM over TYPE+LENGTH+PAYLOAD. Protocol structs in `fw/components/telemetry/telemetry_protocol.h` must stay in sync with the external Telemetry Exporter application.
 
 ### UI layer
 `fw/common_ui/` is a git submodule (`emaforlin/simracing_dash_ui`) containing SquareLine Studio-generated LVGL code. The wrapper component in `fw/components/common_ui_wrapper/` provides the stable CMake integration so the submodule can be regenerated without breaking the build.
