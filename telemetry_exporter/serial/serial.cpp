@@ -10,7 +10,7 @@ Serial::Serial(const char *port, uint32_t baud_rate) : m_isOpen(false) {
     return;
   }
 
-  DCB dcbSerialParams = {0};
+  DCB dcbSerialParams = {};
   dcbSerialParams.DCBlength = sizeof(dcbSerialParams);
   if (!GetCommState(m_hSerial, &dcbSerialParams)) {
     CloseHandle(m_hSerial);

@@ -8,11 +8,20 @@
             "name": "Firmware ESP32",
             "path": "fw/"
         },
+        {
+            "name": "Exporter",
+            "path": "telemetry_exporter/"
+        },
+        {
+            "name": "Simulation",
+            "path": "simulation/"
+        }
     ],
     "settings": {
         "files.exclude": {
             "fw/": true
         },
+        "problems.autoReveal": false,
         "idf.projectPath": "${workspaceFolder:Firmware ESP32}",
         "makefile.configureOnOpen": true
     }

@@ -1,6 +1,7 @@
 #include "render_engine.h"
 #include "lvgl.h"
 #include "telemetry_consumer.h"
+#include "telemetry_protocol.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -111,7 +112,7 @@ void render_cb_led_strip(render_target_t target, const char *text) {
 	float ratio = (fval - lsc->min_val) / (lsc->max_val - lsc->min_val);
 
 	int leds_lit = LV_MAX(0, LV_MIN((int)(ratio * lsc->led_count), lsc->led_count));
-	
+
 	float range = lsc->max_val - lsc->min_val;
 
 	bool blinking = lsc->blink_above_config.on_ms > 0 && fval >= lsc->blink_above_config.value;
@@ -121,7 +122,7 @@ void render_cb_led_strip(render_target_t target, const char *text) {
 		blink_off = (lv_tick_get() % period) >= lsc->blink_above_config.on_ms;
 	}
 
-	for (uint8_t i=0; i<lsc->led_count; i++) {
+	for (uint8_t i = 0; i < lsc->led_count; i++) {
 		lv_obj_t *led = lv_obj_get_child(obj, i);
 		if (!led) {
 			continue;
@@ -157,6 +158,18 @@ int render_engine_poll_telemetry(render_engine_t *engine) {
 		telemetry_electronics_t el;
 		if (telemetry_consumer_get_electronics(&el)) {
 			render_engine_update(engine, TELEM_PKT_ELECTRONICS, &el);
+			updated++;
+		}
+
+		telemetry_session_id_t sid;
+		if (telemetry_consumer_get_session_id(&sid)) {
+			render_engine_update(engine, TELEM_PKT_SESSION_ID, &sid);
+			updated++;
+		}
+
+		telemetry_tyres_t ty;
+		if (telemetry_consumer_get_tyres(&ty)) {
+			render_engine_update(engine, TELEM_PKT_TYRES, &ty);
 			updated++;
 		}
 	}

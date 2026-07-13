@@ -8,6 +8,7 @@
  */
 
 #include "telemetry_consumer.h"
+#include "telemetry_protocol.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -30,8 +31,7 @@ typedef SemaphoreHandle_t platform_mutex_t;
 #include <stdio.h>
 #include <stdlib.h>
 #define TELEM_TAG "TELEM"
-#define TELEM_LOGE(tag, fmt, ...)                                              \
-	fprintf(stderr, "[E][%s] " fmt "\n", tag, ##__VA_ARGS__)
+#define TELEM_LOGE(tag, fmt, ...) fprintf(stderr, "[E][%s] " fmt "\n", tag, ##__VA_ARGS__)
 
 typedef pthread_mutex_t *platform_mutex_t;
 
@@ -165,9 +165,8 @@ telemetry_status_t telemetry_consumer_feed_byte(uint8_t byte) {
 			ctx.snapshot.packets_errors++;
 
 #ifdef TELEMETRY_DEBUG_CRC
-			TELEM_LOGE(TELEM_TAG,
-					   "CRC fail: type=0x%02X len=%d rx=0x%02X calc=0x%02X",
-					   ctx.pkt.type, ctx.pkt.length, ctx.pkt.crc, expected_crc);
+			TELEM_LOGE(TELEM_TAG, "CRC fail: type=0x%02X len=%d rx=0x%02X calc=0x%02X", ctx.pkt.type, ctx.pkt.length,
+					   ctx.pkt.crc, expected_crc);
 #endif
 
 			return TELEM_ERR_CRC;
@@ -226,8 +225,7 @@ bool telemetry_consumer_get_powertrain(telemetry_powertrain_t *out) {
 	bool result = false;
 	if (MUTEX_LOCK(ctx_mutex)) {
 		if (ctx.snapshot.powertrain_valid) {
-			memcpy(out, &ctx.snapshot.powertrain,
-				   sizeof(telemetry_powertrain_t));
+			memcpy(out, &ctx.snapshot.powertrain, sizeof(telemetry_powertrain_t));
 			result = true;
 		}
 		MUTEX_UNLOCK(ctx_mutex);
@@ -259,11 +257,37 @@ bool telemetry_consumer_get_electronics(telemetry_electronics_t *out) {
 	bool result = false;
 	if (MUTEX_LOCK(ctx_mutex)) {
 		if (ctx.snapshot.electronics_valid) {
-			memcpy(out, &ctx.snapshot.electronics,
-				   sizeof(telemetry_electronics_t));
+			memcpy(out, &ctx.snapshot.electronics, sizeof(telemetry_electronics_t));
 			result = true;
 		}
 		MUTEX_UNLOCK(ctx_mutex);
+	}
+	return result;
+}
+
+bool telemetry_consumer_get_session_id(telemetry_session_id_t *out) {
+	if (out == NULL) {
+		return false;
+	}
+	bool result = false;
+	if (MUTEX_LOCK(ctx_mutex)) {
+		if (ctx.snapshot.session_id_valid) {
+			memcpy(out, &ctx.snapshot.session_id, sizeof(telemetry_session_id_t));
+			result = true;
+		}
+		MUTEX_UNLOCK(ctx_mutex);
+	}
+	return result;
+}
+
+bool telemetry_consumer_get_tyres(telemetry_tyres_t *out) {
+	if (out == NULL)
+		return false;
+
+	bool result = false;
+	if (ctx.snapshot.tyres_valid) {
+		memcpy(out, &ctx.snapshot.tyres, sizeof(telemetry_tyres_t));
+		result = true;
 	}
 	return result;
 }
@@ -279,10 +303,27 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
 
 		switch ((telemetry_packet_type_t)pkt->type) {
 
+		case TELEM_PKT_SESSION_ID:
+			if (pkt->length >= sizeof(telemetry_session_id_t)) {
+				memcpy(&ctx.snapshot.session_id, pkt->payload, sizeof(telemetry_session_id_t));
+				ctx.snapshot.session_id_valid = true;
+				ctx.snapshot.session_id_count++;
+				ctx.new_dashboard = true;
+			}
+			status = TELEM_PACKET_READY;
+			break;
+		case TELEM_PKT_TYRES:
+			if (pkt->length >= sizeof(telemetry_tyres_t)) {
+				memcpy(&ctx.snapshot.tyres, pkt->payload, sizeof(telemetry_tyres_t));
+				ctx.snapshot.tyres_valid = true;
+				ctx.snapshot.tyres_count++;
+				ctx.new_dashboard = true;
+			}
+			status = TELEM_PACKET_READY;
+			break;
 		case TELEM_PKT_POWERTRAIN:
 			if (pkt->length >= sizeof(telemetry_powertrain_t)) {
-				memcpy(&ctx.snapshot.powertrain, pkt->payload,
-					   sizeof(telemetry_powertrain_t));
+				memcpy(&ctx.snapshot.powertrain, pkt->payload, sizeof(telemetry_powertrain_t));
 				ctx.snapshot.powertrain_valid = true;
 				ctx.snapshot.powertrain_update_count++;
 				ctx.new_dashboard = true;
@@ -292,8 +333,7 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
 
 		case TELEM_PKT_SESSION:
 			if (pkt->length >= sizeof(telemetry_session_t)) {
-				memcpy(&ctx.snapshot.session, pkt->payload,
-					   sizeof(telemetry_session_t));
+				memcpy(&ctx.snapshot.session, pkt->payload, sizeof(telemetry_session_t));
 				ctx.snapshot.session_valid = true;
 				ctx.snapshot.session_update_count++;
 				ctx.new_timing = true;
@@ -303,8 +343,7 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
 
 		case TELEM_PKT_ELECTRONICS:
 			if (pkt->length >= sizeof(telemetry_electronics_t)) {
-				memcpy(&ctx.snapshot.electronics, pkt->payload,
-					   sizeof(telemetry_electronics_t));
+				memcpy(&ctx.snapshot.electronics, pkt->payload, sizeof(telemetry_electronics_t));
 				ctx.snapshot.electronics_valid = true;
 				ctx.snapshot.electronics_update_count++;
 				ctx.new_dashboard = true;

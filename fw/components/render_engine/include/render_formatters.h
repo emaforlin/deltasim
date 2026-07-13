@@ -19,9 +19,13 @@ bool fmt_int16(const void *d, const void *ctx, char *buf, size_t len);
 bool fmt_uint32(const void *d, const void *ctx, char *buf, size_t len);
 bool fmt_float0(const void *d, const void *ctx, char *buf, size_t len);
 bool fmt_float1(const void *d, const void *ctx, char *buf, size_t len);
+bool fmt_float2(const void *d, const void *ctx, char *buf, size_t len);
+bool fmt_string(const void *d, const void *ctx, char *buf, size_t len);
 
 /* ── Specialized formatters (ctx ignored) ── */
 bool fmt_gear(const void *d, const void *ctx, char *buf, size_t len);
+bool fmt_time(const void *d, const void *ctx, char *buf, size_t len);
+bool fmt_delta_time(const void *d, const void *ctx, char *buf, size_t len);
 
 /* ── Binding lookup table ────────────────────────────────────────────────
  * Maps a skin binding key (e.g. "powertrain.rpm") to the packet type,

@@ -9,7 +9,7 @@ private:
 
 public:
   SharedMemReader(std::wstring name)
-      : mapName(name), m_hMapFile(nullptr), m_mapAddr(nullptr) {}
+      : m_hMapFile(nullptr), m_mapAddr(nullptr), mapName(name) {}
 
   bool init() {
     m_hMapFile = OpenFileMappingW(FILE_MAP_READ, FALSE, mapName.c_str());

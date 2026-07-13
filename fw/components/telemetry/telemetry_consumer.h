@@ -39,6 +39,16 @@ typedef enum {
  * packet of that type has been successfully received.                   */
 
 typedef struct {
+	/* Session ID*/
+	telemetry_session_id_t session_id;
+	bool session_id_valid;
+	uint32_t session_id_count;
+
+	/* Tyres */
+	telemetry_tyres_t tyres;
+	bool tyres_valid;
+	uint32_t tyres_count;
+
 	/* Dashboard */
 	telemetry_powertrain_t powertrain;
 	bool powertrain_valid;
@@ -116,6 +126,22 @@ bool telemetry_consumer_get_session(telemetry_session_t *out);
  *         packet has been received yet.
  */
 bool telemetry_consumer_get_electronics(telemetry_electronics_t *out);
+
+/**
+ * @brief  Copy the latest session_id data into the provided struct.
+ * @param  out  Destination struct (must not be NULL).
+ * @return true if valid data was copied, false if no electronics
+ *         packet has been received yet.
+ */
+bool telemetry_consumer_get_session_id(telemetry_session_id_t *out);
+
+/**
+ * @brief  Copy the latest tyres data into the provided struct.
+ * @param  out  Destination struct (must not be NULL).
+ * @return true if valid data was copied, false if no electronics
+ *         packet has been received yet.
+ */
+bool telemetry_consumer_get_tyres(telemetry_tyres_t *out);
 
 #ifdef __cplusplus
 }

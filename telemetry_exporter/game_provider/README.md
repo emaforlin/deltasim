@@ -73,22 +73,43 @@ readable.
 
 `core/normalized_telemetry.h` is the canonical in-process struct every provider must
 populate. It's intentionally game-agnostic: translate your title's native units/enums
-into these conventions rather than passing raw values through.
+into these conventions rather than passing raw values through. The struct is grouped by
+the protocol packet each block maps to (`PKT_SESSION_ID`, `PKT_SESSION`, `PKT_TYRES`,
+`PKT_POWERTRAIN`, `PKT_ELECTRONICS`); `ACCProvider::Poll` is the reference for how a real
+game's fields land in each one.
 
-| Group | Field | Type | Convention |
+Three enums accompany the struct — translate your title's native values into these rather
+than passing raw ints through:
+
+- `session_type_t` — `SESSION_UNKNOWN` (`-1`), `SESSION_PRACTICE`, `SESSION_QUALIFY`, `SESSION_RACE`, `SESSION_HOTLAP`.
+- `tyre_position_t` — the per-corner array index order: `FL=0`, `FR=1`, `RL=2`, `RR=3`. Every `[4]` field below uses it.
+- `tyre_compound_t` — `TYRE_UNKNOWN` (`-1`), `TYRE_SLICKS`, `TYRE_WET`, `TYRE_INTERMEDIATE`.
+
+| Group (packet) | Field | Type | Convention |
 |---|---|---|---|
-| Powertrain | `rpm` | `int` | engine RPM |
-| | `speed` | `float` | km/h |
+| Session Identity (`PKT_SESSION_ID`) | `track_name` / `car_model` | `char[24]` | null-terminated string; must fit in 24 bytes incl. terminator (ACC converts its wide shared-memory strings via `CopyWideToNarrow`) |
+| | `session_type` | `session_type_t` | map your game's session enum onto the values above |
+| Session & Timing (`PKT_SESSION`) | `delta_time_ms` | `int` | delta to reference lap, ms (ACC derives it as `current_sector - last_sector`) |
+| | `current_lap_time_ms` / `best_lap_time_ms` / `last_lap_time_ms` | `int` | milliseconds |
+| | `current_sector_time_ms` / `last_sector_time_ms` | `int` | milliseconds |
+| | `current_lap` / `total_laps` | `int` | completed laps / race lap count |
+| | `position` / `total_cars` | `int` | 1-based race position, grid size |
+| Tyres (`PKT_TYRES`) | `tyre_pressure[4]` | `float` | per-corner (`tyre_position_t` order), game-reported pressure units |
+| | `tyre_temp[4]` | `float` | per-corner core temperature, °C |
+| | `tyre_compound` | `tyre_compound_t` | **not yet wired up** in `ACCProvider` (set to `TYRE_UNKNOWN`); map it if your game exposes the fitted compound |
+| Powertrain (`PKT_POWERTRAIN`) | `rpm` | `int` | engine RPM |
 | | `gear` | `int` | `-1`=R, `0`=N, `1..N`=forward gears (**not** the raw 0=R/1=N/2=1st scheme many sims use — see `ACCProvider::Poll`, which subtracts 1) |
-| | `throttle`/`brake`/`clutch` | `float` | `0.0`–`1.0` |
-| | `fuel` | `float` | liters (game-reported units) |
-| | `water_temp` | `float` | °C |
-| Electronics & Setup | `pit_limiter`/`abs_active`/`tc_active`/`ignition`/`starter` | `bool` | on/off — coerce from whatever truthy signal your game gives (ACC uses `> 0.0f` for ABS/TC intervention, `!= 0` for on/off flags) |
-| | `abs_level`/`tc_level`/`engine_map` | `int` | driver-facing setting index, not intervention strength |
-| Session & Timing | `current_lap_time_ms`/`best_lap_time_ms`/`last_lap_time_ms` | `int` | milliseconds |
-| | `current_lap`/`total_laps` | `int` | completed laps / race lap count |
-| | `position`/`total_cars` | `int` | 1-based race position, grid size |
-| | `track_status` | `int` | flag/track state enum — **not yet wired up** in `ACCProvider` (see the commented-out block in `acc_provider.cpp`); define your own mapping if you populate it, and consider whether it needs to become a shared enum once a second provider needs it |
+| | `speed` | `float` | km/h |
+| | `throttle` / `brake` / `clutch` | `float` | `0.0`–`1.0` |
+| | `fuel_remaining` | `float` | liters (game-reported units) |
+| | `fuel_per_lap` | `float` | liters consumed per lap |
+| | `laps_remaining_on_fuel` | `float` | estimated laps left on current fuel |
+| | `water_temp` / `oil_temp` | `float` | °C (`oil_temp` is **not yet wired up** in `ACCProvider` — hardcoded to `999`) |
+| Electronics & Setup (`PKT_ELECTRONICS`) | `ignition` / `starter_engaged` / `pit_limiter` / `headlights_on` | `bool` | on/off — coerce from whatever truthy signal your game gives (ACC uses `!= 0`); `headlights_on` is **not yet wired up** in `ACCProvider` |
+| | `abs_working` / `tc_working` | `bool` | *intervention active this instant* — ACC coerces from `abs`/`tc > 0.0f`, distinct from the level settings below |
+| | `abs_level` / `tc_level` | `int` | driver-facing setting index (`0`=off, `1..N`=level), not intervention strength |
+| | `engine_map` | `int` | driver-facing engine map index |
+| | `brake_temp[4]` | `float` | per-corner (`tyre_position_t` order), °C |
 
 If your game exposes data with no equivalent field here, either leave it unmapped (talk
 to whoever owns `telemetry_protocol.h` before extending the struct — it's shared with
