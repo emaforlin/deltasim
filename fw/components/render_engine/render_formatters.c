@@ -93,6 +93,20 @@ bool fmt_time(const void *d, const void *ctx, char *buf, size_t len) {
 	return true;
 }
 
+/* Signed delta time in milliseconds → "+S.mmm" / "-S.mmm" (always shows sign). */
+bool fmt_delta_time(const void *d, const void *ctx, char *buf, size_t len) {
+	size_t offset = (size_t)ctx;
+	int16_t ms = *(const int16_t *)((const uint8_t *)d + offset);
+
+	char sign = (ms < 0) ? '-' : '+';
+	uint32_t abs_ms = (ms < 0) ? (uint32_t)(-(int32_t)ms) : (uint32_t)ms;
+	uint32_t seconds = abs_ms / 1000u;
+	uint32_t millis = abs_ms % 1000u;
+
+	snprintf(buf, len, "%c%u.%03u", sign, (unsigned)seconds, (unsigned)millis);
+	return true;
+}
+
 /* ── Binding lookup table ────────────────────────────────────────────────
  * Maps skin JSON binding keys to the telemetry packet type, formatter,
  * and field offset required by render_engine_bind().
@@ -115,7 +129,7 @@ static const render_binding_entry_t binding_table[] = {
 	{"powertrain.clutch_pct", TELEM_PKT_POWERTRAIN, fmt_uint8, offsetof(telemetry_powertrain_t, clutch_pct)},
 
 	/* session.* → TELEM_PKT_SESSION */
-	{"session.delta_time", TELEM_PKT_SESSION, fmt_int16, offsetof(telemetry_session_t, delta_time_ms)},
+	{"session.delta_time", TELEM_PKT_SESSION, fmt_delta_time, offsetof(telemetry_session_t, delta_time_ms)},
 	{"session.current_lap_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, current_lap_time_ms)},
 	{"session.best_lap_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, best_lap_time_ms)},
 	{"session.last_lap_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, last_lap_time_ms)},
@@ -123,7 +137,7 @@ static const render_binding_entry_t binding_table[] = {
 	{"session.last_sector_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, last_sector_time_ms)},
 	{"session.current_lap", TELEM_PKT_SESSION, fmt_uint16, offsetof(telemetry_session_t, current_lap)},
 	{"session.total_laps", TELEM_PKT_SESSION, fmt_uint16, offsetof(telemetry_session_t, total_laps)},
-	{"session.position", TELEM_PKT_SESSION, fmt_int16, offsetof(telemetry_session_t, position)},
+	{"session.position", TELEM_PKT_SESSION, fmt_uint16, offsetof(telemetry_session_t, position)},
 	{"session.total_cars", TELEM_PKT_SESSION, fmt_int16, offsetof(telemetry_session_t, total_cars)},
 
 	/* electronics.* → TELEM_PKT_ELECTRONICS */
