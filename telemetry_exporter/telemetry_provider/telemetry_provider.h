@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "game_provider/game_provider.h"
 #include "recorder/recorder.h"
 #include "serial/serial.h"
@@ -20,4 +22,5 @@ class TelemetryProvider {
   NormalizedTelemetry m_telemetry;
   Serial* m_serial;
   Recorder* m_recorder;
+  uint32_t m_tick; /**< paces the packets that don't need to go out every frame */
 };

@@ -65,11 +65,15 @@ Point it at:
   data).
 
 This does **not** remove the need for live L3 checks — connect/reconnect
-behavior, ACC-not-running handling, and session-transition edge cases (L3-2,
-L3-6, L3-7, L3-8) only exist while ACC's own session lifecycle is live and
-can't be captured after the fact. Recording mainly attacks the "need ACC
-running every time" cost of L3-3/L3-4/L3-5 and gives L2 a realistic,
-non-synthetic data source.
+behavior, game-not-running handling, and session-transition edge cases (L3-2,
+L3-6, L3-7, L3-8, L3i-2, L3i-7, L3i-8) only exist while the game's own session
+lifecycle is live and can't be captured after the fact. Recording mainly
+attacks the "need the game running every time" cost of L3-3/L3-4/L3-5 and gives
+L2 a realistic, non-synthetic data source.
+
+Recordings are game-agnostic: `.trec` holds the framed protocol bytes, not
+anything provider-specific, so an ACC capture and an iRacing capture replay
+through the same tooling.
 
 ## 2. Test case catalog
 
@@ -81,6 +85,9 @@ say why), `SKIP` (deliberately not run this session).
 | ID | Description | Expected result |
 |---|---|---|
 | L0-1 | `make test` runs clean | All Unity suites pass, ctest exits 0 |
+| L0-2 | iRacing shared-memory decoding | `test_iracing_provider` — a synthetic irsdk region (header + variable table + rotating buffers) built in memory via `tests/stubs/windows.h`; covers buffer selection by `tickCount`, missing/car-specific variables, offsets past the buffer end, and stale-frame detection | Suite passes; no Windows and no iRacing needed |
+| L0-3 | iRacing → `NormalizedTelemetry` mapping | Same suite: unit conversions (m/s→km/h, kPa→psi, s→ms), the un-shifted gear convention, session identity from the YAML, derived fuel-per-lap, and that fields iRacing doesn't publish are written explicitly rather than left holding garbage | Suite passes |
+| L0-4 | Session info YAML scanner | `test_iracing_yaml` — key lookup, list-item lookup by `CarIdx`/`SessionNum`, truncation, quoting, CRLF | Suite passes |
 
 ### L1 — Simulation, synthetic data (no serial)
 
@@ -116,19 +123,44 @@ it's real data and doesn't need hand-built frames.
 ### L3 — Exporter → serial (real ACC session)
 
 Prerequisite: ACC running, in a session (on track or in replay), with shared
-memory enabled (ACC does this automatically once a session is active).
+memory enabled (ACC does this automatically once a session is active). Run the
+exporter as `telemetry_exporter --game acc` (omitting `--game` autodetects
+whichever sim is already running).
 
 | ID | Description | Steps | Expected result |
 |---|---|---|---|
 | L3-1 | Exporter connects to ACC | Start exporter with ACC session active | `ACCProvider::Connect()` succeeds, no connection-refused loop in logs |
-| L3-2 | Exporter handles ACC not running | Start exporter before launching ACC | Fails gracefully / retries, no crash |
-| L3-3 | All packet types produced | Drive a lap, watch the bridged serial stream (sim `--serial` or a serial monitor) | Powertrain, session, electronics, tyres, session_id, heartbeat all observed within one lap — **currently expected to FAIL**: `TelemetryProvider::Tick()` only builds/sends powertrain, session, and electronics; `BuildTyresPacket`/`BuildSessionIdPacket`/`BuildHeartbeatPacket` exist in `telemetry_packer` but are never called. File as a bug rather than treating it as a test setup issue. |
+| L3-2 | Exporter handles ACC not running | Start exporter before launching ACC | Fails gracefully / retries, no crash. Note ACC can only attach at `Connect()` time, so it will keep waiting rather than pick the session up mid-run (iRacing does re-attach — see L3i-2) |
+| L3-3 | All packet types produced | Drive a lap, watch the bridged serial stream (sim `--serial` or a serial monitor) | Powertrain, session, electronics and tyres observed every tick, session_id about once a second. Heartbeat is deliberately not sent: it only carries meaning when nothing else is flowing, and something always is |
 | L3-4 | Track/car identification (`page file static`) | Load into a session with a specific track/car | `telemetry_session_id_t.track_name` / `car_mode` match the actual session (regression check for the recent page-file-static feature, commits #35/#36) |
 | L3-5 | Normalized field mapping sanity | Compare in-game HUD (speed, gear, RPM, fuel) against exported values live | Values match within expected tolerance/units (confirms `NormalizedTelemetry` curation, commit #39) |
 | L3-6 | Session transitions | Pit in/out, session end, restart session | Exporter keeps running without needing a manual restart; no stale/garbage packets during transition |
 | L3-7 | ACC closed mid-run | Close ACC while exporter is running | Exporter detects loss and either exits cleanly or recovers without crashing |
 | L3-8 | Serial port unavailable | Start exporter with the configured COM port missing/in use | Clear failure, no silent hang |
 | L3-9 | Recording captures a real session | `telemetry_exporter --record session.trec` while driving a few laps, no board attached | `session.trec` is created and grows during the drive; header starts with `TREC`; replaying it (`tools/telemetry_replay session.trec /dev/pts/X --fast`) into `make sim SERIAL=/dev/pts/Y` reproduces the same values seen live in L3-5 |
+
+### L3i — Exporter → serial (real iRacing session)
+
+Prerequisite: iRacing running and in a session. Run the exporter as
+`telemetry_exporter --game iracing`.
+
+Unlike ACC, iRacing's variable set depends on the car, so the same build reads
+different fields for different cars. That makes L3i-3 the load-bearing case:
+run it for at least two cars, one with adjustable ABS/TC (a GT3) and one
+without (a Skip Barber). L0-2/L0-3 already cover the decoding and the unit
+conversions, so what's left here is what only a live sim can show.
+
+| ID | Description | Steps | Expected result |
+|---|---|---|---|
+| L3i-1 | Exporter connects to iRacing | Start exporter with a session loaded | `IRacingProvider::Connect()` succeeds; console shows `Connected to iRacing!` |
+| L3i-2 | Attaches late | Start the exporter first, then launch iRacing and load a session | Picks the session up on its own within a second or so; no restart needed |
+| L3i-3 | Variable table per car | `telemetry_exporter --dump-vars` for a GT3 and for a Skip Barber | Both list `RPM`/`Speed`/`Gear`/`FuelLevel`/`LFpressure`/`LFtempCM`/`LapDeltaToSessionBestLap`. `dcABS`/`dcTractionControl` appear only on the car that has them; on the other, `abs_level`/`tc_level` read 0 rather than garbage |
+| L3i-4 | Field mapping against the in-game HUD | Compare speed, gear, RPM, fuel, tyre pressures live | Speed in km/h (a value ~3.6× low means the m/s conversion was lost); neutral reads gear 0, reverse −1; pressures 20–35 psi (150–240 means the kPa conversion was lost) |
+| L3i-5 | Session identity | Load a known track/car | `track_name` / `car_mode` match; `session_type` follows practice → qualify → race across the weekend without restarting the exporter |
+| L3i-6 | Fields iRacing doesn't publish | Watch the electronics/tyres screens | `brake_temp`, `tc_working`, `headlights_on`, sector times read as zero/false and stay there — never garbage, never stale values from another field |
+| L3i-7 | Garage / menu transitions | Leave for the garage, pause, return to track | Exporter stays alive, logs one "Waiting for iRacing telemetry…" per transition rather than per frame, resumes on its own |
+| L3i-8 | iRacing closed mid-run | Close the sim while the exporter runs | Frozen tick counter is detected (~5 s), mapping dropped; relaunching iRacing reconnects without restarting the exporter |
+| L3i-9 | Recording captures a real session | `telemetry_exporter --game iracing --record iracing.trec` for 2–3 laps | All five packet types (`0x01`–`0x05`) present in the file; replaying into `make sim` shows track, car, pressures and delta populated, none frozen at zero |
 
 ### L4 — Full hardware E2E
 

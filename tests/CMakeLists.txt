@@ -11,7 +11,8 @@
 # ==============================================================================
 
 cmake_minimum_required(VERSION 3.23)
-project(SkinEngineTests C)
+# CXX is needed by the telemetry_exporter tests below; everything else is C.
+project(SkinEngineTests C CXX)
 
 enable_testing()
 
@@ -124,3 +125,44 @@ add_executable(test_telemetry_consumer
 target_link_libraries(test_telemetry_consumer PRIVATE telemetry_core unity)
 set_target_properties(test_telemetry_consumer PROPERTIES C_STANDARD 99)
 add_test(NAME test_telemetry_consumer COMMAND test_telemetry_consumer)
+
+# ==============================================================================
+# telemetry_exporter — iRacing provider
+# ==============================================================================
+# The exporter itself is Windows-only, but decoding iRacing's shared-memory
+# region and mapping it onto NormalizedTelemetry is plain arithmetic over a byte
+# buffer. stubs/windows.h stands in for the Win32 mapping calls so the provider
+# runs here against a synthetic region — no Windows, no iRacing, no hardware.
+set(EXPORTER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../telemetry_exporter")
+set(IRACING_PROVIDER_DIR "${EXPORTER_DIR}/iracing_provider")
+
+add_library(iracing_provider_core STATIC
+    "${IRACING_PROVIDER_DIR}/iracing_yaml.cpp"
+    "${IRACING_PROVIDER_DIR}/irsdk_client.cpp"
+    "${IRACING_PROVIDER_DIR}/iracing_provider.cpp"
+)
+target_include_directories(iracing_provider_core
+    PUBLIC
+        "${IRACING_PROVIDER_DIR}"
+        "${EXPORTER_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/stubs"
+)
+set_target_properties(iracing_provider_core PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+)
+
+macro(add_exporter_test name src)
+    add_executable(${name} "${CMAKE_CURRENT_SOURCE_DIR}/exporter/${src}")
+    target_link_libraries(${name} PRIVATE iracing_provider_core unity)
+    set_target_properties(${name} PROPERTIES
+        CXX_STANDARD 20
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF
+    )
+    add_test(NAME ${name} COMMAND ${name})
+endmacro()
+
+add_exporter_test(test_iracing_yaml     test_iracing_yaml.cpp)
+add_exporter_test(test_iracing_provider test_iracing_provider.cpp)

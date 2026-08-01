@@ -85,8 +85,10 @@ Binary packet format over serial: `[0xAA 0x55] [TYPE] [LEN] [PAYLOAD] [CRC8]`
 | Packet Type | ID | Description |
 | :--- | :--- | :--- |
 | Powertrain | `0x01` | RPM, gear, speed, fuel, temps, pedals |
-| Session | `0x02` | Lap times, position, track status |
-| Electronics | `0x03` | ABS, TC, engine map, flags |
+| Session | `0x02` | Lap times, sector times, delta, position |
+| Electronics | `0x03` | ABS, TC, engine map, brake temps, flags |
+| Tyres | `0x04` | Tyre pressures, temperatures, compound |
+| Session ID | `0x05` | Track name, car model, session type |
 | Heartbeat | `0xFE` | Keep-alive, zero-length payload |
 
 CRC-8/MAXIM over TYPE + LENGTH + PAYLOAD.

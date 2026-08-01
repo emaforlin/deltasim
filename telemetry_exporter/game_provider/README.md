@@ -50,10 +50,19 @@ Called every tick (`TelemetryProvider::Tick()`, driven from `main.cpp`'s loop at
   transient "no data yet" is cheap — just don't write partial garbage into `out` in
   that case.
 - Return `false` if the datasource has gone away (game closed, shared memory
-  unmapped, socket dropped, mapped pointer is null). This is the only signal
-  `TelemetryProvider`/`main.cpp` gets that the game disconnected — there is currently no
-  separate `IsConnected()` query, so don't swallow a disconnect and silently write
-  stale data.
+  unmapped, socket dropped, mapped pointer is null), or if there is simply nothing
+  new this tick — the sim is paused, the driver is in the garage or the menus, or
+  the frame counter hasn't advanced. This is the only signal `TelemetryProvider`
+  gets that there's no usable sample; there is no separate `IsConnected()` query,
+  so don't swallow a disconnect and silently write stale data.
+- A `false` return is **not** fatal and does not end the run. `main.cpp` keeps
+  polling and only logs a message once the gap has lasted about a second, so a
+  provider is free to return `false` on individual frames without spamming the
+  console or cutting a recording short. Quitting is the user's call (Ctrl-C).
+- Reconnecting is the provider's business, not `main.cpp`'s. `IRacingProvider`
+  retries its mapping from inside `Poll()` at a slow cadence, which is what lets
+  the exporter be started before the game and survive the game being restarted.
+  `ACCProvider` doesn't do this yet: it only opens its mappings in `Connect()`.
 - `out` arrives holding whatever was written on the previous successful poll —
   it is **not** zeroed between calls (`TelemetryProvider` keeps a single
   `NormalizedTelemetry m_telemetry` member and reuses it). If your game's raw struct
@@ -75,8 +84,13 @@ readable.
 populate. It's intentionally game-agnostic: translate your title's native units/enums
 into these conventions rather than passing raw values through. The struct is grouped by
 the protocol packet each block maps to (`PKT_SESSION_ID`, `PKT_SESSION`, `PKT_TYRES`,
-`PKT_POWERTRAIN`, `PKT_ELECTRONICS`); `ACCProvider::Poll` is the reference for how a real
-game's fields land in each one.
+`PKT_POWERTRAIN`, `PKT_ELECTRONICS`).
+
+There are two reference implementations, and they're worth reading for different
+reasons. `ACCProvider::Poll` is the simple case: three fixed structs, dereference and
+assign. `IRacingProvider::Poll` is the awkward case: fields looked up by name in a
+runtime table, a set of fields that changes with the car, and identity strings that have
+to be scraped out of a YAML document.
 
 Three enums accompany the struct — translate your title's native values into these rather
 than passing raw ints through:
@@ -94,9 +108,9 @@ than passing raw ints through:
 | | `current_sector_time_ms` / `last_sector_time_ms` | `int` | milliseconds |
 | | `current_lap` / `total_laps` | `int` | completed laps / race lap count |
 | | `position` / `total_cars` | `int` | 1-based race position, grid size |
-| Tyres (`PKT_TYRES`) | `tyre_pressure[4]` | `float` | per-corner (`tyre_position_t` order), game-reported pressure units |
+| Tyres (`PKT_TYRES`) | `tyre_pressure[4]` | `float` | per-corner (`tyre_position_t` order), **psi** — convert if your game reports otherwise (`IRacingProvider` scales iRacing's kPa by `0.145038`) so one dashboard scale works for every title |
 | | `tyre_temp[4]` | `float` | per-corner core temperature, °C |
-| | `tyre_compound` | `tyre_compound_t` | **not yet wired up** in `ACCProvider` (set to `TYRE_UNKNOWN`); map it if your game exposes the fitted compound |
+| | `tyre_compound` | `tyre_compound_t` | **not wired up** in either provider (set to `TYRE_UNKNOWN`); map it if your game exposes the fitted compound |
 | Powertrain (`PKT_POWERTRAIN`) | `rpm` | `int` | engine RPM |
 | | `gear` | `int` | `-1`=R, `0`=N, `1..N`=forward gears (**not** the raw 0=R/1=N/2=1st scheme many sims use — see `ACCProvider::Poll`, which subtracts 1) |
 | | `speed` | `float` | km/h |
@@ -104,12 +118,34 @@ than passing raw ints through:
 | | `fuel_remaining` | `float` | liters (game-reported units) |
 | | `fuel_per_lap` | `float` | liters consumed per lap |
 | | `laps_remaining_on_fuel` | `float` | estimated laps left on current fuel |
-| | `water_temp` / `oil_temp` | `float` | °C (`oil_temp` is **not yet wired up** in `ACCProvider` — hardcoded to `999`) |
-| Electronics & Setup (`PKT_ELECTRONICS`) | `ignition` / `starter_engaged` / `pit_limiter` / `headlights_on` | `bool` | on/off — coerce from whatever truthy signal your game gives (ACC uses `!= 0`); `headlights_on` is **not yet wired up** in `ACCProvider` |
+| | `water_temp` / `oil_temp` | `float` | °C (`oil_temp` is **not wired up** in `ACCProvider` — hardcoded to `999`) |
+| Electronics & Setup (`PKT_ELECTRONICS`) | `ignition` / `starter_engaged` / `pit_limiter` / `headlights_on` | `bool` | on/off — coerce from whatever truthy signal your game gives (ACC uses `!= 0`); `headlights_on` is **not wired up** in `ACCProvider` |
 | | `abs_working` / `tc_working` | `bool` | *intervention active this instant* — ACC coerces from `abs`/`tc > 0.0f`, distinct from the level settings below |
 | | `abs_level` / `tc_level` | `int` | driver-facing setting index (`0`=off, `1..N`=level), not intervention strength |
 | | `engine_map` | `int` | driver-facing engine map index |
 | | `brake_temp[4]` | `float` | per-corner (`tyre_position_t` order), °C |
+
+### Fields a given game may not have
+
+No sim publishes all of this, and the two providers differ in what they leave out:
+
+| Field | ACC | iRacing |
+|---|---|---|
+| `oil_temp` | hardcoded `999` | real value |
+| `headlights_on` | **left unwritten (bug — reads as garbage)** | explicit `false` |
+| `starter_engaged` | real value | explicit `false` (no such variable) |
+| `tc_working` | real value | explicit `false` (only the `dcTractionControl` *setting* exists) |
+| `brake_temp[4]` | real values | explicit `0.0f` (`LFbrakeLinePress` is pressure, not temperature) |
+| `current_sector_time_ms` / `last_sector_time_ms` | real values | explicit `0` (no sector splits in the telemetry stream) |
+| `delta_time_ms` | derived as `current_sector - last_sector` | real `LapDeltaToSessionBestLap` |
+| `tyre_compound` | `TYRE_UNKNOWN` | `TYRE_UNKNOWN` |
+| `abs_level` / `tc_level` / `engine_map` | always present | **car-dependent** — `0` when the car has no such control |
+
+Write every field, including the ones your game doesn't have. `out` is not zeroed
+between polls and `TelemetryProvider`'s `NormalizedTelemetry` member is
+default-initialised, so a field you never assign is shipped down the wire as
+whatever happened to be in memory — which is exactly what makes `headlights_on`
+above a bug rather than a documentation note.
 
 If your game exposes data with no equivalent field here, either leave it unmapped (talk
 to whoever owns `telemetry_protocol.h` before extending the struct — it's shared with
@@ -183,16 +219,17 @@ Using `acc_provider/` as the reference implementation:
    )
    ```
 
-6. **Wire it into `main.cpp`** (or make the provider selectable at runtime, if you're
-   adding multi-game support — `main.cpp` currently hardcodes `ACCProvider`):
+6. **Wire it into `main.cpp`**, in `SelectProvider()` — add a `--game` value for it
+   and, if the game can be detected cheaply, a probe in the autodetect chain:
 
    ```cpp
-   IRacingProvider iracing;
-   if (!iracing.Connect()) {
-     std::cerr << "Could not connect to iRacing." << std::endl;
+   if (game && std::strcmp(game, "rf2") == 0) {
+     return std::make_unique<RF2Provider>();
    }
-   TelemetryProvider telemetry(&iracing, nullptr);
    ```
+
+   `main.cpp` holds the provider as a `std::unique_ptr<IGameProvider>`; nothing else
+   downstream knows which game is running.
 
 7. **Build and run** (`make build-exporter` from repo root, or `cmake --build build-exporter`
    directly — see `telemetry_exporter/CLAUDE.md`) with the game running to verify
@@ -201,9 +238,11 @@ Using `acc_provider/` as the reference implementation:
 
 ## Reading raw game memory safely
 
-If your game exposes shared memory (ACC, most simracing titles on Windows do), reuse
-`SharedMemReader<T>` (`utils/shmem_reader.cpp`) rather than reimplementing
-`OpenFileMappingW`/`MapViewOfFile`:
+Two readers live in `utils/`; pick by whether your game's block has a size known at
+compile time.
+
+**Fixed-size blocks** (ACC and most titles): `SharedMemReader<T>`
+(`utils/shmem_reader.cpp`) maps exactly `sizeof(T)`:
 
 ```cpp
 SharedMemReader<SPageFilePhysics> physics_reader(ACC_PHYSICS);
@@ -226,6 +265,27 @@ Notes specific to this helper:
   you'll read garbage or misaligned fields with no compiler warning.
 - One `SharedMemReader<T>` per distinct shared-memory block (ACC exposes physics,
   graphics, and static blocks separately) — don't try to merge them into one struct.
+- `init()` is idempotent, so `Connect()` can be safely retried or called twice
+  (autodetection in `main.cpp` probes a provider before adopting it).
+
+**Variable-size regions** (iRacing): `SharedMemRegion` (`utils/shmem_region.h`) maps the
+whole section instead, because its real length is only discoverable by reading the header
+at its start. `iracing_provider/irsdk_client.{h,cpp}` is the worked example, and it shows
+the two problems that come with this shape of shared memory:
+
+- **The field set isn't fixed.** iRacing publishes a variable table mapping names to
+  offsets, and which variables exist depends on the car. Resolve names to indices once,
+  when the table changes, and read by index in `Poll()` — and treat a missing variable as
+  normal, not as an error.
+- **The game writes while you read.** iRacing rotates several buffers and stamps each with
+  a tick counter. Take the highest, copy it out, then re-check the counter; a change means
+  the copy is torn. A counter that stops advancing is also the only reliable sign the game
+  exited, since a mapped view outlives the process that created it and keeps reading as
+  "connected" forever.
+
+Both of these are testable on the host: `tests/stubs/windows.h` stands in for the Win32
+mapping calls, and `tests/exporter/` builds a synthetic region to exercise the decoding
+and the field mapping without Windows or the game (`make test`).
 
 ## Conventions checklist
 
