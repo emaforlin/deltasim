@@ -46,7 +46,6 @@ void test_session_packet_dispatched(void) {
 	ses.total_laps = 20;
 	ses.position = 3;
 	ses.total_cars = 24;
-	ses.track_status = 1;
 
 	feed_packet(TELEM_PKT_SESSION, &ses, sizeof(ses));
 
@@ -83,8 +82,7 @@ void test_electronics_packet_dispatched(void) {
 	TEST_ASSERT_EQUAL_UINT8(5, out.abs_level);
 	TEST_ASSERT_EQUAL_UINT8(3, out.tc_level);
 	TEST_ASSERT_EQUAL_UINT8(2, out.engine_map);
-	TEST_ASSERT_EQUAL_UINT8(TELEM_FLAG_ABS_ACTIVE | TELEM_FLAG_TC_ACTIVE,
-							out.flags);
+	TEST_ASSERT_EQUAL_UINT8(TELEM_FLAG_ABS_ACTIVE | TELEM_FLAG_TC_ACTIVE, out.flags);
 }
 
 void test_electronics_sets_new_dashboard_flag(void) {
@@ -101,7 +99,7 @@ void test_powertrain_still_dispatched(void) {
 	telemetry_powertrain_t pt = {0};
 	pt.rpm = 6500;
 	pt.gear = 4;
-	pt.speed_kph = 180.5f;
+	pt.speed = 180.5f;
 
 	feed_packet(TELEM_PKT_POWERTRAIN, &pt, sizeof(pt));
 

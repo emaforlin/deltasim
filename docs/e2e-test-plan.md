@@ -41,6 +41,36 @@ COM pair, exporter writing to one end, simulation (WSL, pointed at the mapped
 worth it, it's acceptable to fold L3's checks into L4 and go straight to
 hardware — call this out in the report if skipped.
 
+### Recording & replay — reusing a real session across test runs
+
+The exporter now supports `telemetry_exporter --record <path.trec>`, which
+captures every packet it builds (`Recorder`, in `telemetry_exporter/recorder/`)
+independent of whether `Serial` is connected — so you can record a real ACC
+session just by driving with the exporter running, no board required. The
+recording is a plain file: an 8-byte header (`"TREC"` + version) followed by
+`(timestamp_ms, length, raw_framed_packet_bytes)` entries — see the format
+comment in `recorder.cpp`.
+
+`tools/telemetry_replay <recording.trec> <serial_device> [--fast] [--loop]`
+streams a recording back out, respecting the original inter-packet timing by
+default (`--fast` blasts it through instantly for quick regression checks).
+Point it at:
+- a `socat` pty (as in L2's setup) → feeds `make sim SERIAL=...`, turning any
+  captured session into a repeatable, deterministic L2 regression fixture
+  instead of hand-built frames — this is now the preferred way to run L2
+  once you have at least one real recording.
+- a real board's serial port directly → replays a captured ACC session into
+  firmware for L4-style checks without needing the game or exporter running
+  at all (useful for iterating on `render_engine`/skin changes against real
+  data).
+
+This does **not** remove the need for live L3 checks — connect/reconnect
+behavior, ACC-not-running handling, and session-transition edge cases (L3-2,
+L3-6, L3-7, L3-8) only exist while ACC's own session lifecycle is live and
+can't be captured after the fact. Recording mainly attacks the "need ACC
+running every time" cost of L3-3/L3-4/L3-5 and gives L2 a realistic,
+non-synthetic data source.
+
 ## 2. Test case catalog
 
 Status values used when reporting: `PASS`, `FAIL`, `BLOCKED` (couldn't run —
@@ -66,7 +96,11 @@ say why), `SKIP` (deliberately not run this session).
 
 Setup: `socat -d -d pty,raw,echo=0 pty,raw,echo=0` gives two linked ptys
 (e.g. `/dev/pts/3` and `/dev/pts/4`). Run `make sim SERIAL=/dev/pts/3` and
-write hand-built frames to `/dev/pts/4` (a small script or `printf`/`xxd`).
+write hand-built frames to `/dev/pts/4` (a small script or `printf`/`xxd`),
+**or** replay a real recording with
+`tools/telemetry_replay session.trec /dev/pts/4` once one exists (see
+"Recording & replay" above) — prefer the recording once you have one, since
+it's real data and doesn't need hand-built frames.
 
 | ID | Description | Steps | Expected result |
 |---|---|---|---|
@@ -88,12 +122,13 @@ memory enabled (ACC does this automatically once a session is active).
 |---|---|---|---|
 | L3-1 | Exporter connects to ACC | Start exporter with ACC session active | `ACCProvider::Connect()` succeeds, no connection-refused loop in logs |
 | L3-2 | Exporter handles ACC not running | Start exporter before launching ACC | Fails gracefully / retries, no crash |
-| L3-3 | All packet types produced | Drive a lap, watch the bridged serial stream (sim `--serial` or a serial monitor) | Powertrain, session, electronics, tyres, session_id, heartbeat all observed within one lap |
+| L3-3 | All packet types produced | Drive a lap, watch the bridged serial stream (sim `--serial` or a serial monitor) | Powertrain, session, electronics, tyres, session_id, heartbeat all observed within one lap — **currently expected to FAIL**: `TelemetryProvider::Tick()` only builds/sends powertrain, session, and electronics; `BuildTyresPacket`/`BuildSessionIdPacket`/`BuildHeartbeatPacket` exist in `telemetry_packer` but are never called. File as a bug rather than treating it as a test setup issue. |
 | L3-4 | Track/car identification (`page file static`) | Load into a session with a specific track/car | `telemetry_session_id_t.track_name` / `car_mode` match the actual session (regression check for the recent page-file-static feature, commits #35/#36) |
 | L3-5 | Normalized field mapping sanity | Compare in-game HUD (speed, gear, RPM, fuel) against exported values live | Values match within expected tolerance/units (confirms `NormalizedTelemetry` curation, commit #39) |
 | L3-6 | Session transitions | Pit in/out, session end, restart session | Exporter keeps running without needing a manual restart; no stale/garbage packets during transition |
 | L3-7 | ACC closed mid-run | Close ACC while exporter is running | Exporter detects loss and either exits cleanly or recovers without crashing |
 | L3-8 | Serial port unavailable | Start exporter with the configured COM port missing/in use | Clear failure, no silent hang |
+| L3-9 | Recording captures a real session | `telemetry_exporter --record session.trec` while driving a few laps, no board attached | `session.trec` is created and grows during the drive; header starts with `TREC`; replaying it (`tools/telemetry_replay session.trec /dev/pts/X --fast`) into `make sim SERIAL=/dev/pts/Y` reproduces the same values seen live in L3-5 |
 
 ### L4 — Full hardware E2E
 

@@ -21,6 +21,7 @@ add_subdirectory(game_provider)
 add_subdirectory(telemetry_provider)
 add_subdirectory(acc_provider)
 add_subdirectory(serial)
+add_subdirectory(recorder)
 add_subdirectory(telemetry_packer)
 
 add_executable(telemetry_exporter

@@ -14,6 +14,7 @@ See [`docs/e2e-test-plan.md`](../e2e-test-plan.md) for test case definitions.
 | Hardware board / rev | |
 | Game / session type | e.g. ACC, practice at Spa |
 | Levels run this session | e.g. L0, L1, L4 |
+| Recording(s) used | e.g. `2026-07-12-spa-practice.trec`, live (no recording) |
 
 ## Results
 
@@ -43,6 +44,7 @@ Status: `PASS` / `FAIL` / `BLOCKED` / `SKIP`
 | L3-6 | | |
 | L3-7 | | |
 | L3-8 | | |
+| L3-9 | | |
 | L4-1 | | |
 | L4-2 | | |
 | L4-3 | | |
