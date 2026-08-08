@@ -39,14 +39,37 @@ static const char *TAG = "render_debug";
 #define HIGHLIGHT_COLOR 0xFF69B4
 #define HIGHLIGHT_WIDTH 2
 
+/* One 250 ms sample of the binding pass, all as per-second rates so the
+ * numbers stay comparable across builds and refresh intervals.
+ *
+ * The us/s figures double as a CPU duty cycle: 1 us/s is 1 ppm of one core,
+ * so 10000 us/s = 1%. That is the figure to watch when judging whether an
+ * optimization actually bought anything. */
+typedef struct {
+	uint32_t applied;	  /**< Widget writes per second                   */
+	uint32_t evaluated;	  /**< Formatter invocations per second           */
+	uint32_t examined;	  /**< Bindings inspected per second              */
+	uint32_t scan_us;	  /**< us/s in the pass, excluding update_cb      */
+	uint32_t write_us;	  /**< us/s inside update_cb                      */
+	uint32_t us_per_call_x10; /**< Mean update() duration, tenths of a us */
+} perf_sample_t;
+
 static struct {
 	lv_obj_t *panel;
 	lv_obj_t *label;
 	render_engine_t *engine;
 	uint32_t prev_counts[RENDER_MAX_BINDINGS];
 	bool highlighted[RENDER_MAX_BINDINGS];
-	uint32_t prev_total;
 	uint32_t prev_tick;
+
+	/* Rates are deltas, so the previous cumulative reading is kept alongside
+	 * the running peak of every metric. */
+	struct {
+		uint32_t calls, examined, evaluated, applied;
+		uint64_t scan_us, write_us;
+	} prev_stats;
+	perf_sample_t peak;
+	bool have_sample; /**< Discards the first, partial sample from the peaks */
 } s_overlay;
 
 /* Writes styles only on transitions: restyling every bound widget at 4 Hz would
@@ -131,12 +154,10 @@ static void refresh_cb(lv_timer_t *timer) {
 	 * The change flags are kept so the text pass can still read them after
 	 * prev_counts has been updated. */
 	static bool hits[RENDER_MAX_BINDINGS];
-	uint32_t total = 0;
 	size_t active_count = 0;
 
 	for (size_t i = 0; i < e->count; i++) {
 		const render_binding_t *b = &e->bindings[i];
-		total += b->update_count;
 		hits[i] = b->update_count != s_overlay.prev_counts[i];
 		s_overlay.prev_counts[i] = b->update_count;
 
@@ -148,11 +169,55 @@ static void refresh_cb(lv_timer_t *timer) {
 		set_highlight(i, b->target, hits[i] && on_active);
 	}
 
+	/* Sample the cost counters. Peaks matter as much as the running value: a
+	 * burst is what drops a frame, and the instantaneous reading is almost
+	 * never on screen while it happens. Tracked before the visibility check so
+	 * a hidden panel keeps recording.
+	 *
+	 * The first sample is discarded from the peaks: prev_stats starts at zero,
+	 * so anything that ran before the overlay existed would divide into one
+	 * interval and report a burst that never occurred. */
 	uint32_t now = lv_tick_get();
 	uint32_t elapsed = now - s_overlay.prev_tick;
-	uint32_t per_sec = (elapsed > 0) ? ((total - s_overlay.prev_total) * 1000u) / elapsed : 0;
-	s_overlay.prev_total = total;
-	s_overlay.prev_tick = now;
+	perf_sample_t s = {0};
+
+	if (elapsed > 0) {
+		uint32_t d_calls = e->stats.calls - s_overlay.prev_stats.calls;
+		uint64_t d_scan = e->stats.scan_us - s_overlay.prev_stats.scan_us;
+		uint64_t d_write = e->stats.write_us - s_overlay.prev_stats.write_us;
+
+		s.applied = ((e->stats.applied - s_overlay.prev_stats.applied) * 1000u) / elapsed;
+		s.evaluated = ((e->stats.evaluated - s_overlay.prev_stats.evaluated) * 1000u) / elapsed;
+		s.examined = ((e->stats.examined - s_overlay.prev_stats.examined) * 1000u) / elapsed;
+		s.scan_us = (uint32_t)((d_scan * 1000u) / elapsed);
+		s.write_us = (uint32_t)((d_write * 1000u) / elapsed);
+		s.us_per_call_x10 = d_calls ? (uint32_t)(((d_scan + d_write) * 10u) / d_calls) : 0;
+
+		if (s_overlay.have_sample) {
+			perf_sample_t *pk = &s_overlay.peak;
+			if (s.applied > pk->applied)
+				pk->applied = s.applied;
+			if (s.evaluated > pk->evaluated)
+				pk->evaluated = s.evaluated;
+			if (s.examined > pk->examined)
+				pk->examined = s.examined;
+			if (s.scan_us > pk->scan_us)
+				pk->scan_us = s.scan_us;
+			if (s.write_us > pk->write_us)
+				pk->write_us = s.write_us;
+			if (s.us_per_call_x10 > pk->us_per_call_x10)
+				pk->us_per_call_x10 = s.us_per_call_x10;
+		}
+		s_overlay.have_sample = true;
+
+		s_overlay.prev_stats.calls = e->stats.calls;
+		s_overlay.prev_stats.examined = e->stats.examined;
+		s_overlay.prev_stats.evaluated = e->stats.evaluated;
+		s_overlay.prev_stats.applied = e->stats.applied;
+		s_overlay.prev_stats.scan_us = e->stats.scan_us;
+		s_overlay.prev_stats.write_us = e->stats.write_us;
+		s_overlay.prev_tick = now;
+	}
 
 	/* Counters and outlines are up to date; the text below is panel-only.
 	 * Bookkeeping stays above this point so upd/s is not averaged over the
@@ -163,10 +228,36 @@ static void refresh_cb(lv_timer_t *timer) {
 
 	/* Summary block: labels in one column so the values line up under each
 	 * other. Plain ASCII throughout — unscii has no glyphs beyond it. */
-	appendf(buf, sizeof(buf), &len, "%-9s %s\n", "screen", render_engine_screen_name(e, active));
-	appendf(buf, sizeof(buf), &len, "%-9s %u/%d\n", "bindings", (unsigned)e->count, RENDER_MAX_BINDINGS);
-	appendf(buf, sizeof(buf), &len, "%-9s %u\n", "dropped", (unsigned)e->dropped);
-	appendf(buf, sizeof(buf), &len, "%-9s %u\n\n", "upd/s", (unsigned)per_sec);
+	appendf(buf, sizeof(buf), &len, "%-11s %s\n", "screen", render_engine_screen_name(e, active));
+	appendf(buf, sizeof(buf), &len, "%-11s %u/%d  dropped %u\n\n", "bindings", (unsigned)e->count, RENDER_MAX_BINDINGS,
+			(unsigned)e->dropped);
+
+	/* Cost of the binding pass — the numbers to diff across optimizations.
+	 * Peak is the worst 250 ms sample since the last reset (tap the panel).
+	 *
+	 * examined -> evaluated -> applied narrows at each stage, so the gaps show
+	 * where the waste is: examined>>evaluated means the pass walks bindings it
+	 * discards, evaluated>>applied means it formats values that never change.
+	 * scan and write split the cost the same way, and us/s is directly a CPU
+	 * duty cycle (10000 us/s = 1% of one core). FPS and overall CPU come from
+	 * LVGL's own perf monitor in the corner — not repeated here. */
+	appendf(buf, sizeof(buf), &len, "%-11s %8s %8s\n", "binding cost", "now", "peak");
+	appendf(buf, sizeof(buf), &len, "%-11s %8u %8u\n", "examined/s", (unsigned)s.examined,
+			(unsigned)s_overlay.peak.examined);
+	appendf(buf, sizeof(buf), &len, "%-11s %8u %8u\n", "evaluat'd/s", (unsigned)s.evaluated,
+			(unsigned)s_overlay.peak.evaluated);
+	appendf(buf, sizeof(buf), &len, "%-11s %8u %8u\n", "applied/s", (unsigned)s.applied,
+			(unsigned)s_overlay.peak.applied);
+	appendf(buf, sizeof(buf), &len, "%-11s %8u %8u\n", "scan us/s", (unsigned)s.scan_us,
+			(unsigned)s_overlay.peak.scan_us);
+	appendf(buf, sizeof(buf), &len, "%-11s %8u %8u\n", "write us/s", (unsigned)s.write_us,
+			(unsigned)s_overlay.peak.write_us);
+	appendf(buf, sizeof(buf), &len, "%-11s %5u.%u %5u.%u\n", "us/call", (unsigned)(s.us_per_call_x10 / 10),
+			(unsigned)(s.us_per_call_x10 % 10), (unsigned)(s_overlay.peak.us_per_call_x10 / 10),
+			(unsigned)(s_overlay.peak.us_per_call_x10 % 10));
+	appendf(buf, sizeof(buf), &len, "%-11s %8s %8u\n\n", "worst call", "-", (unsigned)e->stats.max_call_us);
+
+	appendf(buf, sizeof(buf), &len, "tap panel to reset stats\n");
 	appendf(buf, sizeof(buf), &len, "pink outline = changed, on active screen\n\n");
 
 	/* Pass 2: list background bindings only — the ones no pink box can show.
@@ -220,6 +311,24 @@ static void refresh_cb(lv_timer_t *timer) {
 	lv_label_set_text(s_overlay.label, buf);
 }
 
+void render_debug_overlay_reset_stats(void) {
+	if (s_overlay.engine) {
+		render_engine_reset_stats(s_overlay.engine);
+	}
+
+	memset(&s_overlay.prev_stats, 0, sizeof(s_overlay.prev_stats));
+	memset(&s_overlay.peak, 0, sizeof(s_overlay.peak));
+	memset(s_overlay.prev_counts, 0, sizeof(s_overlay.prev_counts));
+	s_overlay.have_sample = false;
+	s_overlay.prev_tick = lv_tick_get();
+}
+
+static void reset_stats_cb(lv_event_t *e) {
+	LV_UNUSED(e);
+	render_debug_overlay_reset_stats();
+	ESP_LOGI(TAG, "Binding cost counters reset");
+}
+
 void render_debug_overlay_create(render_engine_t *engine) {
 	if (!engine) {
 		return;
@@ -261,12 +370,15 @@ void render_debug_overlay_create(render_engine_t *engine) {
 	lv_obj_set_width(label, lv_pct(100));
 	lv_label_set_text(label, "");
 
+	lv_obj_add_flag(panel, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_add_event_cb(panel, reset_stats_cb, LV_EVENT_CLICKED, NULL);
+
 	s_overlay.panel = panel;
 	s_overlay.label = label;
-	s_overlay.prev_total = 0;
 	s_overlay.prev_tick = lv_tick_get();
 	memset(s_overlay.prev_counts, 0, sizeof(s_overlay.prev_counts));
 	memset(s_overlay.highlighted, 0, sizeof(s_overlay.highlighted));
+	render_debug_overlay_reset_stats();
 
 	lv_timer_create(refresh_cb, OVERLAY_REFRESH_MS, NULL);
 

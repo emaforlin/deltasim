@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 
 /* ── esp_err_t ────────────────────────────────────────────────────────────── */
 
@@ -41,6 +42,17 @@ static inline void *heap_caps_malloc(size_t size, uint32_t caps) {
 }
 
 static inline void heap_caps_free(void *ptr) { free(ptr); }
+
+/* ── esp_timer stub ───────────────────────────────────────────────────────── */
+
+/* Microseconds since an arbitrary origin. CLOCK_MONOTONIC, so it matches
+ * esp_timer_get_time() semantics: never steps backwards, unaffected by
+ * wall-clock changes. Used by the render engine's debug instrumentation. */
+static inline int64_t esp_timer_get_time(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+}
 
 #endif /* !ESP_PLATFORM */
 #endif /* ESP_COMPAT_H */

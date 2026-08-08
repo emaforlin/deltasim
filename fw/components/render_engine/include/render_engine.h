@@ -107,6 +107,24 @@ typedef struct {
 	} screens[RENDER_MAX_SCREENS];
 	uint8_t screen_count;
 	bool trace; /**< Log every applied update; off by default */
+
+	/* Cost of the binding pass, for judging optimizations. Cumulative since
+	 * init() or the last reset; the overlay samples the deltas.
+	 *
+	 * scan and write are kept apart on purpose: they respond to different
+	 * optimizations. Scan is the per-binding walk (filter, formatter, strcmp)
+	 * and shrinks by evaluating fewer bindings; write is the update_cb, i.e.
+	 * the LVGL calls and the invalidations they queue, and shrinks only by
+	 * writing to fewer widgets. Lumping them hides which one a change moved. */
+	struct {
+		uint32_t calls;	   /**< render_engine_update() invocations           */
+		uint32_t examined; /**< Bindings inspected (loop iterations)         */
+		uint32_t evaluated;	  /**< Formatter invocations (passed the filters)   */
+		uint32_t applied;	  /**< Cache misses, i.e. actual widget writes      */
+		uint64_t scan_us;	  /**< Time in the pass, excluding update_cb        */
+		uint64_t write_us;	  /**< Time inside update_cb                        */
+		uint32_t max_call_us; /**< Slowest single update() call, scan + write   */
+	} stats;
 #endif
 } render_engine_t;
 
@@ -165,6 +183,14 @@ void render_engine_set_trace(render_engine_t *engine, bool enable);
 /** @brief Log the binding table: key, owning screen, packet type, value. */
 void render_engine_dump_bindings(const render_engine_t *engine);
 
+/**
+ * @brief Zero the cost counters (engine->stats).
+ *
+ * Call it once the dash has settled to drop startup transients, so a
+ * before/after comparison is not skewed by the first frames.
+ */
+void render_engine_reset_stats(render_engine_t *engine);
+
 #else /* !RENDER_ENGINE_DEBUG */
 
 static inline void render_engine_register_screen(render_engine_t *engine,
@@ -188,6 +214,10 @@ static inline void render_engine_set_trace(render_engine_t *engine, bool enable)
 }
 
 static inline void render_engine_dump_bindings(const render_engine_t *engine) {
+	(void)engine;
+}
+
+static inline void render_engine_reset_stats(render_engine_t *engine) {
 	(void)engine;
 }
 
