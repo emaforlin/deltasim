@@ -6,6 +6,7 @@
 #include "i2c.h"
 #include "io_extension.h"
 #include "lvgl_port.h"
+#include "render_debug.h"
 #include "render_engine.h"
 #include "render_formatters.h"
 #include "rgb_lcd_port.h"
@@ -213,6 +214,11 @@ void app_main(void) {
 		}
 	}
 
+	/* Binding/screen debug overlay — no-op unless CONFIG_RENDER_ENGINE_DEBUG
+	 * is enabled (menuconfig → Component config → Render engine). Created
+	 * here because it must run on the UI thread, under the LVGL lock. */
+	render_debug_overlay_create(&render);
+
 	// 7. Release lock — LVGL task starts rendering the skin UI
 	lvgl_port_unlock();
 
@@ -224,6 +230,7 @@ void app_main(void) {
 	wavesahre_rgb_lcd_bl_on();
 
 	ESP_LOGI(TAG, "Render engine: %zu binding(s) registered", render.count);
+	render_engine_dump_bindings(&render);
 	ESP_LOGI(TAG, "Initialization complete — entering render loop");
 
 	xTaskCreate(uart_task, "uart_rx", UART_TASK_STACK_SIZE, NULL, 5, NULL);

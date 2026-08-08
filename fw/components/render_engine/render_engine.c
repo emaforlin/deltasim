@@ -5,13 +5,22 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if RENDER_ENGINE_DEBUG
+#ifdef ESP_PLATFORM
+#include "esp_log.h"
+#else
+#include "esp_compat.h"
+#endif
+
+static const char *TAG = "render_engine";
+#endif
+
 void render_engine_init(render_engine_t *engine) {
-	engine->count = 0;
-	memset(engine->bindings, 0, sizeof(engine->bindings));
+	memset(engine, 0, sizeof(*engine));
 }
 
 void render_engine_bind(render_engine_t *engine, render_target_t target, telemetry_packet_type_t packet_type,
-						render_fmt_fn_t formatter, const void *ctx, update_cb_t update_cb) {
+						render_fmt_fn_t formatter, const void *ctx, update_cb_t update_cb, const char *name) {
 	render_binding_t b = {.target = target,
 						  .formatter = formatter,
 						  .update_cb = update_cb,
@@ -19,9 +28,24 @@ void render_engine_bind(render_engine_t *engine, render_target_t target, telemet
 						  .packet_type = packet_type,
 						  .cache = {0}};
 
+#if RENDER_ENGINE_DEBUG
+	b.name = name;
+	/* The widget is already parented to its screen by the time it is bound,
+	 * so resolve the owner once here instead of walking the tree per update. */
+	b.screen = target ? (render_target_t)lv_obj_get_screen((lv_obj_t *)target) : NULL;
+	b.update_count = 0;
+#else
+	(void)name;
+#endif
+
 	if (engine->count < RENDER_MAX_BINDINGS) {
 		engine->bindings[engine->count] = b;
 		engine->count++;
+	} else {
+#if RENDER_ENGINE_DEBUG
+		engine->dropped++;
+		ESP_LOGW(TAG, "Binding table full (%d) — dropped '%s'", RENDER_MAX_BINDINGS, name ? name : "?");
+#endif
 	}
 }
 
@@ -41,6 +65,14 @@ void render_engine_update(render_engine_t *engine, telemetry_packet_type_t packe
 		}
 
 		if (strcmp(tmp, b->cache) != 0) {
+#if RENDER_ENGINE_DEBUG
+			if (engine->trace) {
+				bool active = b->screen == (render_target_t)lv_screen_active();
+				ESP_LOGI(TAG, "upd #%u %s screen=%s (%s) '%s' -> '%s'", (unsigned)i, b->name ? b->name : "?",
+						 render_engine_screen_name(engine, b->screen), active ? "active" : "bg", b->cache, tmp);
+			}
+			b->update_count++;
+#endif
 			if (b->update_cb) {
 				b->update_cb(b->target, tmp);
 			}
@@ -184,3 +216,96 @@ int render_engine_poll_telemetry(render_engine_t *engine) {
 
 	return updated;
 }
+
+/* ── Debug instrumentation ──────────────────────────────────────────────── */
+
+#if RENDER_ENGINE_DEBUG
+
+void render_engine_register_screen(render_engine_t *engine, render_target_t screen, const char *name) {
+	if (!engine || !screen || engine->screen_count >= RENDER_MAX_SCREENS) {
+		return;
+	}
+
+	size_t idx = engine->screen_count;
+	engine->screens[idx].obj = screen;
+	if (name) {
+		strncpy(engine->screens[idx].name, name, RENDER_MAX_NAME_LEN - 1);
+		engine->screens[idx].name[RENDER_MAX_NAME_LEN - 1] = '\0';
+	} else {
+		engine->screens[idx].name[0] = '\0';
+	}
+	engine->screen_count++;
+}
+
+static bool screen_is_registered(const render_engine_t *engine, render_target_t screen) {
+	if (!engine || !screen) {
+		return false;
+	}
+	for (uint8_t i = 0; i < engine->screen_count; i++) {
+		if (engine->screens[i].obj == screen) {
+			return true;
+		}
+	}
+	return false;
+}
+
+const char *render_engine_screen_name(const render_engine_t *engine, render_target_t screen) {
+	if (!engine || !screen) {
+		return "?";
+	}
+	for (uint8_t i = 0; i < engine->screen_count; i++) {
+		if (engine->screens[i].obj == screen) {
+			return engine->screens[i].name;
+		}
+	}
+	return "?";
+}
+
+void render_engine_set_trace(render_engine_t *engine, bool enable) {
+	if (!engine) {
+		return;
+	}
+	engine->trace = enable;
+	ESP_LOGI(TAG, "Update trace %s", enable ? "enabled" : "disabled");
+}
+
+void render_engine_dump_bindings(const render_engine_t *engine) {
+	if (!engine) {
+		return;
+	}
+
+	ESP_LOGI(TAG, "bindings %u/%d (dropped %u) | screens %u", (unsigned)engine->count, RENDER_MAX_BINDINGS,
+			 (unsigned)engine->dropped, (unsigned)engine->screen_count);
+	ESP_LOGI(TAG, " idx  %-34s %-24s  pkt   updates  value", "binding", "screen");
+
+	for (size_t i = 0; i < engine->count; i++) {
+		const render_binding_t *b = &engine->bindings[i];
+		ESP_LOGI(TAG, " %3u  %-34s %-24s  0x%02X  %7u  %s", (unsigned)i, b->name ? b->name : "?",
+				 render_engine_screen_name(engine, b->screen), (unsigned)b->packet_type, (unsigned)b->update_count,
+				 b->cache);
+	}
+
+	/* Per-screen binding counts — bindings whose screen was never registered
+	 * are reported together under "?". */
+	for (uint8_t s = 0; s < engine->screen_count; s++) {
+		size_t n = 0;
+		for (size_t i = 0; i < engine->count; i++) {
+			if (engine->bindings[i].screen == engine->screens[s].obj) {
+				n++;
+			}
+		}
+		ESP_LOGI(TAG, " screen '%s': %u binding(s)", engine->screens[s].name, (unsigned)n);
+	}
+
+	size_t orphans = 0;
+	for (size_t i = 0; i < engine->count; i++) {
+		if (!screen_is_registered(engine, engine->bindings[i].screen)) {
+			orphans++;
+		}
+	}
+	if (orphans > 0) {
+		ESP_LOGW(TAG, " %u binding(s) on unregistered screen(s)", (unsigned)orphans);
+	}
+}
+
+#endif /* RENDER_ENGINE_DEBUG */

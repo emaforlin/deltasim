@@ -80,6 +80,10 @@ endif()
 target_link_libraries(skin_engine_core PUBLIC cjson)
 set_target_properties(skin_engine_core PROPERTIES C_STANDARD 99)
 
+# Exercise the render engine's debug instrumentation (binding names, screen
+# ownership, update counters) — it is off by default in production builds.
+target_compile_definitions(skin_engine_core PUBLIC CONFIG_RENDER_ENGINE_DEBUG=1)
+
 # ==============================================================================
 # Helper macro: add a single test executable
 # ==============================================================================
@@ -117,6 +121,14 @@ add_executable(test_render_formatters
 target_link_libraries(test_render_formatters PRIVATE skin_engine_core unity)
 set_target_properties(test_render_formatters PROPERTIES C_STANDARD 99)
 add_test(NAME test_render_formatters COMMAND test_render_formatters)
+
+add_executable(test_render_bindings
+    "${CMAKE_CURRENT_SOURCE_DIR}/render_engine/test_render_bindings.c"
+)
+# render_engine.c pulls in telemetry_consumer via render_engine_poll_telemetry()
+target_link_libraries(test_render_bindings PRIVATE skin_engine_core telemetry_core unity)
+set_target_properties(test_render_bindings PROPERTIES C_STANDARD 99)
+add_test(NAME test_render_bindings COMMAND test_render_bindings)
 
 # Telemetry consumer tests
 add_executable(test_telemetry_consumer

@@ -33,6 +33,21 @@ add_subdirectory(
     "${CMAKE_SOURCE_DIR}/fw/components/render_engine"
     "${CMAKE_BINARY_DIR}/render_engine"
 )
+
+# esp_compat.h — ESP-IDF logging/heap stubs used by the debug instrumentation.
+target_include_directories(render_engine PRIVATE
+    "${CMAKE_SOURCE_DIR}/simulation/include"
+)
+
+# Binding/screen debug instrumentation. Mirrors CONFIG_RENDER_ENGINE_DEBUG from
+# the firmware Kconfig; PUBLIC so the engine and its callers agree on the
+# render_engine_t layout.
+option(RENDER_ENGINE_DEBUG "Enable render engine binding debug instrumentation" OFF)
+if(RENDER_ENGINE_DEBUG)
+    target_compile_definitions(render_engine PUBLIC CONFIG_RENDER_ENGINE_DEBUG=1)
+    message(STATUS "  ✓ Render engine debug instrumentation ENABLED")
+endif()
+
 message(STATUS "  ✓ Render engine configured")
 
 # Skin engine — depends on LVGL, Render engine, cJSON

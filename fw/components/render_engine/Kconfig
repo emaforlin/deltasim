@@ -1,0 +1,16 @@
+menu "Render engine"
+
+    config RENDER_ENGINE_DEBUG
+        bool "Debug binding instrumentation"
+        default n
+        help
+            Track which skin binding each render binding came from and which
+            screen owns it, and enable the debug surfaces built on that:
+            render_engine_dump_bindings(), the per-update trace
+            (render_engine_set_trace()) and the on-screen overlay
+            (render_debug_overlay_create()).
+
+            Costs ~12 bytes per binding plus a small screen-name table, and
+            compiles out entirely when disabled. Leave off for release builds.
+
+endmenu

@@ -11,7 +11,7 @@
  * Example usage:
  *   render_engine_bind(&engine, target, TELEM_PKT_POWERTRAIN,
  *       fmt_uint8, (const void *)offsetof(telemetry_powertrain_t,
- * throttle_pct), update_lv_label);
+ * throttle_pct), update_lv_label, "powertrain.throttle_pct");
  */
 bool fmt_uint8(const void *d, const void *ctx, char *buf, size_t len);
 bool fmt_uint16(const void *d, const void *ctx, char *buf, size_t len);

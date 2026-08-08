@@ -113,7 +113,7 @@ void build_bar_widget(skin_engine_t *engine, const skin_widget_desc_t *desc, lv_
 		const render_binding_entry_t *entry = render_binding_lookup(desc->bar.binding);
 		if (entry) {
 			render_engine_bind(engine->render, (render_target_t)bar, entry->packet_type, entry->formatter,
-							   (const void *)(size_t)entry->field_offset, render_cb_bar);
+							   (const void *)(size_t)entry->field_offset, render_cb_bar, entry->key);
 			ESP_LOGI("skin_builder", "Bound bar to '%s' (pkt=0x%02X)", desc->bar.binding, entry->packet_type);
 		} else {
 			ESP_LOGW("skin_builder", "Unknown binding key: '%s'", desc->bar.binding);
@@ -142,7 +142,7 @@ void build_indicator_widget(skin_engine_t *engine, const skin_widget_desc_t *des
 		const render_binding_entry_t *entry = render_binding_lookup(desc->indicator.binding);
 		if (entry) {
 			render_engine_bind(engine->render, (render_target_t)obj, entry->packet_type, entry->formatter,
-							   (const void *)(size_t)entry->field_offset, render_cb_indicator);
+							   (const void *)(size_t)entry->field_offset, render_cb_indicator, entry->key);
 			ESP_LOGI("skin_builder", "Bound indicator to '%s' (pkt=0x%02X, mask=0x%02X)",
 					 desc->indicator.binding, entry->packet_type, desc->indicator.bit_mask);
 		} else {
@@ -217,7 +217,7 @@ void build_led_strip_widget(skin_engine_t *engine, const skin_widget_desc_t *des
 		const render_binding_entry_t *entry = render_binding_lookup(desc->led_strip.binding);
 		if (entry) {
 			render_engine_bind(engine->render, (render_target_t)obj, entry->packet_type, entry->formatter,
-							   (const void *)(size_t)entry->field_offset, render_cb_led_strip);
+							   (const void *)(size_t)entry->field_offset, render_cb_led_strip, entry->key);
 			ESP_LOGI("skin_builder", "Bound LED strip to '%s' (pkt=0x%02X)", desc->led_strip.binding, entry->packet_type);
 		} else {
 			ESP_LOGW("skin_builder", "Unknown binding key: '%s'", desc->led_strip.binding);
@@ -237,7 +237,7 @@ void build_widget(skin_engine_t *engine, const skin_widget_desc_t *desc, lv_obj_
 			const render_binding_entry_t *entry = render_binding_lookup(desc->label.binding);
 			if (entry) {
 				render_engine_bind(engine->render, (render_target_t)widget, entry->packet_type, entry->formatter,
-								   (const void *)(size_t)entry->field_offset, render_cb_label);
+								   (const void *)(size_t)entry->field_offset, render_cb_label, entry->key);
 				ESP_LOGI("skin_builder", "Bound label to '%s' (pkt=0x%02X)", desc->label.binding, entry->packet_type);
 			} else {
 				ESP_LOGW("skin_builder", "Unknown binding key: '%s'", desc->label.binding);
@@ -288,6 +288,11 @@ bool skin_builder_build_ui(skin_engine_t *engine, skin_desc_t *desc) {
 	for (uint8_t sc = 0; sc < desc->screen_count; sc++) {
 		lv_obj_t *screen = lv_obj_create(NULL);
 		engine->screens[sc] = screen;
+
+		/* Name the screen before its widgets bind, so debug output can
+		 * attribute each binding to its owner. No-op unless the render
+		 * engine was built with debug instrumentation. */
+		render_engine_register_screen(engine->render, (render_target_t)screen, desc->screens[sc].name);
 
 		// Build the screen
 		build_screen(&desc->screens[sc], screen, desc->res_w, desc->res_h);

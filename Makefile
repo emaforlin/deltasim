@@ -2,9 +2,12 @@
        config-exporter build-exporter rebuild-exporter distclean-exporter
 
 # Configure CMake (default: Debug build)
+#   make config                       — default
+#   make config DEBUG_RENDER=1        — with render engine binding instrumentation
 config:
 	@echo "Configuring CMake..."
-	cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_SIMULATION=ON
+	cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_SIMULATION=ON \
+		$(if $(DEBUG_RENDER),-DRENDER_ENGINE_DEBUG=ON,-DRENDER_ENGINE_DEBUG=OFF)
 
 config-bench:
 	@echo "Configuring CMake (Debug)..."
@@ -40,10 +43,13 @@ distclean:
 #   make run                          — default skin
 #   make run SKIN=path/to/skin        — custom skin directory
 #   make run SERIAL=/dev/pts/3        — serial telemetry mode
+#   make run TRACE=1                  — log every binding update (needs DEBUG_RENDER build)
+#   make run OVERLAY=1                — show the on-screen binding overlay
 
 sim:
 	@echo "Running simulation..."
-	./build/bin/simulation_main $(if $(SKIN),--skin $(SKIN)) $(if $(SERIAL),--serial $(SERIAL))
+	./build/bin/simulation_main $(if $(SKIN),--skin $(SKIN)) $(if $(SERIAL),--serial $(SERIAL)) \
+		$(if $(TRACE),--trace) $(if $(OVERLAY),--overlay)
 
 # Install binaries
 install:

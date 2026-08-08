@@ -1,0 +1,53 @@
+/**
+ * @file render_debug.h
+ * @brief On-screen debug overlay for the render engine.
+ *
+ * Two complementary views of what the render engine is updating:
+ *
+ *   - Bindings on the *active* screen are shown in place: a widget whose value
+ *     changed since the last refresh gets a pink outline around itself.
+ *   - Bindings on *inactive* screens — the ones no on-screen box could show —
+ *     are listed in a panel on lv_layer_top() (so it survives lv_screen_load())
+ *     with a (*) marker on the ones that changed, grouped per screen when the
+ *     skin has more than two.
+ *
+ * render_debug_overlay_create() starts both.  The visibility calls below apply
+ * to the panel only: the outlines keep tracking changes for as long as debug
+ * mode is on, so the dash can be watched without the list covering it.
+ *
+ * All entry points are no-ops unless RENDER_ENGINE_DEBUG is enabled, so call
+ * sites need no #ifdef.  Must be called from the UI thread — on firmware that
+ * means while holding lvgl_port_lock(); the refresh itself runs in an LVGL
+ * timer, i.e. in LVGL's own context, and needs no extra locking.
+ */
+
+#ifndef RENDER_DEBUG_H
+#define RENDER_DEBUG_H
+
+#include "render_engine.h"
+#include <stdbool.h>
+
+#if RENDER_ENGINE_DEBUG
+
+/**
+ * @brief Create the overlay and start its refresh timer.
+ *
+ * Idempotent: a second call only makes the existing panel visible.
+ */
+void render_debug_overlay_create(render_engine_t *engine);
+
+/** @brief Show or hide the panel. The pink outlines are unaffected. */
+void render_debug_overlay_set_visible(bool visible);
+
+/** @brief Flip panel visibility. */
+void render_debug_overlay_toggle(void);
+
+#else /* !RENDER_ENGINE_DEBUG */
+
+static inline void render_debug_overlay_create(render_engine_t *engine) { (void)engine; }
+static inline void render_debug_overlay_set_visible(bool visible) { (void)visible; }
+static inline void render_debug_overlay_toggle(void) {}
+
+#endif /* RENDER_ENGINE_DEBUG */
+
+#endif /* RENDER_DEBUG_H */
