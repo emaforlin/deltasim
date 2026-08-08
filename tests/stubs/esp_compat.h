@@ -42,5 +42,12 @@ static inline void *heap_caps_malloc(size_t size, uint32_t caps) {
 
 static inline void heap_caps_free(void *ptr) { free(ptr); }
 
+/* ── esp_timer stub ───────────────────────────────────────────────────────── */
+
+/* Always 0: the render engine's cost counters accumulate deltas of this, so a
+ * frozen clock keeps timings out of the tests entirely — nothing to make them
+ * flaky on a loaded CI machine, while the event counters stay meaningful. */
+static inline int64_t esp_timer_get_time(void) { return 0; }
+
 #endif /* !ESP_PLATFORM */
 #endif /* ESP_COMPAT_H */

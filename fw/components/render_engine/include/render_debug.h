@@ -42,11 +42,21 @@ void render_debug_overlay_set_visible(bool visible);
 /** @brief Flip panel visibility. */
 void render_debug_overlay_toggle(void);
 
+/**
+ * @brief Zero the cost counters and the peaks the panel shows.
+ *
+ * Also wired to a tap on the panel. Reset once the dash has settled before
+ * timing anything: the peaks are sticky by design, so a startup burst would
+ * otherwise dominate every later reading.
+ */
+void render_debug_overlay_reset_stats(void);
+
 #else /* !RENDER_ENGINE_DEBUG */
 
 static inline void render_debug_overlay_create(render_engine_t *engine) { (void)engine; }
 static inline void render_debug_overlay_set_visible(bool visible) { (void)visible; }
 static inline void render_debug_overlay_toggle(void) {}
+static inline void render_debug_overlay_reset_stats(void) {}
 
 #endif /* RENDER_ENGINE_DEBUG */
 

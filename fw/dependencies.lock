@@ -13,6 +13,6 @@ dependencies:
 direct_dependencies:
 - idf
 - lvgl/lvgl
-manifest_hash: 1b371ff7a87c071fb56aca1d0ad64aacefd6fe7c790e7373ce09debbaafab826
+manifest_hash: 2c6b708a2df70edc8c8ea13af5973f79434e01ae9d1fb4a171e4a0607e711707
 target: esp32s3
 version: 2.0.0

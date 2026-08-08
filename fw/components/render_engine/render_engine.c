@@ -15,9 +15,7 @@
 static const char *TAG = "render_engine";
 #endif
 
-void render_engine_init(render_engine_t *engine) {
-	memset(engine, 0, sizeof(*engine));
-}
+void render_engine_init(render_engine_t *engine) { memset(engine, 0, sizeof(*engine)); }
 
 void render_engine_bind(render_engine_t *engine, render_target_t target, telemetry_packet_type_t packet_type,
 						render_fmt_fn_t formatter, const void *ctx, update_cb_t update_cb, const char *name) {
@@ -53,12 +51,33 @@ void render_engine_update(render_engine_t *engine, telemetry_packet_type_t packe
 
 	char tmp[RENDER_MAX_TEXT_LEN];
 
+#if RENDER_ENGINE_DEBUG
+	/* Two clock reads per call plus one pair per widget write. The engine is
+	 * called a handful of times per poll cycle, so the probe cost is far below
+	 * the quantities it measures — and it compiles out entirely in release. */
+	int64_t call_start_us = esp_timer_get_time();
+	int64_t write_us = 0;
+	engine->stats.calls++;
+#endif
+
 	for (size_t i = 0; i < engine->count; i++) {
 		render_binding_t *b = &engine->bindings[i];
+
+#if RENDER_ENGINE_DEBUG
+		engine->stats.examined++;
+#endif
+
+		if (lv_obj_get_screen(b->target) != lv_screen_active()) {
+			continue;
+		}
 
 		if (b->packet_type != packet_type) {
 			continue;
 		}
+
+#if RENDER_ENGINE_DEBUG
+		engine->stats.evaluated++;
+#endif
 
 		if (!b->formatter(data, b->ctx, tmp, sizeof(tmp))) {
 			continue;
@@ -72,10 +91,15 @@ void render_engine_update(render_engine_t *engine, telemetry_packet_type_t packe
 						 render_engine_screen_name(engine, b->screen), active ? "active" : "bg", b->cache, tmp);
 			}
 			b->update_count++;
+			engine->stats.applied++;
+			int64_t write_start_us = esp_timer_get_time();
 #endif
 			if (b->update_cb) {
 				b->update_cb(b->target, tmp);
 			}
+#if RENDER_ENGINE_DEBUG
+			write_us += esp_timer_get_time() - write_start_us;
+#endif
 			size_t cache_size = sizeof(b->cache);
 			size_t max_copy = cache_size > 0 ? cache_size - 1 : 0;
 			if (max_copy > sizeof(tmp) - 1) {
@@ -88,6 +112,15 @@ void render_engine_update(render_engine_t *engine, telemetry_packet_type_t packe
 			}
 		}
 	}
+
+#if RENDER_ENGINE_DEBUG
+	int64_t call_us = esp_timer_get_time() - call_start_us;
+	engine->stats.write_us += (uint64_t)write_us;
+	engine->stats.scan_us += (uint64_t)(call_us - write_us);
+	if (call_us > (int64_t)engine->stats.max_call_us) {
+		engine->stats.max_call_us = (uint32_t)call_us;
+	}
+#endif
 }
 
 /* ── Built-in update callbacks ──────────────────────────────────────────── */
@@ -259,6 +292,19 @@ const char *render_engine_screen_name(const render_engine_t *engine, render_targ
 		}
 	}
 	return "?";
+}
+
+void render_engine_reset_stats(render_engine_t *engine) {
+	if (!engine) {
+		return;
+	}
+	memset(&engine->stats, 0, sizeof(engine->stats));
+
+	/* Per-binding counters go too, otherwise the overlay's first sample after
+	 * a reset sees a jump from the old totals and reports a phantom burst. */
+	for (size_t i = 0; i < engine->count; i++) {
+		engine->bindings[i].update_count = 0;
+	}
 }
 
 void render_engine_set_trace(render_engine_t *engine, bool enable) {
