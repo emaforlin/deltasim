@@ -9,6 +9,22 @@
 #define RENDER_MAX_TEXT_LEN 16
 #define RENDER_MAX_BINDINGS 64
 
+/* ── Debug instrumentation flag ─────────────────────────────────────────
+ * Off by default: the binding metadata, the update trace and the on-screen
+ * overlay all compile out, so release builds pay no RAM or flash for them.
+ *
+ *   ESP-IDF : idf.py menuconfig → Component config → Render engine
+ *   CMake   : cmake -DRENDER_ENGINE_DEBUG=ON  (make config DEBUG_RENDER=1)
+ */
+#if defined(CONFIG_RENDER_ENGINE_DEBUG) || defined(RENDER_ENGINE_DEBUG_FORCE)
+#define RENDER_ENGINE_DEBUG 1
+#else
+#define RENDER_ENGINE_DEBUG 0
+#endif
+
+#define RENDER_MAX_NAME_LEN 32
+#define RENDER_MAX_SCREENS 8
+
 typedef void *render_target_t;
 
 typedef bool (*render_fmt_fn_t)(const void *data, const void *ctx, char *buf,
@@ -73,19 +89,40 @@ typedef struct {
 	const void *ctx;
 	telemetry_packet_type_t packet_type;
 	char cache[RENDER_MAX_TEXT_LEN];
+#if RENDER_ENGINE_DEBUG
+	const char *name;	  /**< Skin binding key; static lifetime, may be NULL */
+	render_target_t screen; /**< Owning LVGL screen, resolved at bind time   */
+	uint32_t update_count;	/**< Times update_cb actually fired              */
+#endif
 } render_binding_t;
 
 typedef struct {
 	render_binding_t bindings[RENDER_MAX_BINDINGS];
 	size_t count;
+#if RENDER_ENGINE_DEBUG
+	size_t dropped; /**< bind() calls rejected past RENDER_MAX_BINDINGS */
+	struct {
+		render_target_t obj;
+		char name[RENDER_MAX_NAME_LEN];
+	} screens[RENDER_MAX_SCREENS];
+	uint8_t screen_count;
+	bool trace; /**< Log every applied update; off by default */
+#endif
 } render_engine_t;
 
 void render_engine_init(render_engine_t *engine);
 
+/**
+ * @brief Register a binding between a telemetry field and a widget.
+ *
+ * @param name  Skin binding key (e.g. "powertrain.rpm"), used for debug
+ *              output only.  Must have static lifetime; may be NULL.
+ *              Ignored unless RENDER_ENGINE_DEBUG is enabled.
+ */
 void render_engine_bind(render_engine_t *engine, render_target_t target,
 						telemetry_packet_type_t packet_type,
 						render_fmt_fn_t formatter, const void *ctx,
-						update_cb_t update_cb);
+						update_cb_t update_cb, const char *name);
 
 void render_engine_update(render_engine_t *engine,
 						  telemetry_packet_type_t packet_type,
@@ -102,5 +139,58 @@ void render_engine_update(render_engine_t *engine,
  * @return Number of packet types that were updated (0–3).
  */
 int render_engine_poll_telemetry(render_engine_t *engine);
+
+/* ── Debug instrumentation ──────────────────────────────────────────────
+ * All of these are no-ops unless RENDER_ENGINE_DEBUG is enabled, so callers
+ * never need to guard their call sites.
+ */
+#if RENDER_ENGINE_DEBUG
+
+/**
+ * @brief Give a screen object a human-readable name for debug output.
+ *
+ * The name is copied (truncated to RENDER_MAX_NAME_LEN - 1), because the
+ * skin descriptor it comes from is freed once the UI has been built.
+ */
+void render_engine_register_screen(render_engine_t *engine,
+								   render_target_t screen, const char *name);
+
+/** @brief Name of a registered screen, or "?" if it was never registered. */
+const char *render_engine_screen_name(const render_engine_t *engine,
+									  render_target_t screen);
+
+/** @brief Log one line per applied update (binding + owning screen). */
+void render_engine_set_trace(render_engine_t *engine, bool enable);
+
+/** @brief Log the binding table: key, owning screen, packet type, value. */
+void render_engine_dump_bindings(const render_engine_t *engine);
+
+#else /* !RENDER_ENGINE_DEBUG */
+
+static inline void render_engine_register_screen(render_engine_t *engine,
+												 render_target_t screen,
+												 const char *name) {
+	(void)engine;
+	(void)screen;
+	(void)name;
+}
+
+static inline const char *render_engine_screen_name(const render_engine_t *engine,
+													render_target_t screen) {
+	(void)engine;
+	(void)screen;
+	return "?";
+}
+
+static inline void render_engine_set_trace(render_engine_t *engine, bool enable) {
+	(void)engine;
+	(void)enable;
+}
+
+static inline void render_engine_dump_bindings(const render_engine_t *engine) {
+	(void)engine;
+}
+
+#endif /* RENDER_ENGINE_DEBUG */
 
 #endif /* RENDER_ENGINE_H */

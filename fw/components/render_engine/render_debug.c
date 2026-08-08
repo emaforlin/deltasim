@@ -26,8 +26,8 @@ static const char *TAG = "render_debug";
 #define COL_MARK 3
 #define COL_TOTAL (COL_NAME + 1 + COL_VALUE + 1 + COL_MARK)
 
-/* Panel is sized to the table so no row wraps: 8 px per glyph in unscii_16,
- * plus padding, border and room for the scrollbar. */
+/* Panel is sized to the table so no row wraps: unscii_8 advances 8 px per
+ * glyph (adv_w 128 in 1/16 px), plus padding, border and scrollbar room. */
 #define OVERLAY_WIDTH (COL_TOTAL * 8 + 24)
 /* Sized for a full table: RENDER_MAX_BINDINGS rows of COL_TOTAL chars, plus
  * headings. */
