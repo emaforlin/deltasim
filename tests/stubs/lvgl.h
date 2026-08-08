@@ -15,7 +15,10 @@
 
 /* ── Types ─────────────────────────────────────────────────────────────── */
 
-typedef struct { void *user_data; } lv_obj_t;
+typedef struct lv_obj_t {
+	void *user_data;
+	struct lv_obj_t *parent; /**< NULL = the object is its own screen */
+} lv_obj_t;
 typedef struct { int _dummy; } lv_font_t;
 typedef struct { uint8_t r, g, b; } lv_color_t;
 
@@ -50,5 +53,10 @@ static inline void lv_obj_set_user_data(lv_obj_t *o, void *d) { o->user_data = d
 static inline void *lv_obj_get_user_data(lv_obj_t *o) { return o->user_data; }
 static inline uint32_t lv_tick_get(void) { return 0; }
 static inline lv_obj_t *lv_obj_get_child(lv_obj_t *o, int32_t idx) { (void)o; (void)idx; return NULL; }
+
+/* Screen ownership: tests treat every object as its own screen unless they
+ * set `parent` explicitly, so bindings can be attributed without a real tree. */
+static inline lv_obj_t *lv_obj_get_screen(lv_obj_t *o) { return (o && o->parent) ? o->parent : o; }
+static inline lv_obj_t *lv_screen_active(void) { return NULL; }
 
 #endif /* LVGL_STUB_H */
