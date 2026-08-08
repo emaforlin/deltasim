@@ -49,10 +49,32 @@ Game (shared memory)
 - **`NormalizedTelemetry`** (`core/normalized_telemetry.h`) — the canonical in-process telemetry struct shared between all layers.
 - **`TelemetryProvider`** (`telemetry_provider/`) — the main loop driver; calls `Tick()` at ~60 Hz.
 - **`TelemetryPacker`** (`telemetry_packer/`) — stateless helpers that curate `NormalizedTelemetry` into protocol payloads, then frame them with a 4-byte header and CRC-8 trailer.
-- **`ACCProvider`** (`acc_provider/`) — concrete `IGameProvider` for Assetto Corsa Competizione; reads shared memory via `SharedMemReader<T>` (`utils/shmem_reader.cpp`).
+- **`ACCProvider`** (`acc_provider/`) — concrete `IGameProvider` for Assetto Corsa Competizione; three fixed structs read via `SharedMemReader<T>` (`utils/shmem_reader.cpp`).
+- **`IRacingProvider`** (`iracing_provider/`) — concrete `IGameProvider` for iRacing. Its shared memory is self-describing rather than a fixed struct, so it is split into `irsdk_defines.h` (the SDK's raw layout), `irsdk_client.{h,cpp}` (variable table, rotating buffers, torn-read detection, mapped via `SharedMemRegion` in `utils/shmem_region.h`), `iracing_yaml.{h,cpp}` (a line scanner for the session info document) and `iracing_provider.{h,cpp}` (the mapping onto `NormalizedTelemetry`).
+
+## Usage
+
+```
+telemetry_exporter [--game acc|iracing] [--record <path.trec>] [--dump-vars]
+```
+
+Without `--game`, whichever simulator is already running is autodetected.
+`--dump-vars` prints iRacing's telemetry variable table and exits — the set of
+variables depends on the car being driven, so this is how you find out what a
+given car actually publishes.
 
 ### Adding a new game provider
 
-1. Create a new directory (e.g., `iracing_provider/`) with its own `CMakeLists.txt`.
+`game_provider/README.md` is the full guide. In short:
+
+1. Create a new directory (e.g., `rf2_provider/`) with its own `CMakeLists.txt`.
 2. Implement `IGameProvider` — `Connect()` opens the shared memory handle, `Poll()` maps raw structs into `NormalizedTelemetry`.
 3. Add `add_subdirectory(...)` in the exporter's `CMakeLists.txt` and link the new target to `telemetry_exporter`.
+4. Add it to `SelectProvider()` in `main.cpp`.
+
+## Testing
+
+The exporter is Windows-only, but the parts of the iRacing provider that are just
+arithmetic over a byte buffer run on the host: `tests/stubs/windows.h` stands in
+for the Win32 mapping calls and `tests/exporter/` builds a synthetic irsdk region.
+Run them from the repo root with `make test` — no Windows, no game, no hardware.

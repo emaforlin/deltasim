@@ -20,7 +20,9 @@ add_subdirectory(utils)
 add_subdirectory(game_provider)
 add_subdirectory(telemetry_provider)
 add_subdirectory(acc_provider)
+add_subdirectory(iracing_provider)
 add_subdirectory(serial)
+add_subdirectory(recorder)
 add_subdirectory(telemetry_packer)
 
 add_executable(telemetry_exporter
@@ -38,6 +40,7 @@ target_link_libraries(telemetry_exporter
     game_provider
     telemetry_provider
     acc_provider
+    iracing_provider
     core
     telemetry_packer
 )

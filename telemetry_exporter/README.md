@@ -4,8 +4,10 @@ This project is a telemetry exporter for simracing games, capable of reading tel
 
 ## Features
 
-- Read telemetry data from multiple simracing games
+- Read telemetry data from multiple simracing games — Assetto Corsa Competizione
+  and iRacing, both over shared memory
 - Export telemetry data to a serial port
+- Record a session to a `.trec` file for later replay (`tools/telemetry_replay`)
 
 ## Installation
 
@@ -19,8 +21,19 @@ cmake --build build
 ## Usage
 
 ```bash
-./build/simracing_telemetry_exporter
+telemetry_exporter [--game acc|iracing] [--record <path.trec>] [--dump-vars]
 ```
+
+- `--game` — which simulator to read from. Omit it to autodetect whichever one is
+  already running.
+- `--record` — capture every packet built to a file, replayable with
+  `tools/telemetry_replay`. See `docs/e2e-test-plan.md`.
+- `--dump-vars` — print iRacing's telemetry variable table and exit. iRacing's
+  variable set depends on the car, so this is how you check what a given car
+  publishes.
+
+The exporter can be started before the game: iRacing is picked up as soon as a
+session loads, and leaving for the garage or pausing doesn't end the run.
 
 ## Code Conventions
 
