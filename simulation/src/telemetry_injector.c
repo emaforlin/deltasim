@@ -295,7 +295,7 @@ static void synthetic_loop(void) {
 				.session_type = 2, /* e.g. race */
 			};
 			snprintf(sid.track_name, sizeof(sid.track_name), "Spa-Francorchamps");
-			snprintf(sid.car_mode, sizeof(sid.car_mode), "Ferrari 296 GT3");
+			snprintf(sid.car_model, sizeof(sid.car_model), "Ferrari 296 GT3");
 			inject_packet(TELEM_PKT_SESSION_ID, &sid, sizeof(sid));
 		}
 

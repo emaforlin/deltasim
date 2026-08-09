@@ -28,8 +28,8 @@ extern "C" {
 
 #define TELEMETRY_START_BYTE_1 0xAA
 #define TELEMETRY_START_BYTE_2 0x55
-#define TELEMETRY_MAX_PAYLOAD 64  /* largest struct (session id, 49B) + growth margin */
-#define TELEMETRY_HEADER_SIZE 4 /* START(2) + TYPE(1) + LENGTH(1)  */
+#define TELEMETRY_MAX_PAYLOAD 64 /* largest struct (session id, 49B) + growth margin */
+#define TELEMETRY_HEADER_SIZE 4	 /* START(2) + TYPE(1) + LENGTH(1)  */
 #define TELEMETRY_CRC_SIZE 1
 
 /* ── Packet types ─────────────────────────────────────────────────────── */
@@ -85,7 +85,7 @@ typedef struct __attribute__((packed)) {
 
 	uint32_t current_sector_time_ms;
 	uint32_t last_sector_time_ms;
-	
+
 	uint16_t current_lap;
 	uint16_t total_laps;
 	int16_t position;
@@ -100,7 +100,7 @@ typedef struct __attribute__((packed)) {
 
 typedef struct __attribute__((packed)) {
 	char track_name[24];
-	char car_mode[24];
+	char car_model[24];
 	uint8_t session_type;
 } telemetry_session_id_t;
 
@@ -111,9 +111,9 @@ typedef struct __attribute__((packed)) {
 #endif
 
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_powertrain_t) <= TELEMETRY_MAX_PAYLOAD, "powertrain payload too large");
-TELEMETRY_STATIC_ASSERT(sizeof(telemetry_session_t)    <= TELEMETRY_MAX_PAYLOAD, "session payload too large");
-TELEMETRY_STATIC_ASSERT(sizeof(telemetry_electronics_t)<= TELEMETRY_MAX_PAYLOAD, "electronics payload too large");
-TELEMETRY_STATIC_ASSERT(sizeof(telemetry_tyres_t)     <= TELEMETRY_MAX_PAYLOAD, "tyres payload too large");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_session_t) <= TELEMETRY_MAX_PAYLOAD, "session payload too large");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_electronics_t) <= TELEMETRY_MAX_PAYLOAD, "electronics payload too large");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_tyres_t) <= TELEMETRY_MAX_PAYLOAD, "tyres payload too large");
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_session_id_t) <= TELEMETRY_MAX_PAYLOAD, "session id payload too large");
 
 /* ── Raw packet structure (used internally by parser) ─────────────────── */

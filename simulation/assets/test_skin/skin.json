@@ -312,7 +312,7 @@
           "h": 26,
           "text_color": "#FFFFFFFF",
           "align": "left",
-          "binding": "session_id.car_mode",
+          "binding": "session_id.car_model",
           "static_text": "-",
           "format": "str"
         },

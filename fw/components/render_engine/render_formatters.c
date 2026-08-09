@@ -159,7 +159,7 @@ static const render_binding_entry_t binding_table[] = {
 
 	/* session_id.* → TELEM_PKT_SESSION_ID */
 	{"session_id.track_name", TELEM_PKT_SESSION_ID, fmt_string, offsetof(telemetry_session_id_t, track_name)},
-	{"session_id.car_mode", TELEM_PKT_SESSION_ID, fmt_string, offsetof(telemetry_session_id_t, car_mode)},
+	{"session_id.car_model", TELEM_PKT_SESSION_ID, fmt_string, offsetof(telemetry_session_id_t, car_model)},
 	{"session_id.session_type", TELEM_PKT_SESSION_ID, fmt_uint8, offsetof(telemetry_session_id_t, session_type)},
 };
 
