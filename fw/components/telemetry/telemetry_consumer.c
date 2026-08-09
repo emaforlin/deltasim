@@ -72,9 +72,8 @@ typedef struct {
 	/* Decoded data */
 	telemetry_snapshot_t snapshot;
 
-	/* "New data" flags — set when data arrives, cleared on read */
-	bool new_dashboard;
-	bool new_timing;
+	/* Dirty data*/
+	uint32_t dirty;
 } consumer_ctx_t;
 
 static consumer_ctx_t ctx;
@@ -182,29 +181,14 @@ telemetry_status_t telemetry_consumer_feed_byte(uint8_t byte) {
 }
 
 /* ── "New data" checks ────────────────────────────────────────────────── */
-
-bool telemetry_consumer_has_new_dashboard(void) {
-	bool result = false;
+uint32_t telemetry_consumer_take_dirty(void) {
+	uint32_t d = 0;
 	if (MUTEX_LOCK(ctx_mutex)) {
-		if (ctx.new_dashboard) {
-			ctx.new_dashboard = false;
-			result = true;
-		}
+		d = ctx.dirty;
+		ctx.dirty = 0;
 		MUTEX_UNLOCK(ctx_mutex);
 	}
-	return result;
-}
-
-bool telemetry_consumer_has_new_timing(void) {
-	bool result = false;
-	if (MUTEX_LOCK(ctx_mutex)) {
-		if (ctx.new_timing) {
-			ctx.new_timing = false;
-			result = true;
-		}
-		MUTEX_UNLOCK(ctx_mutex);
-	}
-	return result;
+	return d;
 }
 
 /* ── Getters ──────────────────────────────────────────────────────────── */
@@ -303,30 +287,12 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
 
 		switch ((telemetry_packet_type_t)pkt->type) {
 
-		case TELEM_PKT_SESSION_ID:
-			if (pkt->length >= sizeof(telemetry_session_id_t)) {
-				memcpy(&ctx.snapshot.session_id, pkt->payload, sizeof(telemetry_session_id_t));
-				ctx.snapshot.session_id_valid = true;
-				ctx.snapshot.session_id_count++;
-				ctx.new_dashboard = true;
-			}
-			status = TELEM_PACKET_READY;
-			break;
-		case TELEM_PKT_TYRES:
-			if (pkt->length >= sizeof(telemetry_tyres_t)) {
-				memcpy(&ctx.snapshot.tyres, pkt->payload, sizeof(telemetry_tyres_t));
-				ctx.snapshot.tyres_valid = true;
-				ctx.snapshot.tyres_count++;
-				ctx.new_dashboard = true;
-			}
-			status = TELEM_PACKET_READY;
-			break;
 		case TELEM_PKT_POWERTRAIN:
 			if (pkt->length >= sizeof(telemetry_powertrain_t)) {
 				memcpy(&ctx.snapshot.powertrain, pkt->payload, sizeof(telemetry_powertrain_t));
 				ctx.snapshot.powertrain_valid = true;
 				ctx.snapshot.powertrain_update_count++;
-				ctx.new_dashboard = true;
+				ctx.dirty |= DIRTY_POWERTRAIN;
 			}
 			status = TELEM_PACKET_READY;
 			break;
@@ -336,7 +302,7 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
 				memcpy(&ctx.snapshot.session, pkt->payload, sizeof(telemetry_session_t));
 				ctx.snapshot.session_valid = true;
 				ctx.snapshot.session_update_count++;
-				ctx.new_timing = true;
+				ctx.dirty |= DIRTY_SESSION;
 			}
 			status = TELEM_PACKET_READY;
 			break;
@@ -346,7 +312,27 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
 				memcpy(&ctx.snapshot.electronics, pkt->payload, sizeof(telemetry_electronics_t));
 				ctx.snapshot.electronics_valid = true;
 				ctx.snapshot.electronics_update_count++;
-				ctx.new_dashboard = true;
+				ctx.dirty |= DIRTY_ELECTRONICS;
+			}
+			status = TELEM_PACKET_READY;
+			break;
+
+		case TELEM_PKT_SESSION_ID:
+			if (pkt->length >= sizeof(telemetry_session_id_t)) {
+				memcpy(&ctx.snapshot.session_id, pkt->payload, sizeof(telemetry_session_id_t));
+				ctx.snapshot.session_id_valid = true;
+				ctx.snapshot.session_id_update_count++;
+				ctx.dirty |= DIRTY_SESSION_INFO;
+			}
+			status = TELEM_PACKET_READY;
+			break;
+
+		case TELEM_PKT_TYRES:
+			if (pkt->length >= sizeof(telemetry_tyres_t)) {
+				memcpy(&ctx.snapshot.tyres, pkt->payload, sizeof(telemetry_tyres_t));
+				ctx.snapshot.tyres_valid = true;
+				ctx.snapshot.tyres_update_count++;
+				ctx.dirty |= DIRTY_TYRES;
 			}
 			status = TELEM_PACKET_READY;
 			break;

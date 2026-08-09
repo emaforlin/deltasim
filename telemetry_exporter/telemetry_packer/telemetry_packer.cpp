@@ -4,6 +4,7 @@
  */
 
 #include "telemetry_packer.h"
+
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -40,7 +41,7 @@ static inline void safe_copy_str(char* dst, size_t dst_size, const char* src, si
 telemetry_powertrain_t CuratePowertrain(const NormalizedTelemetry& t) {
     telemetry_powertrain_t pkt;
     std::memset(&pkt, 0, sizeof(pkt));
-    
+
     pkt.rpm = static_cast<uint16_t>(clamp(t.rpm, 0, 20000));
     pkt.gear = static_cast<int8_t>(t.gear);
     pkt.speed = t.speed;
@@ -52,14 +53,14 @@ telemetry_powertrain_t CuratePowertrain(const NormalizedTelemetry& t) {
     pkt.throttle_pct = float_to_pct(t.throttle);
     pkt.brake_pct = float_to_pct(t.brake);
     pkt.clutch_pct = float_to_pct(t.clutch);
-    
+
     return pkt;
 }
 
 telemetry_session_t CurateSession(const NormalizedTelemetry& t) {
     telemetry_session_t pkt;
     std::memset(&pkt, 0, sizeof(pkt));
-    
+
     pkt.current_lap_time_ms = static_cast<uint32_t>(t.current_lap_time_ms);
     pkt.best_lap_time_ms = static_cast<uint32_t>(t.best_lap_time_ms);
     pkt.last_lap_time_ms = static_cast<uint32_t>(t.last_lap_time_ms);
@@ -72,50 +73,50 @@ telemetry_session_t CurateSession(const NormalizedTelemetry& t) {
     pkt.total_laps = static_cast<uint16_t>(t.total_laps);
     pkt.position = static_cast<int16_t>(t.position);
     pkt.total_cars = static_cast<int16_t>(t.total_cars);
-    
+
     return pkt;
 }
 
 telemetry_electronics_t CurateElectronics(const NormalizedTelemetry& t) {
     telemetry_electronics_t pkt;
     std::memset(&pkt, 0, sizeof(pkt));
-    
+
     pkt.abs_level = static_cast<uint8_t>(t.abs_level);
     pkt.tc_level = static_cast<uint8_t>(t.tc_level);
     pkt.engine_map = static_cast<uint8_t>(t.engine_map);
     pkt.brake_temp[0] = t.brake_temp[0];
     pkt.brake_temp[1] = t.brake_temp[1];
     pkt.brake_temp[2] = t.brake_temp[2];
-    pkt.brake_temp[3] = t.brake_temp[3];    
+    pkt.brake_temp[3] = t.brake_temp[3];
 
     uint8_t flags = 0;
-    if (t.pit_limiter)      flags |= TELEM_FLAG_PIT_LIMITER;
-    if (t.abs_working)      flags |= TELEM_FLAG_ABS_ACTIVE;
-    if (t.tc_working)       flags |= TELEM_FLAG_TC_ACTIVE;
-    if (t.ignition)         flags |= TELEM_FLAG_IGNITION;
-    if (t.starter_engaged)  flags |= TELEM_FLAG_STARTER;
-    if (t.headlights_on)    flags |= TELEM_FLAG_HEADLIGHTS;
-    
+    if (t.pit_limiter) flags |= TELEM_FLAG_PIT_LIMITER;
+    if (t.abs_working) flags |= TELEM_FLAG_ABS_ACTIVE;
+    if (t.tc_working) flags |= TELEM_FLAG_TC_ACTIVE;
+    if (t.ignition) flags |= TELEM_FLAG_IGNITION;
+    if (t.starter_engaged) flags |= TELEM_FLAG_STARTER;
+    if (t.headlights_on) flags |= TELEM_FLAG_HEADLIGHTS;
+
     pkt.flags = flags;
-    
+
     return pkt;
 }
 
 telemetry_session_id_t CurateSessionId(const NormalizedTelemetry& t) {
     telemetry_session_id_t pkt;
     std::memset(&pkt, 0, sizeof(pkt));
-    
+
     safe_copy_str(pkt.track_name, sizeof(pkt.track_name), t.track_name, sizeof(t.track_name));
-    safe_copy_str(pkt.car_mode, sizeof(pkt.car_mode), t.car_model, sizeof(t.car_model));
+    safe_copy_str(pkt.car_model, sizeof(pkt.car_model), t.car_model, sizeof(t.car_model));
     pkt.session_type = static_cast<uint8_t>(t.session_type);
-    
+
     return pkt;
 }
 
 telemetry_tyres_t CurateTyres(const NormalizedTelemetry& t) {
     telemetry_tyres_t pkt;
     std::memset(&pkt, 0, sizeof(pkt));
-    
+
     pkt.tyre_pressure[0] = t.tyre_pressure[0];
     pkt.tyre_pressure[1] = t.tyre_pressure[1];
     pkt.tyre_pressure[2] = t.tyre_pressure[2];
@@ -133,12 +134,8 @@ telemetry_tyres_t CurateTyres(const NormalizedTelemetry& t) {
 
 /* ── Packaging / Framing ─────────────────────────────────────────────────── */
 
-bool PackPacket(telemetry_packet_type_t type,
-                 const void* payload,
-                 uint8_t payload_len,
-                 uint8_t* out_buf,
-                 size_t* out_len)
-{
+bool PackPacket(telemetry_packet_type_t type, const void* payload, uint8_t payload_len, uint8_t* out_buf,
+                size_t* out_len) {
     if (payload_len > TELEMETRY_MAX_PAYLOAD) {
         return false;
     }

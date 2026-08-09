@@ -27,8 +27,7 @@
 
 typedef void *render_target_t;
 
-typedef bool (*render_fmt_fn_t)(const void *data, const void *ctx, char *buf,
-								size_t buf_len);
+typedef bool (*render_fmt_fn_t)(const void *data, const void *ctx, char *buf, size_t buf_len);
 typedef void (*update_cb_t)(render_target_t target, const char *new_text);
 
 /* ── Built-in update callbacks ─────────────────────────────────────────── */
@@ -90,7 +89,7 @@ typedef struct {
 	telemetry_packet_type_t packet_type;
 	char cache[RENDER_MAX_TEXT_LEN];
 #if RENDER_ENGINE_DEBUG
-	const char *name;	  /**< Skin binding key; static lifetime, may be NULL */
+	const char *name;		/**< Skin binding key; static lifetime, may be NULL */
 	render_target_t screen; /**< Owning LVGL screen, resolved at bind time   */
 	uint32_t update_count;	/**< Times update_cb actually fired              */
 #endif
@@ -117,8 +116,8 @@ typedef struct {
 	 * the LVGL calls and the invalidations they queue, and shrinks only by
 	 * writing to fewer widgets. Lumping them hides which one a change moved. */
 	struct {
-		uint32_t calls;	   /**< render_engine_update() invocations           */
-		uint32_t examined; /**< Bindings inspected (loop iterations)         */
+		uint32_t calls;		  /**< render_engine_update() invocations           */
+		uint32_t examined;	  /**< Bindings inspected (loop iterations)         */
 		uint32_t evaluated;	  /**< Formatter invocations (passed the filters)   */
 		uint32_t applied;	  /**< Cache misses, i.e. actual widget writes      */
 		uint64_t scan_us;	  /**< Time in the pass, excluding update_cb        */
@@ -137,19 +136,15 @@ void render_engine_init(render_engine_t *engine);
  *              output only.  Must have static lifetime; may be NULL.
  *              Ignored unless RENDER_ENGINE_DEBUG is enabled.
  */
-void render_engine_bind(render_engine_t *engine, render_target_t target,
-						telemetry_packet_type_t packet_type,
-						render_fmt_fn_t formatter, const void *ctx,
-						update_cb_t update_cb, const char *name);
+void render_engine_bind(render_engine_t *engine, render_target_t target, telemetry_packet_type_t packet_type,
+						render_fmt_fn_t formatter, const void *ctx, update_cb_t update_cb, const char *name);
 
-void render_engine_update(render_engine_t *engine,
-						  telemetry_packet_type_t packet_type,
-						  const void *data);
+void render_engine_update(render_engine_t *engine, telemetry_packet_type_t packet_type, const void *data);
 
 /**
  * @brief Poll telemetry consumer for new data and push it into the engine.
  *
- * Checks has_new_dashboard() and has_new_timing(), copies snapshot data
+ * Checks for dirty data, copies snapshot
  * via the thread-safe getters, and calls render_engine_update() for each
  * changed packet type. Designed to be called from the UI thread's main loop.
  *
@@ -170,12 +165,10 @@ int render_engine_poll_telemetry(render_engine_t *engine);
  * The name is copied (truncated to RENDER_MAX_NAME_LEN - 1), because the
  * skin descriptor it comes from is freed once the UI has been built.
  */
-void render_engine_register_screen(render_engine_t *engine,
-								   render_target_t screen, const char *name);
+void render_engine_register_screen(render_engine_t *engine, render_target_t screen, const char *name);
 
 /** @brief Name of a registered screen, or "?" if it was never registered. */
-const char *render_engine_screen_name(const render_engine_t *engine,
-									  render_target_t screen);
+const char *render_engine_screen_name(const render_engine_t *engine, render_target_t screen);
 
 /** @brief Log one line per applied update (binding + owning screen). */
 void render_engine_set_trace(render_engine_t *engine, bool enable);
@@ -193,16 +186,13 @@ void render_engine_reset_stats(render_engine_t *engine);
 
 #else /* !RENDER_ENGINE_DEBUG */
 
-static inline void render_engine_register_screen(render_engine_t *engine,
-												 render_target_t screen,
-												 const char *name) {
+static inline void render_engine_register_screen(render_engine_t *engine, render_target_t screen, const char *name) {
 	(void)engine;
 	(void)screen;
 	(void)name;
 }
 
-static inline const char *render_engine_screen_name(const render_engine_t *engine,
-													render_target_t screen) {
+static inline const char *render_engine_screen_name(const render_engine_t *engine, render_target_t screen) {
 	(void)engine;
 	(void)screen;
 	return "?";
@@ -213,13 +203,9 @@ static inline void render_engine_set_trace(render_engine_t *engine, bool enable)
 	(void)enable;
 }
 
-static inline void render_engine_dump_bindings(const render_engine_t *engine) {
-	(void)engine;
-}
+static inline void render_engine_dump_bindings(const render_engine_t *engine) { (void)engine; }
 
-static inline void render_engine_reset_stats(render_engine_t *engine) {
-	(void)engine;
-}
+static inline void render_engine_reset_stats(render_engine_t *engine) { (void)engine; }
 
 #endif /* RENDER_ENGINE_DEBUG */
 

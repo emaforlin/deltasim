@@ -62,8 +62,25 @@ void test_session_sets_new_timing_flag(void) {
 	telemetry_session_t ses = {0};
 	ses.position = 1;
 	feed_packet(TELEM_PKT_SESSION, &ses, sizeof(ses));
-	TEST_ASSERT_TRUE(telemetry_consumer_has_new_timing());
-	TEST_ASSERT_FALSE(telemetry_consumer_has_new_timing());
+	TEST_ASSERT_TRUE(telemetry_consumer_take_dirty() & DIRTY_SESSION);
+	TEST_ASSERT_FALSE(telemetry_consumer_take_dirty() & DIRTY_SESSION);
+}
+
+/* ── Tests: session info dipatch ───────────────────────────────────────── */
+
+void test_session_info_packet_dispatched(void) {
+	telemetry_session_id_t sid = {
+		.session_type = 1,
+		.car_model = "test_car\0",
+		.track_name = "test_track\0",
+	};
+	feed_packet(TELEM_PKT_SESSION_ID, &sid, sizeof(sid));
+
+	telemetry_session_id_t out = {0};
+	TEST_ASSERT_TRUE(telemetry_consumer_get_session_id(&out));
+	TEST_ASSERT_EQUAL_UINT8(1, out.session_type);
+	TEST_ASSERT_TRUE(strcmp(out.car_model, sid.car_model) == 0);
+	TEST_ASSERT_TRUE(strcmp(out.track_name, sid.track_name) == 0);
 }
 
 /* ── Tests: electronics dispatch ───────────────────────────────────────── */
@@ -89,8 +106,8 @@ void test_electronics_sets_new_dashboard_flag(void) {
 	telemetry_electronics_t elec = {0};
 	elec.flags = TELEM_FLAG_PIT_LIMITER;
 	feed_packet(TELEM_PKT_ELECTRONICS, &elec, sizeof(elec));
-	TEST_ASSERT_TRUE(telemetry_consumer_has_new_dashboard());
-	TEST_ASSERT_FALSE(telemetry_consumer_has_new_dashboard());
+	TEST_ASSERT_TRUE(telemetry_consumer_take_dirty() & DIRTY_ELECTRONICS);
+	TEST_ASSERT_FALSE(telemetry_consumer_take_dirty() & DIRTY_ELECTRONICS);
 }
 
 /* ── Tests: powertrain still works ─────────────────────────────────────── */

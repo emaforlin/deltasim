@@ -59,7 +59,6 @@ add_library(skin_engine_core STATIC
     "${SKIN_ENGINE_DIR}/src/skin_color.c"
     "${SKIN_ENGINE_DIR}/src/skin_assets.c"
     "${RENDER_ENGINE_DIR}/render_formatters.c"
-    "${RENDER_ENGINE_DIR}/render_engine.c"
 )
 
 target_include_directories(skin_engine_core
@@ -80,9 +79,36 @@ endif()
 target_link_libraries(skin_engine_core PUBLIC cjson)
 set_target_properties(skin_engine_core PROPERTIES C_STANDARD 99)
 
-# Exercise the render engine's debug instrumentation (binding names, screen
-# ownership, update counters) — it is off by default in production builds.
-target_compile_definitions(skin_engine_core PUBLIC CONFIG_RENDER_ENGINE_DEBUG=1)
+# ==============================================================================
+# render_engine — built twice, once per debug configuration
+# ==============================================================================
+# CONFIG_RENDER_ENGINE_DEBUG is not a logging switch: it changes the layout of
+# render_engine_t and render_binding_t (see render_engine.h). Building only one
+# configuration would leave the other's #if branches — including the no-op
+# shims the firmware relies on in release — uncompiled and free to rot. So both
+# get built, and tests/render_engine/test_render_bindings.c runs against each.
+#
+# The define is PUBLIC on purpose: the library and every consumer of the header
+# must agree on the struct layout, or they silently disagree about field offsets.
+function(add_render_engine_lib name)
+    add_library(${name} STATIC
+        "${RENDER_ENGINE_DIR}/render_engine.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/stubs/lvgl_stub.c"
+    )
+    target_include_directories(${name}
+        PUBLIC
+            "${RENDER_ENGINE_INCLUDE}"
+            "${RENDER_ENGINE_DIR}"
+            "${TELEMETRY_DIR}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/stubs"
+    )
+    set_target_properties(${name} PROPERTIES C_STANDARD 99)
+endfunction()
+
+add_render_engine_lib(render_engine_release)
+
+add_render_engine_lib(render_engine_debug)
+target_compile_definitions(render_engine_debug PUBLIC CONFIG_RENDER_ENGINE_DEBUG=1)
 
 # ==============================================================================
 # Helper macro: add a single test executable
@@ -122,13 +148,19 @@ target_link_libraries(test_render_formatters PRIVATE skin_engine_core unity)
 set_target_properties(test_render_formatters PROPERTIES C_STANDARD 99)
 add_test(NAME test_render_formatters COMMAND test_render_formatters)
 
-add_executable(test_render_bindings
-    "${CMAKE_CURRENT_SOURCE_DIR}/render_engine/test_render_bindings.c"
-)
-# render_engine.c pulls in telemetry_consumer via render_engine_poll_telemetry()
-target_link_libraries(test_render_bindings PRIVATE skin_engine_core telemetry_core unity)
-set_target_properties(test_render_bindings PROPERTIES C_STANDARD 99)
-add_test(NAME test_render_bindings COMMAND test_render_bindings)
+# One source, both configurations. render_engine.c pulls in telemetry_consumer
+# via render_engine_poll_telemetry(), hence the telemetry_core link.
+macro(add_render_bindings_test name engine_lib)
+    add_executable(${name}
+        "${CMAKE_CURRENT_SOURCE_DIR}/render_engine/test_render_bindings.c"
+    )
+    target_link_libraries(${name} PRIVATE ${engine_lib} skin_engine_core telemetry_core unity)
+    set_target_properties(${name} PROPERTIES C_STANDARD 99)
+    add_test(NAME ${name} COMMAND ${name})
+endmacro()
+
+add_render_bindings_test(test_render_bindings         render_engine_debug)
+add_render_bindings_test(test_render_bindings_release render_engine_release)
 
 # Telemetry consumer tests
 add_executable(test_telemetry_consumer
