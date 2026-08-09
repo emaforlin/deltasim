@@ -10,11 +10,9 @@
 #include "render_engine.h"
 #include "render_formatters.h"
 #include "rgb_lcd_port.h"
-#include "screens/ui_Bench1.h"
 #include "sd.h"
 #include "telemetry_consumer.h"
 #include "telemetry_protocol.h"
-#include "ui.h"
 #include <dirent.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -49,8 +47,7 @@ void uart_task(void *pvParameters) {
 	uart_driver_install(ECHO_UART_PORT_NUM, SERIAL_BUF_SIZE * 2, 0, 0, NULL, 0);
 	uart_param_config(ECHO_UART_PORT_NUM, &uart_config);
 	// Set UART pins (TX, RX, RTS, CTS)
-	uart_set_pin(ECHO_UART_PORT_NUM, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE,
-				 UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+	uart_set_pin(ECHO_UART_PORT_NUM, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
 
 	ESP_LOGI(UART_TASK_TAG, "UART task started");
 
@@ -60,13 +57,11 @@ void uart_task(void *pvParameters) {
 
 	while (1) {
 		// Read data from the UART
-		int n = uart_read_bytes(ECHO_UART_PORT_NUM, buffer,
-								(SERIAL_BUF_SIZE - 1), 20 / portTICK_PERIOD_MS);
+		int n = uart_read_bytes(ECHO_UART_PORT_NUM, buffer, (SERIAL_BUF_SIZE - 1), 20 / portTICK_PERIOD_MS);
 
 		if (n > 0) {
 			for (int i = 0; i < n; i++) {
-				telemetry_status_t status =
-					telemetry_consumer_feed_byte(buffer[i]);
+				telemetry_status_t status = telemetry_consumer_feed_byte(buffer[i]);
 				if (status == TELEM_PACKET_READY) {
 					packets_ok++;
 					// telemetry_dashboard_t dash;
@@ -95,12 +90,8 @@ void uart_task(void *pvParameters) {
 		// Print statistics every 5 seconds
 		uint32_t now = xTaskGetTickCount() * portTICK_PERIOD_MS;
 		if (now - last_stats_time >= 5000) {
-			ESP_LOGI(
-				UART_TASK_TAG, "Stats: OK=%lu, CRC_FAIL=%lu (%.1f%% success)",
-				packets_ok, packets_crc_fail,
-				packets_ok > 0
-					? (100.0f * packets_ok / (packets_ok + packets_crc_fail))
-					: 0.0f);
+			ESP_LOGI(UART_TASK_TAG, "Stats: OK=%lu, CRC_FAIL=%lu (%.1f%% success)", packets_ok, packets_crc_fail,
+					 packets_ok > 0 ? (100.0f * packets_ok / (packets_ok + packets_crc_fail)) : 0.0f);
 			last_stats_time = now;
 		}
 
@@ -123,8 +114,7 @@ static void sd_print_directory(const char *path) {
 	struct dirent *entry;
 	while ((entry = readdir(dir)) != NULL) {
 		// Ignore '.' and '..'
-		if (strcmp(entry->d_name, ".") == 0 ||
-			strcmp(entry->d_name, "..") == 0) {
+		if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
 			continue;
 		}
 
@@ -145,8 +135,7 @@ static void sd_print_directory(const char *path) {
 				ESP_LOGI(TAG, "DIR : %s", full_path);
 				sd_print_directory(full_path);
 			} else {
-				ESP_LOGI(TAG, "FILE: %s (%ld bytes)", full_path,
-						 entry_stat.st_size);
+				ESP_LOGI(TAG, "FILE: %s (%ld bytes)", full_path, entry_stat.st_size);
 			}
 		} else {
 			ESP_LOGE(TAG, "Failed to stat %s", full_path);
