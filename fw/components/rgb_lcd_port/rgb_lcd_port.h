@@ -34,7 +34,13 @@
  */
 #define EXAMPLE_LCD_H_RES (1024)                         ///< Horizontal resolution in pixels
 #define EXAMPLE_LCD_V_RES (600)                          ///< Vertical resolution in pixels
-#define EXAMPLE_LCD_PIXEL_CLOCK_HZ (30.85 * 1000 * 1000) ///< Pixel clock frequency in Hz
+/* 24 MHz, per Waveshare's own 17_lvgl_v9_demo for this exact board. Their older
+ * demos (13_lvgl_v8_demo, 16_LVGL_UI) shipped 30.85 MHz, which is where this
+ * file's original value came from — but 30.85 MHz demands ~41 MB/s of sustained
+ * PSRAM reads to keep the bounce buffer fed and tears into sheared scanlines
+ * under render load. 24 MHz brings that to ~32 MB/s. Refresh is ~26 Hz; that is
+ * this panel's design point, not a compromise. */
+#define EXAMPLE_LCD_PIXEL_CLOCK_HZ (24 * 1000 * 1000) ///< Pixel clock frequency in Hz
 
 /**
  * @brief Color and Pixel Configuration
@@ -43,7 +49,12 @@
 #define EXAMPLE_RGB_BIT_PER_PIXEL (16)                          ///< RGB interface color depth
 #define EXAMPLE_RGB_DATA_WIDTH (16)                             ///< Data width for RGB interface
 #define EXAMPLE_LCD_RGB_BUFFER_NUMS (2)                         ///< Number of frame buffers for double buffering
-#define EXAMPLE_RGB_BOUNCE_BUFFER_SIZE (EXAMPLE_LCD_H_RES * 10) ///< Size of bounce buffer for RGB data
+/* 30 lines (60 KB per buffer, two allocated from internal SRAM). At 10 lines the
+ * refill ISR fired 60x per frame with a ~449 us deadline each, and any jitter
+ * starved the DMA into torn scanlines. Waveshare's v9 demo uses 20; 30 keeps
+ * extra headroom and internal SRAM is not tight here. Must divide 600 evenly so
+ * the driver's expect_eof_count stays exact (20 refills per frame at 30). */
+#define EXAMPLE_RGB_BOUNCE_BUFFER_SIZE (EXAMPLE_LCD_H_RES * 30) ///< Size of bounce buffer for RGB data
 
 /**
  * @brief GPIO Pins for RGB LCD Signals

@@ -23,7 +23,9 @@ static const char *TELEM_TAG = "TELEM";
 
 typedef SemaphoreHandle_t platform_mutex_t;
 #define MUTEX_CREATE() xSemaphoreCreateMutex()
-#define MUTEX_LOCK(m) (xSemaphoreTake((m), portMAX_DELAY) == pdTRUE)
+/* NULL check mirrors the desktop variant: xSemaphoreTake() asserts on a NULL
+ * handle, so an un-init'd consumer would abort instead of failing gracefully. */
+#define MUTEX_LOCK(m) ((m) != NULL && xSemaphoreTake((m), portMAX_DELAY) == pdTRUE)
 #define MUTEX_UNLOCK(m) xSemaphoreGive((m))
 
 #else /* Desktop / simulation */

@@ -8,13 +8,28 @@ CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_IDF_EXPERIMENTAL_FEATURES=y
+# Do NOT raise this to 120M on this board. It boot-loops: PSRAM at 120 MHz forces
+# flash to 120 MHz (no 240M-core/80M-flash timing table exists), and this board's
+# flash reports as "generic" — it supports neither High Performance Mode, which
+# ESP-IDF requires for 120 MHz QSPI, nor the temperature compensation that makes
+# Octal PSRAM 120 MHz survivable (that one only accepts flash vendor ID 0xC8 or
+# 0x20 and aborts startup with ESP_ERR_NOT_SUPPORTED otherwise).
 CONFIG_SPIRAM_SPEED_80M=y
-CONFIG_SPIRAM_XIP_FROM_PSRAM=y
-CONFIG_SPIRAM_FETCH_INSTRUCTIONS=y
-CONFIG_SPIRAM_RODATA=y
+
+# XIP from PSRAM is deliberately OFF. It only pays off when code must keep
+# running during MSPI1 flash operations; this firmware never writes flash at
+# runtime (SD card goes through SDMMC). Leaving it on routes every I-cache and
+# rodata miss to PSRAM, where it starves the RGB LCD's ~62 MB/s bounce-buffer
+# refill and produces torn/sheared scanlines.
+# CONFIG_SPIRAM_XIP_FROM_PSRAM is not set
+# CONFIG_SPIRAM_FETCH_INSTRUCTIONS is not set
+# CONFIG_SPIRAM_RODATA is not set
 
 CONFIG_FREERTOS_HZ=1000
 CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
+# Larger caches: fewer misses reaching PSRAM, leaving bandwidth for LCD DMA.
+CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
+CONFIG_ESP32S3_DATA_CACHE_64KB=y
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 
 # Serial Monitor Configuration
