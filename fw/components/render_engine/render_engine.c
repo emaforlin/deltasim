@@ -212,26 +212,33 @@ void render_cb_led_strip(render_target_t target, const char *text) {
 
 int render_engine_poll_telemetry(render_engine_t *engine) {
 	int updated = 0;
+	uint32_t dirty = telemetry_consumer_take_dirty();
 
-	if (telemetry_consumer_has_new_dashboard()) {
+	if (dirty & DIRTY_POWERTRAIN) {
 		telemetry_powertrain_t pt;
 		if (telemetry_consumer_get_powertrain(&pt)) {
 			render_engine_update(engine, TELEM_PKT_POWERTRAIN, &pt);
 			updated++;
 		}
+	}
 
+	if (dirty & DIRTY_ELECTRONICS) {
 		telemetry_electronics_t el;
 		if (telemetry_consumer_get_electronics(&el)) {
 			render_engine_update(engine, TELEM_PKT_ELECTRONICS, &el);
 			updated++;
 		}
+	}
 
-		telemetry_session_id_t sid;
-		if (telemetry_consumer_get_session_id(&sid)) {
-			render_engine_update(engine, TELEM_PKT_SESSION_ID, &sid);
+	if (dirty & DIRTY_SESSION) {
+		telemetry_session_t ses;
+		if (telemetry_consumer_get_session(&ses)) {
+			render_engine_update(engine, TELEM_PKT_SESSION, &ses);
 			updated++;
 		}
+	}
 
+	if (dirty & DIRTY_TYRES) {
 		telemetry_tyres_t ty;
 		if (telemetry_consumer_get_tyres(&ty)) {
 			render_engine_update(engine, TELEM_PKT_TYRES, &ty);
@@ -239,10 +246,10 @@ int render_engine_poll_telemetry(render_engine_t *engine) {
 		}
 	}
 
-	if (telemetry_consumer_has_new_timing()) {
-		telemetry_session_t ses;
-		if (telemetry_consumer_get_session(&ses)) {
-			render_engine_update(engine, TELEM_PKT_SESSION, &ses);
+	if (dirty & DIRTY_SESSION_INFO) {
+		telemetry_session_id_t sid;
+		if (telemetry_consumer_get_session_id(&sid)) {
+			render_engine_update(engine, TELEM_PKT_SESSION_ID, &sid);
 			updated++;
 		}
 	}
