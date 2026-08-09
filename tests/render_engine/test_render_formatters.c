@@ -47,10 +47,10 @@ void test_lookup_powertrain_throttle(void) {
 /* ── Binding lookup: session fields ────────────────────────────────────── */
 
 void test_lookup_session_current_lap_time(void) {
-	const render_binding_entry_t *e = render_binding_lookup("session.current_lap_time_ms");
+	const render_binding_entry_t *e = render_binding_lookup("session.current_lap_time");
 	TEST_ASSERT_NOT_NULL(e);
 	TEST_ASSERT_EQUAL(TELEM_PKT_SESSION, e->packet_type);
-	TEST_ASSERT_EQUAL_PTR(fmt_uint32, e->formatter);
+	TEST_ASSERT_EQUAL_PTR(fmt_time, e->formatter);
 	TEST_ASSERT_EQUAL(offsetof(telemetry_session_t, current_lap_time_ms), e->field_offset);
 }
 
@@ -58,7 +58,7 @@ void test_lookup_session_position(void) {
 	const render_binding_entry_t *e = render_binding_lookup("session.position");
 	TEST_ASSERT_NOT_NULL(e);
 	TEST_ASSERT_EQUAL(TELEM_PKT_SESSION, e->packet_type);
-	TEST_ASSERT_EQUAL_PTR(fmt_int16, e->formatter);
+	TEST_ASSERT_EQUAL_PTR(fmt_uint16, e->formatter);
 }
 
 /* ── Binding lookup: electronics fields ────────────────────────────────── */

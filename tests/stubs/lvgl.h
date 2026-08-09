@@ -57,6 +57,13 @@ static inline lv_obj_t *lv_obj_get_child(lv_obj_t *o, int32_t idx) { (void)o; (v
 /* Screen ownership: tests treat every object as its own screen unless they
  * set `parent` explicitly, so bindings can be attributed without a real tree. */
 static inline lv_obj_t *lv_obj_get_screen(lv_obj_t *o) { return (o && o->parent) ? o->parent : o; }
-static inline lv_obj_t *lv_screen_active(void) { return NULL; }
+
+/* Active screen. render_engine_update() skips bindings that do not sit on it,
+ * so tests must be able to choose one. The storage lives in lvgl_stub.c: a
+ * `static` here would give every translation unit its own copy, and the test
+ * would be setting a different variable from the one the engine reads. */
+extern lv_obj_t *lv_stub_active_screen;
+static inline void lv_screen_load(lv_obj_t *scr) { lv_stub_active_screen = scr; }
+static inline lv_obj_t *lv_screen_active(void) { return lv_stub_active_screen; }
 
 #endif /* LVGL_STUB_H */
