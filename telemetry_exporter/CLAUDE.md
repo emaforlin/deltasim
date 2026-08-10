@@ -55,9 +55,13 @@ Game (shared memory)
 ## Usage
 
 ```
-telemetry_exporter [--game acc|iracing] [--record <path.trec>] [--dump-vars]
+telemetry_exporter [--port <COMn>] [--game acc|iracing] [--record <path.trec>] [--dump-vars]
 ```
 
+`--port` names the COM port the dashboard is on (`--port COM5`); `main.cpp`
+prepends the `\\.\` device prefix so ports above COM9 resolve, and opens it at
+115200 baud to match `fw/main/main.c`. Without it no `Serial` is constructed and
+nothing is transmitted.
 Without `--game`, whichever simulator is already running is autodetected.
 `--dump-vars` prints iRacing's telemetry variable table and exits — the set of
 variables depends on the car being driven, so this is how you find out what a

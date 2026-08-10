@@ -43,4 +43,6 @@ target_link_libraries(telemetry_exporter
     iracing_provider
     core
     telemetry_packer
+    serial
+    recorder
 )

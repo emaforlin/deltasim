@@ -21,9 +21,14 @@ cmake --build build
 ## Usage
 
 ```bash
-telemetry_exporter [--game acc|iracing] [--record <path.trec>] [--dump-vars]
+telemetry_exporter [--port <COMn>] [--game acc|iracing] [--record <path.trec>] [--dump-vars]
 ```
 
+- `--port` — COM port the dashboard is on, e.g. `--port COM5`. The `\\.\` device
+  prefix is added for you, so ports above COM9 work by name. Omit it to run
+  without a dashboard attached — only useful together with `--record`. The port
+  is opened at 115200 baud to match the firmware, and a port that won't open is
+  a fatal error.
 - `--game` — which simulator to read from. Omit it to autodetect whichever one is
   already running.
 - `--record` — capture every packet built to a file, replayable with

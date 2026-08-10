@@ -1,13 +1,16 @@
 
+#include <cctype>
 #include <chrono>
 #include <cstring>
 #include <iostream>
 #include <memory>
+#include <string>
 #include <thread>
 
 #include "acc_provider.h"
 #include "iracing_provider.h"
 #include "recorder/recorder.h"
+#include "serial/serial.h"
 #include "telemetry_provider.h"
 
 namespace {
@@ -23,16 +26,24 @@ constexpr int kDisconnectReportTicks = 60;
 /* How long --dump-vars waits for the sim to publish its first frame. */
 constexpr int kDumpVarsTimeoutTicks = 300;
 
+/* Fixed on the firmware side (fw/main/main.c), so there is nothing to negotiate. */
+constexpr uint32_t kSerialBaud = 115200;
+
 struct Options {
     const char* record_path = nullptr;
     const char* game = nullptr;  // "acc" | "iracing"; null means autodetect
     bool dump_vars = false;
+    const char* port = nullptr;
     bool valid = true;
 };
 
 void PrintUsage() {
-    std::cout << "Usage: telemetry_exporter [--game acc|iracing] [--record <path.trec>] [--dump-vars]\n"
+    std::cout << "Usage: telemetry_exporter [--port <COMn>] [--game acc|iracing] [--record <path.trec>] "
+                 "[--dump-vars]\n"
                  "\n"
+                 "  --port    COM port the dashboard is on, e.g. COM5. The \\\\.\\ prefix is\n"
+                 "            added for you. Omit it to run without a dashboard attached,\n"
+                 "            which is only useful together with --record.\n"
                  "  --game    Which simulator to read from. Omit to autodetect: the first\n"
                  "            one whose shared memory is available wins.\n"
                  "  --record  Capture every packet built to a .trec file, replayable with\n"
@@ -41,6 +52,31 @@ void PrintUsage() {
                  "            Print iRacing's telemetry variable table and exit. The set of\n"
                  "            variables depends on the car, so this is how you find out what\n"
                  "            a given car actually publishes.\n";
+}
+
+/**
+ * Turns a port name into something CreateFile() accepts.
+ *
+ * "COM1".."COM9" happen to open as-is, but COM10 and above only resolve through
+ * the \\.\ device namespace, so everything gets the prefix and the caller can
+ * type the port the way Device Manager shows it. An already-prefixed name (or a
+ * path to anything else) is passed through untouched.
+ */
+std::string NormalizePortName(const char* port) {
+    std::string name(port);
+
+    if (name.rfind("\\\\.\\", 0) == 0) {
+        return name;
+    }
+
+    const bool looks_like_com = name.size() > 3 && std::toupper(static_cast<unsigned char>(name[0])) == 'C' &&
+                                std::toupper(static_cast<unsigned char>(name[1])) == 'O' &&
+                                std::toupper(static_cast<unsigned char>(name[2])) == 'M';
+    if (looks_like_com) {
+        return "\\\\.\\" + name;
+    }
+
+    return name;
 }
 
 Options ParseArgs(int argc, char** argv) {
@@ -53,6 +89,8 @@ Options ParseArgs(int argc, char** argv) {
             opts.record_path = argv[++i];
         } else if (std::strcmp(argv[i], "--game") == 0 && has_value) {
             opts.game = argv[++i];
+        } else if (std::strcmp(argv[i], "--port") == 0 && has_value) {
+            opts.port = argv[++i];
         } else if (std::strcmp(argv[i], "--dump-vars") == 0) {
             opts.dump_vars = true;
         } else {
@@ -166,13 +204,24 @@ int main(int argc, char** argv) {
         }
     }
 
-    // Serial serial("\\\\.\\COM5", 115200);
-    // if (!serial.isOpen()) {
-    //   std::cerr << "Failed to open serial port" << std::endl;
-    // }
-    // TelemetryProvider telemetry(game.get(), &serial, recorder.get());
+    /* Without --port nothing is transmitted; that only makes sense while
+     * recording, so say so rather than looking like a silent success. A port
+     * that was asked for but won't open is fatal — there is no reconnect logic,
+     * so the run would produce nothing. */
+    std::unique_ptr<Serial> serial;
+    if (opts.port) {
+        const std::string port = NormalizePortName(opts.port);
+        serial = std::make_unique<Serial>(port.c_str(), kSerialBaud);
+        if (!serial->isOpen()) {
+            std::cerr << "Failed to open serial port " << port << " at " << kSerialBaud << " baud." << std::endl;
+            return 1;
+        }
+        std::cout << "Sending telemetry to " << port << " at " << kSerialBaud << " baud." << std::endl;
+    } else if (!recorder) {
+        std::cout << "No --port given: telemetry will be read but not sent anywhere." << std::endl;
+    }
 
-    TelemetryProvider telemetry(game.get(), nullptr, recorder.get());  // Use &serial when ready
+    TelemetryProvider telemetry(game.get(), serial.get(), recorder.get());
 
     std::cout << "Reading telemetry... (Ctrl-C to stop)" << std::endl;
 
