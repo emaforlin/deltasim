@@ -95,8 +95,11 @@ void uart_task(void *pvParameters) {
 			last_stats_time = now;
 		}
 
-		// Yield to allow IDLE task to run and reset watchdog
-		vTaskDelay(pdMS_TO_TICKS(1));
+		/* Yield to allow IDLE task to run and reset watchdog. 5 ms rather than 1
+		 * cuts wake-ups 5x while staying far inside the RX buffer's headroom:
+		 * 115200 baud is ~11.5 B/ms, so ~58 bytes accumulate per period against
+		 * a 512-byte driver buffer. */
+		vTaskDelay(pdMS_TO_TICKS(5));
 	}
 	// Free the buffer and uninstall driver if the task ends (e.g., via a
 	// condition)
@@ -149,6 +152,10 @@ static void sd_print_directory(const char *path) {
 void app_main(void) {
 	esp_log_level_set("*", ESP_LOG_DEBUG);
 
+	// 0. Telemetry parser state + ctx mutex. Must run before any task or the
+	//    render loop touches the consumer API.
+	telemetry_consumer_init();
+
 	// 1. Initialize hardware peripherals
 	ESP_LOGI(TAG, "Initializing I2C and IO expander...");
 	DEV_I2C_Init();
@@ -177,7 +184,7 @@ void app_main(void) {
 	render_engine_init(&render);
 
 	static skin_engine_t skin;
-	skin_engine_init(&skin, &render, "/sdcard/skins/mvp");
+	skin_engine_init(&skin, &render, "/sdcard/skins/test_skin");
 
 	if (sd_ok) {
 		if (skin_engine_load_assets(&skin) != ESP_OK) {
@@ -222,12 +229,18 @@ void app_main(void) {
 	render_engine_dump_bindings(&render);
 	ESP_LOGI(TAG, "Initialization complete — entering render loop");
 
-	xTaskCreate(uart_task, "uart_rx", UART_TASK_STACK_SIZE, NULL, 5, NULL);
+	/* Pinned to Core 1, alongside the LVGL task. app_main runs on Core 0, so the
+	 * RGB panel's bounce-buffer refill ISR is registered there too; that ISR has
+	 * a hard per-block deadline and starving it produces torn scanlines. Keeping
+	 * the UART parser off Core 0 leaves that core to the refill and this loop. */
+	xTaskCreatePinnedToCore(uart_task, "uart_rx", UART_TASK_STACK_SIZE, NULL, 5, NULL, 1);
 
 	while (1) {
 		lvgl_port_lock(-1);
 		render_engine_poll_telemetry(&render);
 		lvgl_port_unlock();
-		vTaskDelay(pdMS_TO_TICKS(10));
+		/* The panel refreshes at ~33.7 Hz (~29.7 ms); polling faster than that
+		 * only burns PSRAM bandwidth the LCD DMA needs, with no visible gain. */
+		vTaskDelay(pdMS_TO_TICKS(30));
 	}
 }
