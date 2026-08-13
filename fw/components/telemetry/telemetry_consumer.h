@@ -32,6 +32,7 @@ typedef enum {
 	TELEM_ERR_CRC,			/**< CRC mismatch — packet discarded       */
 	TELEM_ERR_OVERFLOW,		/**< Payload length exceeds max             */
 	TELEM_ERR_UNKNOWN_TYPE, /**< Valid frame but unrecognized type      */
+	TELEM_ERR_BAD_PAYLOAD,	/**< Valid frame, payload too short to decode */
 } telemetry_status_t;
 
 /* Dirty bits - one per group; OR'd into the mask when the packet arrives. */
@@ -74,7 +75,23 @@ typedef struct {
 	/* General stats */
 	uint32_t packets_received;
 	uint32_t packets_errors;
+
+	/* System command stats */
+	uint32_t commands_queued;	 /**< Accepted and enqueued                  */
+	uint32_t commands_dropped;	 /**< Rejected because the queue was full    */
+	uint32_t commands_duplicate; /**< Dropped as a repeat of (cmd, seq)      */
 } telemetry_snapshot_t;
+
+/* ── System command queue ──────────────────────────────────────────────
+ * There is deliberately NO dirty bit for TELEM_PKT_SYSTEM. Every other
+ * group is idempotent state — latest-wins, and re-applying it is free —
+ * but a command is an event that happens once. A snapshot slot plus a
+ * dirty bit would collapse two commands arriving inside one poll window
+ * (30 ms in firmware, 10 ms in the simulation, against a ~0.6 ms command
+ * frame at 115200 baud) into one, silently. Hence a FIFO.               */
+
+#define TELEM_CMD_QUEUE_DEPTH 8 /* 8 × 43 B = 344 B, statically allocated */
+#define TELEM_CMD_DEDUPE_HISTORY 4 /* accepted (cmd, seq) pairs remembered */
 
 /* ── Public API ───────────────────────────────────────────────────────── */
 
@@ -144,6 +161,22 @@ bool telemetry_consumer_get_session_id(telemetry_session_id_t *out);
  *         packet has been received yet.
  */
 bool telemetry_consumer_get_tyres(telemetry_tyres_t *out);
+
+/**
+ * @brief  Dequeue the oldest pending system command (FIFO order).
+ * @param  out  Destination (must not be NULL). Untouched when the queue
+ *              is empty.
+ * @return true if a command was dequeued, false if the queue is empty.
+ *
+ * Commands are events, not state: unlike every other packet group they are
+ * queued rather than latched, so two commands received inside one poll
+ * window are both delivered, in arrival order. Drain in a loop until this
+ * returns false.
+ *
+ * The parser enqueues; it never executes. Callers drain from the thread
+ * that owns the UI, since every action a command triggers is an LVGL call.
+ */
+bool telemetry_consumer_take_command(telemetry_command_t *out);
 
 #ifdef __cplusplus
 }

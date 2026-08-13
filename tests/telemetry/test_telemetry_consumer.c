@@ -6,6 +6,7 @@
 #include "telemetry_consumer.h"
 #include "telemetry_protocol.h"
 #include "unity.h"
+#include <stddef.h>
 #include <string.h>
 
 void setUp(void) { telemetry_consumer_init(); }
@@ -13,7 +14,7 @@ void tearDown(void) {}
 
 /* ── Helpers ───────────────────────────────────────────────────────────── */
 
-static void feed_packet(uint8_t type, const void *payload, uint8_t len) {
+static telemetry_status_t feed_packet(uint8_t type, const void *payload, uint8_t len) {
 	telemetry_consumer_feed_byte(TELEMETRY_START_BYTE_1);
 	telemetry_consumer_feed_byte(TELEMETRY_START_BYTE_2);
 	telemetry_consumer_feed_byte(type);
@@ -32,8 +33,21 @@ static void feed_packet(uint8_t type, const void *payload, uint8_t len) {
 		memcpy(&crc_buf[2], payload, len);
 	}
 	uint8_t crc = telemetry_crc8(crc_buf, 2 + len);
-	telemetry_consumer_feed_byte(crc);
+	return telemetry_consumer_feed_byte(crc);
 }
+
+/* Build and feed a TELEM_PKT_SYSTEM frame: [CMD][SEQ][ARGS…] */
+static telemetry_status_t feed_command(uint8_t cmd, uint8_t seq, const uint8_t *args, uint8_t arg_len) {
+	uint8_t payload[TELEMETRY_MAX_PAYLOAD];
+	payload[0] = cmd;
+	payload[1] = seq;
+	if (arg_len > 0) {
+		memcpy(&payload[TELEM_CMD_HEADER_SIZE], args, arg_len);
+	}
+	return feed_packet(TELEM_PKT_SYSTEM, payload, (uint8_t)(TELEM_CMD_HEADER_SIZE + arg_len));
+}
+
+static telemetry_status_t feed_command_no_args(uint8_t cmd, uint8_t seq) { return feed_command(cmd, seq, NULL, 0); }
 
 /* ── Tests: session dispatch ───────────────────────────────────────────── */
 
@@ -157,6 +171,184 @@ void test_snapshot_update_counts(void) {
 	TEST_ASSERT_EQUAL_UINT32(1, snap->electronics_update_count);
 }
 
+/* ── Tests: system command FIFO ────────────────────────────────────────── */
+
+void test_command_queue_preserves_fifo_order(void) {
+	const uint8_t arg_a = 2, arg_b = 1;
+	feed_command(SYS_CMD_SET_SCREEN, 1, &arg_a, 1);
+	feed_command(SYS_CMD_DEBUG_OVERLAY, 2, &arg_b, 1);
+	feed_command_no_args(SYS_CMD_RELOAD_SKIN, 3);
+
+	telemetry_command_t cmd = {0};
+
+	TEST_ASSERT_TRUE(telemetry_consumer_take_command(&cmd));
+	TEST_ASSERT_EQUAL_UINT8(SYS_CMD_SET_SCREEN, cmd.command);
+	TEST_ASSERT_EQUAL_UINT8(1, cmd.seq);
+	TEST_ASSERT_EQUAL_UINT8(1, cmd.arg_len);
+	TEST_ASSERT_EQUAL_UINT8(2, cmd.args[0]);
+
+	TEST_ASSERT_TRUE(telemetry_consumer_take_command(&cmd));
+	TEST_ASSERT_EQUAL_UINT8(SYS_CMD_DEBUG_OVERLAY, cmd.command);
+	TEST_ASSERT_EQUAL_UINT8(1, cmd.args[0]);
+
+	TEST_ASSERT_TRUE(telemetry_consumer_take_command(&cmd));
+	TEST_ASSERT_EQUAL_UINT8(SYS_CMD_RELOAD_SKIN, cmd.command);
+	TEST_ASSERT_EQUAL_UINT8(0, cmd.arg_len);
+
+	TEST_ASSERT_FALSE(telemetry_consumer_take_command(&cmd));
+}
+
+/* The failure the FIFO exists to prevent: a snapshot slot would keep only
+ * the second of two commands that arrive between two drains. */
+void test_two_commands_in_one_poll_window_both_survive(void) {
+	const uint8_t skin_arg = 0;
+	feed_command(SYS_CMD_SET_SKIN, 10, &skin_arg, 1);
+	feed_command(SYS_CMD_SET_SCREEN, 11, &skin_arg, 1);
+
+	telemetry_command_t cmd = {0};
+	TEST_ASSERT_TRUE(telemetry_consumer_take_command(&cmd));
+	TEST_ASSERT_EQUAL_UINT8(SYS_CMD_SET_SKIN, cmd.command);
+	TEST_ASSERT_TRUE(telemetry_consumer_take_command(&cmd));
+	TEST_ASSERT_EQUAL_UINT8(SYS_CMD_SET_SCREEN, cmd.command);
+
+	const telemetry_snapshot_t *snap = telemetry_consumer_get_snapshot();
+	TEST_ASSERT_EQUAL_UINT32(2, snap->commands_queued);
+}
+
+void test_command_queue_overflow_drops_newest(void) {
+	for (uint8_t i = 0; i < TELEM_CMD_QUEUE_DEPTH; i++) {
+		feed_command_no_args(SYS_CMD_SET_SCREEN, i);
+	}
+	/* One past capacity — the newest is dropped, the queued ones survive. */
+	feed_command_no_args(SYS_CMD_SET_SCREEN, TELEM_CMD_QUEUE_DEPTH);
+
+	const telemetry_snapshot_t *snap = telemetry_consumer_get_snapshot();
+	TEST_ASSERT_EQUAL_UINT32(TELEM_CMD_QUEUE_DEPTH, snap->commands_queued);
+	TEST_ASSERT_EQUAL_UINT32(1, snap->commands_dropped);
+
+	telemetry_command_t cmd = {0};
+	for (uint8_t i = 0; i < TELEM_CMD_QUEUE_DEPTH; i++) {
+		TEST_ASSERT_TRUE(telemetry_consumer_take_command(&cmd));
+		TEST_ASSERT_EQUAL_UINT8(i, cmd.seq);
+	}
+	TEST_ASSERT_FALSE(telemetry_consumer_take_command(&cmd));
+
+	/* The parser must still be in sync after the drop. */
+	telemetry_powertrain_t pt = {0};
+	pt.rpm = 7200;
+	TEST_ASSERT_EQUAL(TELEM_PACKET_READY, feed_packet(TELEM_PKT_POWERTRAIN, &pt, sizeof(pt)));
+	telemetry_powertrain_t out = {0};
+	TEST_ASSERT_TRUE(telemetry_consumer_get_powertrain(&out));
+	TEST_ASSERT_EQUAL_UINT16(7200, out.rpm);
+}
+
+/* No ACK path, so the host sends each frame 2-3 times. */
+void test_command_repeat_executes_once(void) {
+	const uint8_t delta = 1;
+	for (int i = 0; i < 3; i++) {
+		feed_command(SYS_CMD_CYCLE_SCREEN, 7, &delta, 1);
+	}
+
+	telemetry_command_t cmd = {0};
+	TEST_ASSERT_TRUE(telemetry_consumer_take_command(&cmd));
+	TEST_ASSERT_EQUAL_UINT8(SYS_CMD_CYCLE_SCREEN, cmd.command);
+	TEST_ASSERT_FALSE(telemetry_consumer_take_command(&cmd));
+
+	const telemetry_snapshot_t *snap = telemetry_consumer_get_snapshot();
+	TEST_ASSERT_EQUAL_UINT32(2, snap->commands_duplicate);
+}
+
+/* Interleaved repeats — the case a single-slot dedupe memory fails. */
+void test_command_dedupe_survives_interleaved_repeats(void) {
+	for (int i = 0; i < 2; i++) {
+		feed_command_no_args(SYS_CMD_CYCLE_SCREEN, 1);
+		feed_command_no_args(SYS_CMD_DEBUG_OVERLAY, 1);
+	}
+
+	telemetry_command_t cmd = {0};
+	TEST_ASSERT_TRUE(telemetry_consumer_take_command(&cmd));
+	TEST_ASSERT_EQUAL_UINT8(SYS_CMD_CYCLE_SCREEN, cmd.command);
+	TEST_ASSERT_TRUE(telemetry_consumer_take_command(&cmd));
+	TEST_ASSERT_EQUAL_UINT8(SYS_CMD_DEBUG_OVERLAY, cmd.command);
+	TEST_ASSERT_FALSE(telemetry_consumer_take_command(&cmd));
+}
+
+/* A different SEQ is a different command, even for the same opcode. */
+void test_command_same_opcode_new_seq_is_accepted(void) {
+	feed_command_no_args(SYS_CMD_CYCLE_SCREEN, 1);
+	feed_command_no_args(SYS_CMD_CYCLE_SCREEN, 2);
+
+	telemetry_command_t cmd = {0};
+	TEST_ASSERT_TRUE(telemetry_consumer_take_command(&cmd));
+	TEST_ASSERT_EQUAL_UINT8(1, cmd.seq);
+	TEST_ASSERT_TRUE(telemetry_consumer_take_command(&cmd));
+	TEST_ASSERT_EQUAL_UINT8(2, cmd.seq);
+}
+
+/* A dropped command must not be remembered as accepted, or the retransmit
+ * that exists to recover it would be discarded as a duplicate. */
+void test_dropped_command_can_be_retried(void) {
+	for (uint8_t i = 0; i < TELEM_CMD_QUEUE_DEPTH; i++) {
+		feed_command_no_args(SYS_CMD_SET_SCREEN, i);
+	}
+	feed_command_no_args(SYS_CMD_REBOOT, 99); /* dropped: queue full */
+
+	telemetry_command_t cmd = {0};
+	while (telemetry_consumer_take_command(&cmd)) {
+		/* drain */
+	}
+
+	feed_command_no_args(SYS_CMD_REBOOT, 99); /* host retransmit */
+	TEST_ASSERT_TRUE(telemetry_consumer_take_command(&cmd));
+	TEST_ASSERT_EQUAL_UINT8(SYS_CMD_REBOOT, cmd.command);
+	TEST_ASSERT_EQUAL_UINT8(99, cmd.seq);
+}
+
+void test_command_short_payload_rejected(void) {
+	uint8_t payload[1] = {SYS_CMD_SET_SCREEN}; /* LEN = 1: no SEQ byte */
+	TEST_ASSERT_EQUAL(TELEM_ERR_BAD_PAYLOAD, feed_packet(TELEM_PKT_SYSTEM, payload, 1));
+
+	telemetry_command_t cmd = {0};
+	TEST_ASSERT_FALSE(telemetry_consumer_take_command(&cmd));
+
+	const telemetry_snapshot_t *snap = telemetry_consumer_get_snapshot();
+	TEST_ASSERT_EQUAL_UINT32(0, snap->commands_queued);
+	TEST_ASSERT_EQUAL_UINT32(1, snap->packets_errors);
+}
+
+void test_command_args_are_truncated(void) {
+	uint8_t args[TELEM_CMD_MAX_ARGS + 1];
+	for (size_t i = 0; i < sizeof(args); i++) {
+		args[i] = (uint8_t)i;
+	}
+	feed_command(SYS_CMD_SET_SKIN, 4, args, (uint8_t)sizeof(args));
+
+	telemetry_command_t cmd = {0};
+	TEST_ASSERT_TRUE(telemetry_consumer_take_command(&cmd));
+	TEST_ASSERT_EQUAL_UINT8(TELEM_CMD_MAX_ARGS, cmd.arg_len);
+	TEST_ASSERT_EQUAL_UINT8_ARRAY(args, cmd.args, TELEM_CMD_MAX_ARGS);
+}
+
+void test_take_command_on_empty_queue_leaves_output_untouched(void) {
+	telemetry_command_t cmd = {0};
+	cmd.command = 0xEE;
+	cmd.seq = 0xEE;
+	TEST_ASSERT_FALSE(telemetry_consumer_take_command(&cmd));
+	TEST_ASSERT_EQUAL_UINT8(0xEE, cmd.command);
+	TEST_ASSERT_EQUAL_UINT8(0xEE, cmd.seq);
+	TEST_ASSERT_FALSE(telemetry_consumer_take_command(NULL));
+}
+
+void test_init_clears_pending_commands(void) {
+	feed_command_no_args(SYS_CMD_SET_SCREEN, 1);
+	feed_command_no_args(SYS_CMD_SET_SCREEN, 2);
+
+	telemetry_consumer_init();
+
+	telemetry_command_t cmd = {0};
+	TEST_ASSERT_FALSE(telemetry_consumer_take_command(&cmd));
+}
+
 /* ── Main ──────────────────────────────────────────────────────────────── */
 
 int main(void) {
@@ -169,6 +361,18 @@ int main(void) {
 	RUN_TEST(test_powertrain_still_dispatched);
 	RUN_TEST(test_unknown_type_returns_error);
 	RUN_TEST(test_snapshot_update_counts);
+
+	RUN_TEST(test_command_queue_preserves_fifo_order);
+	RUN_TEST(test_two_commands_in_one_poll_window_both_survive);
+	RUN_TEST(test_command_queue_overflow_drops_newest);
+	RUN_TEST(test_command_repeat_executes_once);
+	RUN_TEST(test_command_dedupe_survives_interleaved_repeats);
+	RUN_TEST(test_command_same_opcode_new_seq_is_accepted);
+	RUN_TEST(test_dropped_command_can_be_retried);
+	RUN_TEST(test_command_short_payload_rejected);
+	RUN_TEST(test_command_args_are_truncated);
+	RUN_TEST(test_take_command_on_empty_queue_leaves_output_untouched);
+	RUN_TEST(test_init_clears_pending_commands);
 
 	return UNITY_END();
 }

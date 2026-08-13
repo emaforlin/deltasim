@@ -40,6 +40,7 @@ typedef enum {
 	TELEM_PKT_ELECTRONICS = 0x03, /**< TC, ABS, setup, limits          */
 	TELEM_PKT_TYRES = 0x04,		  /**< Tyre pressures, temps, compounds */
 	TELEM_PKT_SESSION_ID = 0x05,  /**< Track name, car model */
+	TELEM_PKT_SYSTEM = 0x10,	  /**< System control packet */
 	TELEM_PKT_HEARTBEAT = 0xFE,	  /**< Keep-alive, zero-length payload */
 } telemetry_packet_type_t;
 
@@ -104,6 +105,50 @@ typedef struct __attribute__((packed)) {
 	uint8_t session_type;
 } telemetry_session_id_t;
 
+/* ── Payload: System command (TELEM_PKT_SYSTEM) ───────────────────────── */
+/*  ┌─────────┬─────┬──────────────┐
+ *  │ COMMAND │ SEQ │ ARGS(0..40)  │      arg count = LEN - 2
+ *  └─────────┴─────┴──────────────┘                                      *
+ *
+ * There is no separate arg-length byte: two sources for the same number is
+ * a disagreement waiting to happen, and the framing layer already validates
+ * LENGTH against TELEMETRY_MAX_PAYLOAD.
+ *
+ * SEQ exists because there is no ACK path — the host repeats a command frame
+ * 2-3 times and the consumer drops repeats of an already-accepted
+ * (COMMAND, SEQ) pair. Absolute commands (SET_SCREEN 2) would survive
+ * re-application anyway; relative ones (CYCLE_SCREEN +1) would not.        */
+
+#define TELEM_CMD_HEADER_SIZE 2 /* COMMAND + SEQ */
+#define TELEM_CMD_MAX_ARGS 40	/* SET_SKIN needs 32; 2+40 fits MAX_PAYLOAD */
+
+typedef enum {
+	SYS_CMD_NOP = 0x00,
+	SYS_CMD_SET_SCREEN = 0x01,	 /* u8  index, 0-based        */
+	SYS_CMD_CYCLE_SCREEN = 0x02, /* i8  delta, wraps          */
+	SYS_CMD_SET_SKIN = 0x03,	 /* char[1..32], NUL-padded   */
+	SYS_CMD_RELOAD_SKIN = 0x04,
+	SYS_CMD_SET_BACKLIGHT = 0x05, /* u8  0..100 percent        */
+	SYS_CMD_DEBUG_OVERLAY = 0x06, /* u8  0=hide 1=show 2=toggle*/
+	SYS_CMD_REBOOT = 0x7F,
+} system_cmd_ops_t;
+
+/* Wire layout, as it appears in the packet payload. */
+typedef struct __attribute__((packed)) {
+	uint8_t command;
+	uint8_t seq;
+	uint8_t args[TELEM_CMD_MAX_ARGS];
+} telemetry_system_command_t;
+
+/* Queue element: decoded, never transmitted, so `arg_len` is carried
+ * explicitly (the wire derives it from LEN) and no packing is needed. */
+typedef struct {
+	uint8_t command;
+	uint8_t seq;
+	uint8_t arg_len; /* 0..TELEM_CMD_MAX_ARGS */
+	uint8_t args[TELEM_CMD_MAX_ARGS];
+} telemetry_command_t;
+
 #ifdef __cplusplus
 #define TELEMETRY_STATIC_ASSERT(cond, msg) static_assert(cond, msg)
 #else
@@ -115,6 +160,12 @@ TELEMETRY_STATIC_ASSERT(sizeof(telemetry_session_t) <= TELEMETRY_MAX_PAYLOAD, "s
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_electronics_t) <= TELEMETRY_MAX_PAYLOAD, "electronics payload too large");
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_tyres_t) <= TELEMETRY_MAX_PAYLOAD, "tyres payload too large");
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_session_id_t) <= TELEMETRY_MAX_PAYLOAD, "session id payload too large");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_system_command_t) <= TELEMETRY_MAX_PAYLOAD,
+						"system command payload too large");
+/* Keeps TELEM_CMD_HEADER_SIZE honest: arg_len is derived as LENGTH minus it,
+ * so a field added to the wire struct must be reflected here too. */
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_system_command_t) == TELEM_CMD_HEADER_SIZE + TELEM_CMD_MAX_ARGS,
+						"system command header size out of sync with wire struct");
 
 /* ── Raw packet structure (used internally by parser) ─────────────────── */
 typedef struct {
