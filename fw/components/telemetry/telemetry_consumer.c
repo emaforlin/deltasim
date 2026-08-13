@@ -64,9 +64,7 @@ typedef enum {
 } parser_state_t;
 
 /* ── System command queue ─────────────────────────────────────────────
- * A plain ring rather than a FreeRTOS queue: the consumer is dual-platform
- * (FreeRTOS on target, pthreads on desktop and under host tests), so a
- * statically allocated buffer guarded by the ctx_mutex the parser already
+ * A plain ring, statically allocated buffer guarded by the ctx_mutex the parser already
  * takes needs no new abstraction and no second lock.
  *
  * `recent` is the dedupe window. There is no ACK path, so the host repeats
