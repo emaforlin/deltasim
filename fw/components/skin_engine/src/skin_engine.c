@@ -25,8 +25,7 @@
 
 static const char *TAG = "SKIN_ENGINE";
 
-esp_err_t skin_engine_init(skin_engine_t *engine, render_engine_t *render,
-						   const char *skin_dir) {
+esp_err_t skin_engine_init(skin_engine_t *engine, render_engine_t *render, const char *skin_dir) {
 	if (!engine || !render || !skin_dir) {
 		return ESP_ERR_INVALID_ARG;
 	}
@@ -64,8 +63,7 @@ void skin_engine_unload(skin_engine_t *engine) {
  * If @p path already appears in the registry the existing index is returned
  * and no new entry is created.  Returns -1 when the registry is full.
  */
-static int engine_ensure_asset(skin_engine_t *engine, const char *path,
-							   skin_asset_type_t type) {
+static int engine_ensure_asset(skin_engine_t *engine, const char *path, skin_asset_type_t type) {
 	if (!path || path[0] == '\0') {
 		return -1;
 	}
@@ -87,8 +85,7 @@ static int engine_ensure_asset(skin_engine_t *engine, const char *path,
 		return -1;
 	}
 
-	esp_err_t err = skin_asset_load(engine->skin_dir, path, type,
-									&engine->assets[engine->asset_count]);
+	esp_err_t err = skin_asset_load(engine->skin_dir, path, type, &engine->assets[engine->asset_count]);
 	if (err != ESP_OK) {
 		ESP_LOGE(TAG, "Failed to load asset '%s': 0x%x", path, err);
 		return -1;
@@ -161,26 +158,20 @@ esp_err_t skin_engine_load_assets(skin_engine_t *engine) {
 		return ESP_FAIL;
 	}
 
-	ESP_LOGI(TAG, "Parsed skin '%s': %u screen(s)", desc->name,
-			 desc->screen_count);
+	ESP_LOGI(TAG, "Parsed skin '%s': %u screen(s)", desc->name, desc->screen_count);
 
 	/* Scan widgets and load unique assets into PSRAM. */
 	esp_err_t asset_err = ESP_OK;
 	for (uint8_t si = 0; si < desc->screen_count && asset_err == ESP_OK; si++) {
 		const skin_screen_desc_t *sc = &desc->screens[si];
-		for (uint8_t wi = 0; wi < sc->widget_count && asset_err == ESP_OK;
-			 wi++) {
+		for (uint8_t wi = 0; wi < sc->widget_count && asset_err == ESP_OK; wi++) {
 			const skin_widget_desc_t *w = &sc->widgets[wi];
-			if (w->type == SKIN_WIDGET_TYPE_LABEL &&
-				w->label.font_id[0] != '\0') {
-				if (engine_ensure_asset(engine, w->label.font_id,
-										SKIN_ASSET_FONT) < 0) {
+			if (w->type == SKIN_WIDGET_TYPE_LABEL && w->label.font_id[0] != '\0') {
+				if (engine_ensure_asset(engine, w->label.font_id, SKIN_ASSET_FONT) < 0) {
 					asset_err = ESP_FAIL;
 				}
-			} else if (w->type == SKIN_WIDGET_TYPE_IMAGE &&
-					   w->image.src[0] != '\0') {
-				if (engine_ensure_asset(engine, w->image.src,
-										SKIN_ASSET_IMAGE) < 0) {
+			} else if (w->type == SKIN_WIDGET_TYPE_IMAGE && w->image.src[0] != '\0') {
+				if (engine_ensure_asset(engine, w->image.src, SKIN_ASSET_IMAGE) < 0) {
 					asset_err = ESP_FAIL;
 				}
 			}
@@ -205,14 +196,11 @@ esp_err_t skin_engine_build_ui(skin_engine_t *engine) {
 	}
 
 	for (uint8_t i = 0; i < engine->asset_count; i++) {
-		if (engine->assets[i].base.type == SKIN_ASSET_FONT &&
-			engine->assets[i].font == NULL &&
+		if (engine->assets[i].base.type == SKIN_ASSET_FONT && engine->assets[i].font == NULL &&
 			engine->assets[i].psram_buf != NULL) {
-			engine->assets[i].font = lv_binfont_create_from_buffer(
-				engine->assets[i].psram_buf, engine->assets[i].size);
+			engine->assets[i].font = lv_binfont_create_from_buffer(engine->assets[i].psram_buf, engine->assets[i].size);
 			if (!engine->assets[i].font) {
-				ESP_LOGE(TAG, "Font init failed for '%s'",
-						 engine->assets[i].base.path);
+				ESP_LOGE(TAG, "Font init failed for '%s'", engine->assets[i].base.path);
 			} else {
 				heap_caps_free(engine->assets[i].psram_buf);
 				engine->assets[i].psram_buf = NULL;
@@ -261,28 +249,22 @@ void skin_engine_show_screen(skin_engine_t *engine, uint8_t screen_index) {
 		return;
 	}
 	lv_screen_load(engine->screens[screen_index]);
+	engine->active_screen = screen_index;
 }
 
-const lv_image_dsc_t *skin_engine_get_image(skin_engine_t *engine,
-											const char *path) {
+const lv_image_dsc_t *skin_engine_get_image(skin_engine_t *engine, const char *path) {
 	if (!engine || !path) {
 		return NULL;
 	}
 	for (uint8_t i = 0; i < engine->asset_count; i++) {
 		if (engine->assets[i].base.type == SKIN_ASSET_IMAGE &&
-			strncmp(engine->assets[i].base.path, path, SKIN_ASSET_PATH_LEN) ==
-				0) {
+			strncmp(engine->assets[i].base.path, path, SKIN_ASSET_PATH_LEN) == 0) {
 
 			/* Lazy instantiate image descriptor if needed */
-			if (engine->assets[i].img_dsc.data == NULL &&
-				engine->assets[i].psram_buf != NULL) {
-				memcpy(&engine->assets[i].img_dsc.header,
-					   engine->assets[i].psram_buf, SKIN_IMAGE_HEADER_SIZE);
-				engine->assets[i].img_dsc.data =
-					(const uint8_t *)engine->assets[i].psram_buf +
-					SKIN_IMAGE_HEADER_SIZE;
-				engine->assets[i].img_dsc.data_size =
-					engine->assets[i].size - SKIN_IMAGE_HEADER_SIZE;
+			if (engine->assets[i].img_dsc.data == NULL && engine->assets[i].psram_buf != NULL) {
+				memcpy(&engine->assets[i].img_dsc.header, engine->assets[i].psram_buf, SKIN_IMAGE_HEADER_SIZE);
+				engine->assets[i].img_dsc.data = (const uint8_t *)engine->assets[i].psram_buf + SKIN_IMAGE_HEADER_SIZE;
+				engine->assets[i].img_dsc.data_size = engine->assets[i].size - SKIN_IMAGE_HEADER_SIZE;
 			}
 			return &engine->assets[i].img_dsc;
 		}
@@ -296,8 +278,7 @@ const lv_font_t *skin_engine_get_font(skin_engine_t *engine, const char *path) {
 	}
 	for (uint8_t i = 0; i < engine->asset_count; i++) {
 		if (engine->assets[i].base.type == SKIN_ASSET_FONT &&
-			strncmp(engine->assets[i].base.path, path, SKIN_ASSET_PATH_LEN) ==
-				0) {
+			strncmp(engine->assets[i].base.path, path, SKIN_ASSET_PATH_LEN) == 0) {
 			return engine->assets[i].font;
 		}
 	}

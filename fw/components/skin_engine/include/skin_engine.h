@@ -54,9 +54,10 @@ typedef struct {
 	char skin_dir[128];		 /**< e.g. /sdcard/skins/default    */
 	lv_obj_t *screens[SKIN_MAX_SCREENS];
 	uint8_t screen_count;
+	uint8_t active_screen;
 	skin_asset_runtime_t assets[SKIN_MAX_ASSETS];
 	uint8_t asset_count;
-	skin_desc_t *desc;		 /**< Parsed descriptor between load phases */
+	skin_desc_t *desc; /**< Parsed descriptor between load phases */
 	bool loaded;
 	bool fallback_active;
 } skin_engine_t;
@@ -75,8 +76,7 @@ typedef struct {
  *                  e.g. "/sdcard/skins/default".
  * @return ESP_OK always (argument validation only).
  */
-esp_err_t skin_engine_init(skin_engine_t *engine, render_engine_t *render,
-						   const char *skin_dir);
+esp_err_t skin_engine_init(skin_engine_t *engine, render_engine_t *render, const char *skin_dir);
 
 /**
  * @brief Parse skin.json and load assets from SD into PSRAM.
@@ -131,8 +131,7 @@ void skin_engine_show_screen(skin_engine_t *engine, uint8_t screen_index);
  * @param path    The relative path to the image asset.
  * @return Pointer to the LVGL image descriptor, or NULL if not found.
  */
-const lv_image_dsc_t *skin_engine_get_image(skin_engine_t *engine,
-											const char *path);
+const lv_image_dsc_t *skin_engine_get_image(skin_engine_t *engine, const char *path);
 
 /**
  * @brief Retrieve a loaded font by its relative path ID.
@@ -142,7 +141,6 @@ const lv_image_dsc_t *skin_engine_get_image(skin_engine_t *engine,
  * @return Pointer to the LVGL font, or NULL if not found.
  */
 const lv_font_t *skin_engine_get_font(skin_engine_t *engine, const char *path);
-
 
 #ifdef __cplusplus
 }
