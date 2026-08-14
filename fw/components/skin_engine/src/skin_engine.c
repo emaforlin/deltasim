@@ -39,9 +39,20 @@ void skin_engine_unload(skin_engine_t *engine) {
 	if (!engine) {
 		return;
 	}
+	/* free assets */
 	for (uint8_t i = 0; i < engine->asset_count; i++) {
 		skin_asset_free(&engine->assets[i]);
 	}
+
+	/* clean lvgl objects */
+	for (uint8_t i = 0; i < engine->screen_count; i++) {
+		if (engine->screens[i]) {
+			lv_obj_delete(engine->screens[i]);
+			engine->screens[i] = NULL;
+		}
+	}
+
+	engine->active_screen = 0;
 	engine->asset_count = 0;
 	engine->screen_count = 0;
 	engine->loaded = false;
@@ -49,6 +60,7 @@ void skin_engine_unload(skin_engine_t *engine) {
 		free(engine->desc);
 		engine->desc = NULL;
 	}
+
 	/* fallback_active is cleared here so that a subsequent successful
 	 * skin_engine_load() starts from a clean state; it is set to true by the
 	 * (not-yet-implemented) fallback path when a built-in default skin is
@@ -219,7 +231,7 @@ esp_err_t skin_engine_build_ui(skin_engine_t *engine) {
 		skin_engine_unload(engine);
 		return ESP_FAIL;
 	}
-	lv_screen_load(engine->screens[0]);
+	skin_engine_show_screen(engine, engine->active_screen);
 
 	free(engine->desc);
 	engine->desc = NULL;
