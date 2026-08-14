@@ -3,6 +3,7 @@
 #include "esp_log.h"
 #include "esp_log_level.h"
 #include "esp_private/esp_clk.h"
+#include "esp_system.h"
 #include "i2c.h"
 #include "io_extension.h"
 #include "lvgl_port.h"
@@ -149,6 +150,121 @@ static void sd_print_directory(const char *path) {
 	closedir(dir);
 }
 
+/* Execute one system command (TELEM_PKT_SYSTEM, 0x10).
+ *
+ * Called from the render loop, never from the parser: every action below is
+ * an LVGL call, and the parser runs in uart_task with no LVGL lock held. The
+ * caller must already hold lvgl_port_lock().
+ *
+ * A missing argument is a malformed frame, not a default — the host is out of
+ * sync with the opcode table, so warn and drop rather than guess. Unknown
+ * opcodes are likewise non-fatal: a newer exporter may know commands this
+ * firmware does not. */
+static void dispatch_system_command(const telemetry_command_t *cmd, skin_engine_t *skin) {
+#define REQUIRE_ARGS(n)                                                                                                \
+	if (cmd->arg_len < (n)) {                                                                                          \
+		ESP_LOGW(TAG, "system cmd 0x%02X (seq %u): expected %d arg(s), got %u", cmd->command, cmd->seq, (int)(n),      \
+				 cmd->arg_len);                                                                                        \
+		return;                                                                                                        \
+	}
+
+	switch ((system_cmd_ops_t)cmd->command) {
+	case SYS_CMD_NOP:
+		break;
+
+	case SYS_CMD_SET_SCREEN:
+		REQUIRE_ARGS(1);
+		if (cmd->args[0] >= skin->screen_count) {
+			ESP_LOGW(TAG, "SET_SCREEN %u out of range (skin has %u screen(s))", cmd->args[0], skin->screen_count);
+			break;
+		}
+		ESP_LOGI(TAG, "SET_SCREEN %u", cmd->args[0]);
+		skin_engine_show_screen(skin, cmd->args[0]);
+		break;
+
+	case SYS_CMD_CYCLE_SCREEN: {
+		REQUIRE_ARGS(1);
+		if (skin->screen_count == 0) {
+			ESP_LOGW(TAG, "CYCLE_SCREEN with no screens loaded");
+			break;
+		}
+		/* C's % keeps the sign of the dividend, so a negative delta needs the
+		 * extra wrap to land back inside [0, screen_count). */
+		int count = skin->screen_count;
+		int delta = (int8_t)cmd->args[0];
+		int next = ((int)skin->active_screen + delta) % count;
+		if (next < 0) {
+			next += count;
+		}
+		ESP_LOGI(TAG, "CYCLE_SCREEN %+d: %u -> %d", delta, skin->active_screen, next);
+		skin_engine_show_screen(skin, (uint8_t)next);
+		break;
+	}
+
+	case SYS_CMD_SET_SKIN:
+	case SYS_CMD_RELOAD_SKIN:
+		/* Spec'd on the wire, deliberately inert. Runtime skin teardown does
+		 * not exist: skin_engine_unload() frees the PSRAM assets but leaves
+		 * the LVGL objects orphaned, and every render binding keeps a target
+		 * pointer into those widgets. Performing the switch here would leave
+		 * render_engine_poll_telemetry() writing through dangling pointers. */
+		ESP_LOGW(TAG, "system cmd 0x%02X (skin switch/reload) not supported yet — ignored", cmd->command);
+		break;
+
+	case SYS_CMD_SET_BACKLIGHT: {
+		REQUIRE_ARGS(1);
+		uint8_t pct = cmd->args[0];
+		if (pct > 100) {
+			ESP_LOGW(TAG, "SET_BACKLIGHT %u out of range, clamping to 100", pct);
+			pct = 100;
+		}
+		/* The backlight pin is a plain GPIO — rgb_lcd_port exposes only on/off.
+		 * The arg stays a percentage so the wire format survives real dimming,
+		 * which needs LEDC PWM on the backlight GPIO (separate work). */
+		if (pct == 0) {
+			wavesahre_rgb_lcd_bl_off();
+		} else {
+			if (pct < 100) {
+				ESP_LOGI(TAG, "SET_BACKLIGHT %u%%: no PWM on this pin, treating as full on", pct);
+			}
+			wavesahre_rgb_lcd_bl_on();
+		}
+		break;
+	}
+
+	case SYS_CMD_DEBUG_OVERLAY:
+		REQUIRE_ARGS(1);
+		/* No-op unless CONFIG_RENDER_ENGINE_DEBUG is set — render_debug.h stubs
+		 * these out, so no #ifdef is needed here. */
+		switch (cmd->args[0]) {
+		case 0:
+			render_debug_overlay_set_visible(false);
+			break;
+		case 1:
+			render_debug_overlay_set_visible(true);
+			break;
+		case 2:
+			render_debug_overlay_toggle();
+			break;
+		default:
+			ESP_LOGW(TAG, "DEBUG_OVERLAY: bad mode %u (0=hide 1=show 2=toggle)", cmd->args[0]);
+			break;
+		}
+		break;
+
+	case SYS_CMD_REBOOT:
+		ESP_LOGW(TAG, "REBOOT requested by host (seq %u)", cmd->seq);
+		esp_restart(); /* does not return */
+		break;
+
+	default:
+		ESP_LOGW(TAG, "unknown system command 0x%02X (seq %u), ignored", cmd->command, cmd->seq);
+		break;
+	}
+
+#undef REQUIRE_ARGS
+}
+
 void app_main(void) {
 	esp_log_level_set("*", ESP_LOG_DEBUG);
 
@@ -237,6 +353,13 @@ void app_main(void) {
 
 	while (1) {
 		lvgl_port_lock(-1);
+		/* Drain before the poll so a SET_SCREEN in this window is reflected by
+		 * the same frame. `while`, not `if`: the FIFO exists precisely so two
+		 * commands arriving inside one 30 ms window both execute, in order. */
+		telemetry_command_t cmd;
+		while (telemetry_consumer_take_command(&cmd)) {
+			dispatch_system_command(&cmd, &skin);
+		}
 		render_engine_poll_telemetry(&render);
 		lvgl_port_unlock();
 		/* The panel refreshes at ~33.7 Hz (~29.7 ms); polling faster than that
