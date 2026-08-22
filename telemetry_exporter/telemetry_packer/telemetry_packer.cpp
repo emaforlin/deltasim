@@ -187,3 +187,21 @@ bool BuildTyresPacket(const NormalizedTelemetry& t, uint8_t* out_buf, size_t* ou
     telemetry_tyres_t pkt = CurateTyres(t);
     return PackPacket(TELEM_PKT_TYRES, &pkt, sizeof(pkt), out_buf, out_len);
 }
+
+bool BuildSystemCommandPacket(system_cmd_ops_t cmd, uint8_t seq, const void* args, uint8_t arg_len, uint8_t* out_buf,
+                              size_t* out_len) {
+    if (arg_len > TELEM_CMD_MAX_ARGS) return false;
+    if (arg_len > 0 && args == nullptr) return false;
+
+    telemetry_system_command_t payload;
+    std::memset(&payload, 0, sizeof(payload));
+
+    payload.command = static_cast<uint8_t>(cmd);
+    payload.seq = seq;
+    if (arg_len > 0) std::memcpy(payload.args, args, arg_len);
+
+    /* LEN is header+args, never sizeof(payload): the consumer derives the arg
+     * count as LEN - TELEM_CMD_HEADER_SIZE. */
+    return PackPacket(TELEM_PKT_SYSTEM, &payload, static_cast<uint8_t>(TELEM_CMD_HEADER_SIZE + arg_len), out_buf,
+                      out_len);
+}
