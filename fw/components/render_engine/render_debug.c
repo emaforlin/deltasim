@@ -323,6 +323,16 @@ void render_debug_overlay_reset_stats(void) {
 	s_overlay.prev_tick = lv_tick_get();
 }
 
+void render_debug_overlay_reset(void) {
+	/* Deliberately a plain memset: the targets these indices used to describe
+	 * are being torn down, so restyling them to clear the outlines would be a
+	 * use-after-free. The outlines go away with the widgets themselves.
+	 * s_overlay.panel / .label are untouched — they sit on lv_layer_top() and
+	 * outlive the skin. */
+	memset(s_overlay.prev_counts, 0, sizeof(s_overlay.prev_counts));
+	memset(s_overlay.highlighted, 0, sizeof(s_overlay.highlighted));
+}
+
 static void reset_stats_cb(lv_event_t *e) {
 	LV_UNUSED(e);
 	render_debug_overlay_reset_stats();
