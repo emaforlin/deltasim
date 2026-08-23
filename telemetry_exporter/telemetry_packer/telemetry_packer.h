@@ -56,7 +56,12 @@ bool BuildTyresPacket(const NormalizedTelemetry& t, uint8_t* out_buf, size_t* ou
  * if `arg_len` exceeds TELEM_CMD_MAX_ARGS, and writes nothing in that case.
  * `out_buf` must hold TELEMETRY_MAX_FRAME_SIZE bytes.
  *
- * The caller owns `seq`. There is no ACK path, so a command is sent 2-3 times
+ * The caller owns `seq`, and should seed it from a random or persisted value
+ * at start-up rather than from 0. The dash remembers the last few accepted
+ * (COMMAND, SEQ) pairs and has no way to tell a restarted exporter from the
+ * same one still running, so a counter that always restarts at 0 can have its
+ * first commands silently dropped as repeats of the previous session's.
+ * There is no ACK path, so a command is sent 2-3 times
  * back-to-back; every one of those retransmits must carry the SAME seq, which
  * is what lets the dash drop the repeats. Bump it for the next command --
  * reusing a seq would make that command look like a repeat and be discarded.

@@ -304,6 +304,46 @@ void test_dropped_command_can_be_retried(void) {
 	TEST_ASSERT_EQUAL_UINT8(99, cmd.seq);
 }
 
+/* Forward compatibility: an opcode this build does not know is counted, but
+ * still delivered — a newer exporter must not be able to stall the queue. */
+void test_unknown_opcode_is_counted_and_still_queued(void) {
+	const uint8_t arg = 9;
+	feed_command(0x42, 1, &arg, 1);
+
+	telemetry_command_t cmd = {0};
+	TEST_ASSERT_TRUE(telemetry_consumer_take_command(&cmd));
+	TEST_ASSERT_EQUAL_UINT8(0x42, cmd.command);
+	TEST_ASSERT_EQUAL_UINT8(9, cmd.args[0]);
+
+	const telemetry_snapshot_t *snap = telemetry_consumer_get_snapshot();
+	TEST_ASSERT_EQUAL_UINT32(1, snap->commands_unknown);
+	TEST_ASSERT_EQUAL_UINT32(1, snap->commands_queued);
+	TEST_ASSERT_EQUAL_UINT32(0, snap->packets_errors);
+}
+
+void test_known_opcodes_are_not_counted_as_unknown(void) {
+	const uint8_t arg = 0;
+	feed_command(SYS_CMD_SET_SCREEN, 1, &arg, 1);
+	feed_command(SYS_CMD_CYCLE_SCREEN, 2, &arg, 1);
+	feed_command_no_args(SYS_CMD_RELOAD_SKIN, 3);
+	feed_command_no_args(SYS_CMD_REBOOT, 4);
+
+	const telemetry_snapshot_t *snap = telemetry_consumer_get_snapshot();
+	TEST_ASSERT_EQUAL_UINT32(4, snap->commands_queued);
+	TEST_ASSERT_EQUAL_UINT32(0, snap->commands_unknown);
+}
+
+/* A retransmitted unknown command must count once, like any other repeat. */
+void test_unknown_opcode_repeat_counts_once(void) {
+	for (int i = 0; i < 3; i++) {
+		feed_command_no_args(0x42, 5);
+	}
+
+	const telemetry_snapshot_t *snap = telemetry_consumer_get_snapshot();
+	TEST_ASSERT_EQUAL_UINT32(1, snap->commands_unknown);
+	TEST_ASSERT_EQUAL_UINT32(2, snap->commands_duplicate);
+}
+
 void test_command_short_payload_rejected(void) {
 	uint8_t payload[1] = {SYS_CMD_SET_SCREEN}; /* LEN = 1: no SEQ byte */
 	TEST_ASSERT_EQUAL(TELEM_ERR_BAD_PAYLOAD, feed_packet(TELEM_PKT_SYSTEM, payload, 1));
@@ -369,6 +409,9 @@ int main(void) {
 	RUN_TEST(test_command_dedupe_survives_interleaved_repeats);
 	RUN_TEST(test_command_same_opcode_new_seq_is_accepted);
 	RUN_TEST(test_dropped_command_can_be_retried);
+	RUN_TEST(test_unknown_opcode_is_counted_and_still_queued);
+	RUN_TEST(test_known_opcodes_are_not_counted_as_unknown);
+	RUN_TEST(test_unknown_opcode_repeat_counts_once);
 	RUN_TEST(test_command_short_payload_rejected);
 	RUN_TEST(test_command_args_are_truncated);
 	RUN_TEST(test_take_command_on_empty_queue_leaves_output_untouched);
