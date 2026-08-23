@@ -39,9 +39,42 @@ void skin_engine_unload(skin_engine_t *engine) {
 	if (!engine) {
 		return;
 	}
+	/* Teardown runs innermost-out: every consumer of a resource is detached
+	 * before the resource itself is released.
+	 *
+	 * 1. bindings and the debug overlay point at widgets,
+	 * 2. widgets point at fonts and image buffers,
+	 * 3. the asset buffers are the resources.
+	 *
+	 * Releasing (3) first — as this function used to — destroys a font while
+	 * labels still carry it in their style and frees buffers that live
+	 * img_dsc.data pointers still reference, so any refresh landing in between
+	 * draws from freed memory. On ESP32 that is a real window: the LVGL timer
+	 * task runs on the other core. */
+
+	/* 1. Detach the consumers. Pure memset, no LVGL calls — which is what
+	 * keeps the pre-lvgl_port_init() rollback path (skin_engine_load_assets)
+	 * safe. Also clears the debug screen registry and the overlay's
+	 * per-binding-index state. */
+	render_engine_reset_bindings(engine->render);
+
+	/* 2. Delete the widgets. LV_EVENT_DELETE fires per object, so the configs
+	 * attached with skin_bind_user_data() are freed here rather than leaked.
+	 * Guarded on screen_count so the rollback path makes zero LVGL calls: the
+	 * caller only has to hold the LVGL lock when screens actually exist. */
+	for (uint8_t i = 0; i < engine->screen_count; i++) {
+		if (engine->screens[i]) {
+			lv_obj_delete(engine->screens[i]);
+			engine->screens[i] = NULL;
+		}
+	}
+
+	/* 3. Release the assets, now that no widget references them. */
 	for (uint8_t i = 0; i < engine->asset_count; i++) {
 		skin_asset_free(&engine->assets[i]);
 	}
+
+	engine->active_screen = 0;
 	engine->asset_count = 0;
 	engine->screen_count = 0;
 	engine->loaded = false;
@@ -49,6 +82,7 @@ void skin_engine_unload(skin_engine_t *engine) {
 		free(engine->desc);
 		engine->desc = NULL;
 	}
+
 	/* fallback_active is cleared here so that a subsequent successful
 	 * skin_engine_load() starts from a clean state; it is set to true by the
 	 * (not-yet-implemented) fallback path when a built-in default skin is
@@ -219,7 +253,7 @@ esp_err_t skin_engine_build_ui(skin_engine_t *engine) {
 		skin_engine_unload(engine);
 		return ESP_FAIL;
 	}
-	lv_screen_load(engine->screens[0]);
+	skin_engine_show_screen(engine, engine->active_screen);
 
 	free(engine->desc);
 	engine->desc = NULL;

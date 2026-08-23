@@ -66,11 +66,7 @@ typedef enum {
 /* ── System command queue ─────────────────────────────────────────────
  * A plain ring, statically allocated buffer guarded by the ctx_mutex the parser already
  * takes needs no new abstraction and no second lock.
- *
- * `recent` is the dedupe window. There is no ACK path, so the host repeats
- * each command frame; remembering only the single most recent (cmd, seq)
- * would be defeated as soon as two commands' repeats interleave
- * (A,B,A,B...), which would advance a relative CYCLE_SCREEN more than once. */
+ */
 
 typedef struct {
 	telemetry_command_t buf[TELEM_CMD_QUEUE_DEPTH];

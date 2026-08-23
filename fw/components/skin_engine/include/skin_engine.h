@@ -106,11 +106,20 @@ esp_err_t skin_engine_build_ui(skin_engine_t *engine);
 esp_err_t skin_engine_load(skin_engine_t *engine);
 
 /**
- * @brief Release all PSRAM asset buffers and reset the engine state.
+ * @brief Tear the skin down: bindings, LVGL objects and PSRAM asset buffers.
+ *
+ * Tears down innermost-out, so nothing outlives what it points at: the render
+ * engine's binding table and the debug overlay's per-index state are reset
+ * first, then the screens are deleted (LV_EVENT_DELETE frees each widget's
+ * user_data config), and only then are the fonts and image buffers released.
  *
  * Safe to call on a partially-loaded or already-unloaded engine.
- * Does not destroy LVGL objects (those should be cleaned up by the caller
- * before calling this function).
+ *
+ * @note The caller must hold the LVGL lock whenever the engine has screens
+ *       (@c engine->screen_count > 0), because this deletes LVGL objects.
+ *       When no UI has been built yet — the rollback path of
+ *       skin_engine_load_assets(), which runs before lvgl_port_init() — the
+ *       function makes no LVGL calls at all and needs no lock.
  *
  * @param engine  The engine context to unload.
  */

@@ -90,7 +90,7 @@ typedef struct {
  * (30 ms in firmware, 10 ms in the simulation, against a ~0.6 ms command
  * frame at 115200 baud) into one, silently. Hence a FIFO.               */
 
-#define TELEM_CMD_QUEUE_DEPTH 8 /* 8 × 43 B = 344 B, statically allocated */
+#define TELEM_CMD_QUEUE_DEPTH 8	   /* 8 × 43 B = 344 B, statically allocated */
 #define TELEM_CMD_DEDUPE_HISTORY 4 /* accepted (cmd, seq) pairs remembered */
 
 /* ── Public API ───────────────────────────────────────────────────────── */

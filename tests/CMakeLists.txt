@@ -90,9 +90,15 @@ set_target_properties(skin_engine_core PROPERTIES C_STANDARD 99)
 #
 # The define is PUBLIC on purpose: the library and every consumer of the header
 # must agree on the struct layout, or they silently disagree about field offsets.
+#
+# render_debug.c is in the library because render_engine_reset_bindings() calls
+# into it (the overlay's per-binding-index state has to be dropped along with
+# the bindings it describes), and because it is the other half of the debug
+# configuration — building it here is what keeps its #if branch compiling.
 function(add_render_engine_lib name)
     add_library(${name} STATIC
         "${RENDER_ENGINE_DIR}/render_engine.c"
+        "${RENDER_ENGINE_DIR}/render_debug.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/stubs/lvgl_stub.c"
     )
     target_include_directories(${name}
@@ -210,3 +216,37 @@ endmacro()
 
 add_exporter_test(test_iracing_yaml     test_iracing_yaml.cpp)
 add_exporter_test(test_iracing_provider test_iracing_provider.cpp)
+# ==============================================================================
+# telemetry_exporter — packet packer
+# ==============================================================================
+# telemetry_packer.cpp is free of <windows.h>: it is arithmetic over a byte
+# buffer plus the shared protocol header, so it builds here even though the
+# exporter binary is Windows-only. Linking it against telemetry_core lets the
+# tests feed a packed frame straight into the firmware's own parser — the only
+# place the host and dash halves of the protocol are checked against each other.
+set(TELEMETRY_PACKER_DIR "${EXPORTER_DIR}/telemetry_packer")
+
+add_library(telemetry_packer_core STATIC
+    "${TELEMETRY_PACKER_DIR}/telemetry_packer.cpp"
+)
+target_include_directories(telemetry_packer_core
+    PUBLIC
+        "${EXPORTER_DIR}"
+        "${TELEMETRY_DIR}"
+)
+set_target_properties(telemetry_packer_core PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+)
+
+add_executable(test_telemetry_packer
+    "${CMAKE_CURRENT_SOURCE_DIR}/exporter/test_telemetry_packer.cpp"
+)
+target_link_libraries(test_telemetry_packer PRIVATE telemetry_packer_core telemetry_core unity)
+set_target_properties(test_telemetry_packer PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+)
+add_test(NAME test_telemetry_packer COMMAND test_telemetry_packer)

@@ -85,11 +85,12 @@ static void dispatch_system_command(const telemetry_command_t *cmd, skin_engine_
 
 	case SYS_CMD_SET_SKIN:
 	case SYS_CMD_RELOAD_SKIN:
-		/* Spec'd on the wire, deliberately inert. Runtime skin teardown does
-		 * not exist: skin_engine_unload() frees the asset buffers but leaves
-		 * the LVGL objects orphaned, and every render binding keeps a target
-		 * pointer into those widgets. Performing the switch here would leave
-		 * render_engine_poll_telemetry() writing through dangling pointers. */
+		/* Spec'd on the wire, still inert — but no longer because teardown is
+		 * unsafe. skin_engine_unload() now detaches the bindings and the debug
+		 * overlay before deleting the widgets, and frees the assets last, so a
+		 * skin can be torn down and rebuilt without dangling pointers or leaks
+		 * (#48). What is missing is the other half: skin_engine_reload() /
+		 * skin_engine_switch() to build the replacement. */
 		SIM_LOGW("system cmd 0x%02X (skin switch/reload) not supported yet — ignored", cmd->command);
 		break;
 
