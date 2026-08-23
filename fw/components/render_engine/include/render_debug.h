@@ -51,12 +51,28 @@ void render_debug_overlay_toggle(void);
  */
 void render_debug_overlay_reset_stats(void);
 
+/**
+ * @brief Drop the per-binding-index state the overlay carries across refreshes.
+ *
+ * Call it whenever the binding table is rebuilt (see
+ * render_engine_reset_bindings(), which does it for you): index @c i then
+ * refers to a different widget, so the stale entries would make the overlay
+ * report a phantom first-sample burst and skip the outline on the new widget.
+ *
+ * A plain memset by design — it must never clear the outlines by restyling the
+ * old targets, which are about to be, or already have been, deleted. The
+ * outlines die with the widgets. The panel and its label live on
+ * lv_layer_top() and are deliberately left alone: they survive skin teardown.
+ */
+void render_debug_overlay_reset(void);
+
 #else /* !RENDER_ENGINE_DEBUG */
 
 static inline void render_debug_overlay_create(render_engine_t *engine) { (void)engine; }
 static inline void render_debug_overlay_set_visible(bool visible) { (void)visible; }
 static inline void render_debug_overlay_toggle(void) {}
 static inline void render_debug_overlay_reset_stats(void) {}
+static inline void render_debug_overlay_reset(void) {}
 
 #endif /* RENDER_ENGINE_DEBUG */
 

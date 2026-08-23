@@ -1,5 +1,6 @@
 #include "render_engine.h"
 #include "lvgl.h"
+#include "render_debug.h"
 #include "telemetry_consumer.h"
 #include "telemetry_protocol.h"
 #include <stdlib.h>
@@ -121,6 +122,31 @@ void render_engine_update(render_engine_t *engine, telemetry_packet_type_t packe
 		engine->stats.max_call_us = (uint32_t)call_us;
 	}
 #endif
+}
+
+void render_engine_reset_bindings(render_engine_t *engine) {
+	if (!engine) {
+		return;
+	}
+
+	memset(engine->bindings, 0, sizeof(engine->bindings));
+	engine->count = 0;
+
+#if RENDER_ENGINE_DEBUG
+	/* The screen registry indexes the same dead widgets the bindings did, and
+	 * skin_builder registers on every build: left in place it fills up after a
+	 * couple of loads, and screen_name() can match a recycled heap address to
+	 * the previous skin's name. dropped goes with it — it counts overflow of
+	 * the table that was just emptied. */
+	memset(engine->screens, 0, sizeof(engine->screens));
+	engine->screen_count = 0;
+	engine->dropped = 0;
+
+	render_debug_overlay_reset();
+#endif
+
+	/* engine->stats is left alone on purpose: those are cumulative cost
+	 * counters with their own reset (render_engine_reset_stats()). */
 }
 
 /* ── Built-in update callbacks ──────────────────────────────────────────── */

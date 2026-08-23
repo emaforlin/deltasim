@@ -90,9 +90,15 @@ set_target_properties(skin_engine_core PROPERTIES C_STANDARD 99)
 #
 # The define is PUBLIC on purpose: the library and every consumer of the header
 # must agree on the struct layout, or they silently disagree about field offsets.
+#
+# render_debug.c is in the library because render_engine_reset_bindings() calls
+# into it (the overlay's per-binding-index state has to be dropped along with
+# the bindings it describes), and because it is the other half of the debug
+# configuration — building it here is what keeps its #if branch compiling.
 function(add_render_engine_lib name)
     add_library(${name} STATIC
         "${RENDER_ENGINE_DIR}/render_engine.c"
+        "${RENDER_ENGINE_DIR}/render_debug.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/stubs/lvgl_stub.c"
     )
     target_include_directories(${name}
