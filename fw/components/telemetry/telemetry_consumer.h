@@ -80,6 +80,7 @@ typedef struct {
 	uint32_t commands_queued;	 /**< Accepted and enqueued                  */
 	uint32_t commands_dropped;	 /**< Rejected because the queue was full    */
 	uint32_t commands_duplicate; /**< Dropped as a repeat of (cmd, seq)      */
+	uint32_t commands_unknown;	 /**< Accepted, but the opcode is unknown    */
 } telemetry_snapshot_t;
 
 /* ── System command queue ──────────────────────────────────────────────

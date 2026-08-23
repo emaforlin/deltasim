@@ -412,10 +412,30 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
  * Called from process_packet() with ctx_mutex already held. Everything here
  * is O(1) — it runs on the byte-fed parser path.
  *
- * No opcode is interpreted: unknown commands are enqueued like any other, so
- * a newer exporter stays forward-compatible and this component keeps knowing
- * nothing about LVGL or the skin engine. Deciding what a command means, and
- * whether it is supported, belongs to the drain site. */
+ * No opcode is *interpreted* here: an unrecognised command is counted and
+ * enqueued like any other, so a newer exporter stays forward-compatible and
+ * this component keeps knowing nothing about LVGL or the skin engine.
+ * Recognising an opcode as one this protocol revision defines is protocol-layer
+ * knowledge and belongs here; deciding what it means, and whether this
+ * particular build can act on it, belongs to the drain site. */
+
+/* Exhaustive on purpose, with no default: adding a value to system_cmd_ops_t
+ * trips -Wswitch here until it is listed, which is how the counter stays
+ * honest. */
+static bool is_known_command(uint8_t cmd) {
+	switch ((system_cmd_ops_t)cmd) {
+	case SYS_CMD_NOP:
+	case SYS_CMD_SET_SCREEN:
+	case SYS_CMD_CYCLE_SCREEN:
+	case SYS_CMD_SET_SKIN:
+	case SYS_CMD_RELOAD_SKIN:
+	case SYS_CMD_SET_BACKLIGHT:
+	case SYS_CMD_DEBUG_OVERLAY:
+	case SYS_CMD_REBOOT:
+		return true;
+	}
+	return false;
+}
 
 static telemetry_status_t enqueue_command(const telemetry_raw_packet_t *pkt) {
 	if (pkt->length < TELEM_CMD_HEADER_SIZE) {
@@ -463,6 +483,12 @@ static telemetry_status_t enqueue_command(const telemetry_raw_packet_t *pkt) {
 	q->head = (uint8_t)((q->head + 1) % TELEM_CMD_QUEUE_DEPTH);
 	q->count++;
 	ctx.snapshot.commands_queued++;
+	if (!is_known_command(cmd)) {
+		/* Counted, never rejected — that is the forward-compatibility promise.
+		 * Bumped alongside commands_queued rather than before the dedupe scan so
+		 * a retransmitted unknown command counts once, like every other. */
+		ctx.snapshot.commands_unknown++;
+	}
 
 	q->recent[q->recent_idx].cmd = cmd;
 	q->recent[q->recent_idx].seq = seq;
