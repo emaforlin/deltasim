@@ -14,6 +14,7 @@
  */
 
 #include "lvgl.h" /* test stub — provides lv_obj_t, screen ownership and the active screen */
+#include "render_debug.h"
 #include "render_engine.h"
 #include "render_formatters.h"
 #include "telemetry_protocol.h"
@@ -29,6 +30,7 @@ static render_engine_t engine;
 static lv_obj_t screen_a;
 static lv_obj_t screen_b;
 static lv_obj_t widget_a;
+static lv_obj_t widget_a2; /* second widget on screen_a */
 static lv_obj_t widget_b;
 
 static int cb_calls;
@@ -47,8 +49,10 @@ void setUp(void) {
 	memset(&screen_a, 0, sizeof(screen_a));
 	memset(&screen_b, 0, sizeof(screen_b));
 	memset(&widget_a, 0, sizeof(widget_a));
+	memset(&widget_a2, 0, sizeof(widget_a2));
 	memset(&widget_b, 0, sizeof(widget_b));
 	widget_a.parent = &screen_a;
+	widget_a2.parent = &screen_a;
 	widget_b.parent = &screen_b;
 
 	lv_screen_load(&screen_a);
@@ -156,6 +160,53 @@ void test_overflow_caps_the_table(void) {
 	TEST_ASSERT_EQUAL_UINT(RENDER_MAX_BINDINGS, engine.count);
 	/* Last accepted slot is still a usable binding. */
 	TEST_ASSERT_EQUAL_PTR(&widget_a, engine.bindings[RENDER_MAX_BINDINGS - 1].target);
+}
+
+/* ── Teardown (reset_bindings) ──────────────────────────────────────────── */
+
+void test_reset_bindings_empties_the_table(void) {
+	bind_rpm(&widget_a, "powertrain.rpm");
+	bind_rpm(&widget_b, "powertrain.rpm");
+	update_rpm(7000);
+
+	render_engine_reset_bindings(&engine);
+
+	TEST_ASSERT_EQUAL_UINT(0, engine.count);
+	TEST_ASSERT_NULL(engine.bindings[0].target);
+	TEST_ASSERT_NULL(engine.bindings[1].target);
+}
+
+void test_reset_bindings_stops_dispatch(void) {
+	bind_rpm(&widget_a, "powertrain.rpm");
+
+	render_engine_reset_bindings(&engine);
+	update_rpm(7000);
+
+	/* Nothing is dereferenced and nothing is written: the whole point, since
+	 * the targets are deleted right after the reset. */
+	TEST_ASSERT_EQUAL_INT(0, cb_calls);
+}
+
+void test_reset_bindings_lets_a_rebuild_start_from_zero(void) {
+	/* A reload without the reset used to append onto the dead bindings until
+	 * the table overflowed after a few cycles. */
+	for (int cycle = 0; cycle < 8; cycle++) {
+		for (int i = 0; i < 20; i++) {
+			bind_rpm(&widget_a, "powertrain.rpm");
+		}
+		render_engine_reset_bindings(&engine);
+	}
+
+	bind_rpm(&widget_a, "powertrain.rpm");
+	TEST_ASSERT_EQUAL_UINT(1, engine.count);
+	TEST_ASSERT_EQUAL_PTR(&widget_a, engine.bindings[0].target);
+}
+
+void test_reset_bindings_is_safe_on_empty_and_null(void) {
+	render_engine_reset_bindings(&engine); /* nothing bound yet */
+	render_engine_reset_bindings(NULL);
+
+	TEST_ASSERT_EQUAL_UINT(0, engine.count);
 }
 
 /* ── Debug surfaces are callable in either configuration ────────────────── */
@@ -289,6 +340,138 @@ void test_screen_registry_overflow_is_ignored(void) {
 
 /* ── Dump is safe to call in any state ──────────────────────────────────── */
 
+void test_reset_bindings_clears_the_screen_registry(void) {
+	render_engine_register_screen(&engine, &screen_a, "Powertrain");
+	render_engine_register_screen(&engine, &screen_b, "Tyres");
+	bind_rpm(&widget_a, "powertrain.rpm");
+
+	render_engine_reset_bindings(&engine);
+
+	TEST_ASSERT_EQUAL_UINT(0, engine.screen_count);
+	/* Left registered, the entries would keep naming deleted screens — and a
+	 * recycled heap address could be matched to the previous skin's name. */
+	TEST_ASSERT_EQUAL_STRING("?", render_engine_screen_name(&engine, &screen_a));
+}
+
+void test_reset_bindings_clears_the_dropped_counter(void) {
+	for (int i = 0; i < RENDER_MAX_BINDINGS + 3; i++) {
+		bind_rpm(&widget_a, "powertrain.rpm");
+	}
+	TEST_ASSERT_EQUAL_UINT(3, engine.dropped);
+
+	render_engine_reset_bindings(&engine);
+
+	TEST_ASSERT_EQUAL_UINT(0, engine.dropped);
+}
+
+void test_reset_bindings_keeps_cumulative_stats(void) {
+	bind_rpm(&widget_a, "powertrain.rpm");
+	update_rpm(7000);
+	uint32_t calls = engine.stats.calls;
+	TEST_ASSERT_GREATER_THAN_UINT32(0, calls);
+
+	render_engine_reset_bindings(&engine);
+
+	/* stats are cost counters with their own reset; a skin swap is not a
+	 * reason to lose them. */
+	TEST_ASSERT_EQUAL_UINT32(calls, engine.stats.calls);
+}
+
+/* The registry filling up is what made the third load of a 4-screen skin stop
+ * registering entirely; with the reset in place every cycle starts empty. */
+void test_screen_registry_survives_repeated_cycles(void) {
+	for (int cycle = 0; cycle < 5; cycle++) {
+		render_engine_reset_bindings(&engine);
+		render_engine_register_screen(&engine, &screen_a, "Powertrain");
+		render_engine_register_screen(&engine, &screen_b, "Tyres");
+	}
+
+	TEST_ASSERT_EQUAL_UINT(2, engine.screen_count);
+	TEST_ASSERT_EQUAL_STRING("Tyres", render_engine_screen_name(&engine, &screen_b));
+}
+
+/* ── Debug overlay state across a skin rebuild ──────────────────────────── */
+
+/* The overlay refreshes on its own LVGL timer and keeps two arrays indexed by
+ * binding index. After a rebuild index i is a different widget, so both have to
+ * be dropped with the bindings: otherwise highlighted[i] is stuck true and the
+ * new widget never gets its outline, while prev_counts[i] is non-zero against a
+ * fresh update_count of 0 and the first sample reports a burst that never
+ * happened.
+ *
+ * The stub's lv_timer_create() hands back the callback instead of scheduling
+ * it, so the refresh can be stepped here by hand. */
+static void refresh_overlay(void) {
+	TEST_ASSERT_NOT_NULL(lv_stub_timer_cb);
+	lv_stub_timer_cb(NULL);
+}
+
+void test_overlay_rehighlights_after_a_rebuild(void) {
+	render_debug_overlay_create(&engine);
+
+	bind_rpm(&widget_a, "powertrain.rpm");
+	update_rpm(7000);
+	refresh_overlay();
+
+	/* Changed on the active screen, so index 0 was outlined. */
+	TEST_ASSERT_EQUAL_INT(LV_OPA_COVER, widget_a.outline_opa);
+
+	/* Skin swap: bindings dropped (index 0 is now free), widgets deleted, a
+	 * new skin built onto a different widget that lands on the same index. */
+	render_engine_reset_bindings(&engine);
+
+	bind_rpm(&widget_a2, "powertrain.rpm");
+	update_rpm(7100);
+	refresh_overlay();
+
+	/* Index 0 describes widget_a2 now. If the overlay had kept highlighted[0]
+	 * set from the previous skin, set_highlight() would early-return here and
+	 * the new widget would never be outlined. */
+	TEST_ASSERT_EQUAL_INT(LV_OPA_COVER, widget_a2.outline_opa);
+	TEST_ASSERT_GREATER_THAN_UINT(0, widget_a2.outline_writes);
+}
+
+void test_overlay_reports_no_phantom_burst_after_a_rebuild(void) {
+	render_debug_overlay_create(&engine);
+
+	bind_rpm(&widget_a, "powertrain.rpm");
+	for (int i = 0; i < 4; i++) {
+		update_rpm((uint16_t)(7000 + i * 100));
+	}
+	refresh_overlay(); /* prev_counts[0] = 4, highlighted[0] = true  */
+	refresh_overlay(); /* no change since: highlighted[0] back to false */
+
+	/* Isolates the counter from the highlight flag — the two stale arrays would
+	 * otherwise mask each other and this would pass either way. */
+	render_engine_reset_bindings(&engine);
+
+	/* A fresh binding starts at update_count 0. Against a stale prev_counts[0]
+	 * of 4 the first sample reads as a change that never happened, and the new
+	 * widget is outlined without anything having moved. */
+	bind_rpm(&widget_a2, "powertrain.rpm");
+	widget_a2.outline_writes = 0;
+	refresh_overlay();
+
+	TEST_ASSERT_EQUAL_UINT32(0, engine.bindings[0].update_count);
+	TEST_ASSERT_EQUAL_UINT(0, widget_a2.outline_writes);
+}
+
+void test_overlay_reset_touches_no_widget(void) {
+	render_debug_overlay_create(&engine);
+
+	bind_rpm(&widget_a, "powertrain.rpm");
+	update_rpm(7000);
+	refresh_overlay();
+
+	widget_a.outline_writes = 0;
+	render_debug_overlay_reset();
+
+	/* Clearing the outlines by restyling would be a use-after-free: the reset
+	 * runs while the targets are being torn down. The outlines die with the
+	 * widgets instead. */
+	TEST_ASSERT_EQUAL_UINT(0, widget_a.outline_writes);
+}
+
 void test_dump_handles_empty_and_unnamed_bindings(void) {
 	render_engine_dump_bindings(&engine); /* empty engine */
 
@@ -325,6 +508,11 @@ int main(void) {
 
 	RUN_TEST(test_overflow_caps_the_table);
 
+	RUN_TEST(test_reset_bindings_empties_the_table);
+	RUN_TEST(test_reset_bindings_stops_dispatch);
+	RUN_TEST(test_reset_bindings_lets_a_rebuild_start_from_zero);
+	RUN_TEST(test_reset_bindings_is_safe_on_empty_and_null);
+
 	RUN_TEST(test_debug_entry_points_are_safe_to_call);
 
 #if RENDER_ENGINE_DEBUG
@@ -342,6 +530,15 @@ int main(void) {
 	RUN_TEST(test_unregistered_screen_reports_question_mark);
 	RUN_TEST(test_long_screen_name_is_truncated);
 	RUN_TEST(test_screen_registry_overflow_is_ignored);
+
+	RUN_TEST(test_reset_bindings_clears_the_screen_registry);
+	RUN_TEST(test_reset_bindings_clears_the_dropped_counter);
+	RUN_TEST(test_reset_bindings_keeps_cumulative_stats);
+	RUN_TEST(test_screen_registry_survives_repeated_cycles);
+
+	RUN_TEST(test_overlay_rehighlights_after_a_rebuild);
+	RUN_TEST(test_overlay_reports_no_phantom_burst_after_a_rebuild);
+	RUN_TEST(test_overlay_reset_touches_no_widget);
 
 	RUN_TEST(test_dump_handles_empty_and_unnamed_bindings);
 #else
