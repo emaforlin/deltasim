@@ -11,17 +11,6 @@
 #include <sys/time.h>
 #include <unistd.h>
 
-typedef struct {
-	skin_engine_t *skin;
-	uint8_t current_screen;
-} sim_screen_nav_t;
-
-static void next_screen_cb(lv_event_t *e) {
-	sim_screen_nav_t *nav = lv_event_get_user_data(e);
-	nav->current_screen = (nav->current_screen + 1) % nav->skin->screen_count;
-	skin_engine_show_screen(nav->skin, nav->current_screen);
-}
-
 #if RENDER_ENGINE_DEBUG
 static void toggle_overlay_cb(lv_event_t *e) {
 	(void)e;
@@ -31,6 +20,7 @@ static void toggle_overlay_cb(lv_event_t *e) {
 
 #define LOG_TAG "SIM"
 #define SIM_LOGI(fmt, ...) printf("[I][" LOG_TAG "] " fmt "\n", ##__VA_ARGS__)
+#define SIM_LOGW(fmt, ...) fprintf(stderr, "[W][" LOG_TAG "] " fmt "\n", ##__VA_ARGS__)
 #define SIM_LOGE(fmt, ...) fprintf(stderr, "[E][" LOG_TAG "] " fmt "\n", ##__VA_ARGS__)
 #define STATS_INTERVAL_MS 5000
 #define SIM_TICK_US 10000
@@ -39,6 +29,111 @@ static uint64_t now_ms(void) {
 	struct timeval tv;
 	gettimeofday(&tv, NULL);
 	return (uint64_t)tv.tv_sec * 1000 + (uint64_t)tv.tv_usec / 1000;
+}
+
+/* Execute one system command (TELEM_PKT_SYSTEM, 0x10).
+ *
+ * Mirrors fw/main/main.c, minus the two firmware-only actions — the divergent
+ * action sets are why dispatch lives in each main rather than a shared
+ * component. Called from the main loop, which is also LVGL's thread here, so
+ * no lock is needed: the parser thread only touches the consumer's own mutex.
+ *
+ * A missing argument is a malformed frame, not a default — the host is out of
+ * sync with the opcode table, so warn and drop rather than guess. Unknown
+ * opcodes are likewise non-fatal: a newer exporter may know commands this
+ * build does not. */
+static void dispatch_system_command(const telemetry_command_t *cmd, skin_engine_t *skin) {
+#define REQUIRE_ARGS(n)                                                                                                \
+	if (cmd->arg_len < (n)) {                                                                                          \
+		SIM_LOGW("system cmd 0x%02X (seq %u): expected %d arg(s), got %u", cmd->command, cmd->seq, (int)(n),           \
+				 cmd->arg_len);                                                                                        \
+		return;                                                                                                        \
+	}
+
+	switch ((system_cmd_ops_t)cmd->command) {
+	case SYS_CMD_NOP:
+		break;
+
+	case SYS_CMD_SET_SCREEN:
+		REQUIRE_ARGS(1);
+		if (cmd->args[0] >= skin->screen_count) {
+			SIM_LOGW("SET_SCREEN %u out of range (skin has %u screen(s))", cmd->args[0], skin->screen_count);
+			break;
+		}
+		SIM_LOGI("SET_SCREEN %u", cmd->args[0]);
+		skin_engine_show_screen(skin, cmd->args[0]);
+		break;
+
+	case SYS_CMD_CYCLE_SCREEN: {
+		REQUIRE_ARGS(1);
+		if (skin->screen_count == 0) {
+			SIM_LOGW("CYCLE_SCREEN with no screens loaded");
+			break;
+		}
+		/* C's % keeps the sign of the dividend, so a negative delta needs the
+		 * extra wrap to land back inside [0, screen_count). */
+		int count = skin->screen_count;
+		int delta = (int8_t)cmd->args[0];
+		int next = ((int)skin->active_screen + delta) % count;
+		if (next < 0) {
+			next += count;
+		}
+		SIM_LOGI("CYCLE_SCREEN %+d: %u -> %d", delta, skin->active_screen, next);
+		skin_engine_show_screen(skin, (uint8_t)next);
+		break;
+	}
+
+	case SYS_CMD_SET_SKIN:
+	case SYS_CMD_RELOAD_SKIN:
+		/* Spec'd on the wire, still inert — but no longer because teardown is
+		 * unsafe. skin_engine_unload() now detaches the bindings and the debug
+		 * overlay before deleting the widgets, and frees the assets last, so a
+		 * skin can be torn down and rebuilt without dangling pointers or leaks
+		 * (#48). What is missing is the other half: skin_engine_reload() /
+		 * skin_engine_switch() to build the replacement. */
+		SIM_LOGW("system cmd 0x%02X (skin switch/reload) not supported yet — ignored", cmd->command);
+		break;
+
+	case SYS_CMD_DEBUG_OVERLAY:
+		REQUIRE_ARGS(1);
+		/* No-op unless RENDER_ENGINE_DEBUG is set — render_debug.h stubs these
+		 * out, so no #if is needed here. */
+		switch (cmd->args[0]) {
+		case 0:
+			render_debug_overlay_set_visible(false);
+			break;
+		case 1:
+			render_debug_overlay_set_visible(true);
+			break;
+		case 2:
+			render_debug_overlay_toggle();
+			break;
+		default:
+			SIM_LOGW("DEBUG_OVERLAY: bad mode %u (0=hide 1=show 2=toggle)", cmd->args[0]);
+			break;
+		}
+		break;
+
+	case SYS_CMD_SET_BACKLIGHT:
+	case SYS_CMD_REBOOT:
+		/* Firmware-only: there is no panel backlight and no chip to restart. */
+		SIM_LOGI("system cmd 0x%02X is firmware-only — ignored in simulation", cmd->command);
+		break;
+
+	default:
+		SIM_LOGW("unknown system command 0x%02X (seq %u), ignored", cmd->command, cmd->seq);
+		break;
+	}
+
+#undef REQUIRE_ARGS
+}
+
+/* The on-screen "Next >" button is just a local source of CYCLE_SCREEN +1, so
+ * it goes through the same dispatch path as a command off the wire. */
+static void next_screen_cb(lv_event_t *e) {
+	skin_engine_t *skin = lv_event_get_user_data(e);
+	telemetry_command_t cmd = {.command = SYS_CMD_CYCLE_SCREEN, .arg_len = 1, .args = {1}};
+	dispatch_system_command(&cmd, skin);
 }
 
 int main(int argc, char **argv) {
@@ -98,10 +193,6 @@ int main(int argc, char **argv) {
 	}
 
 	if (skin.screen_count > 1) {
-		static sim_screen_nav_t nav;
-		nav.skin = &skin;
-		nav.current_screen = 0;
-
 		lv_obj_t *btn = lv_button_create(lv_layer_top());
 		lv_obj_set_size(btn, 80, 35);
 		lv_obj_align(btn, LV_ALIGN_TOP_RIGHT, -10, 10);
@@ -111,7 +202,7 @@ int main(int argc, char **argv) {
 		lv_label_set_text(label, "Next >");
 		lv_obj_center(label);
 
-		lv_obj_add_event_cb(btn, next_screen_cb, LV_EVENT_CLICKED, &nav);
+		lv_obj_add_event_cb(btn, next_screen_cb, LV_EVENT_CLICKED, &skin);
 	}
 
 	/* ── 4b. Debug instrumentation (no-ops without DEBUG_RENDER) ───────── */
@@ -156,6 +247,14 @@ int main(int argc, char **argv) {
 	uint32_t frames = 0;
 
 	while (1) {
+		/* Drain before the poll so a SET_SCREEN in this window is reflected by
+		 * the same frame. `while`, not `if`: the FIFO exists precisely so two
+		 * commands arriving inside one poll window both execute, in order. */
+		telemetry_command_t cmd;
+		while (telemetry_consumer_take_command(&cmd)) {
+			dispatch_system_command(&cmd, &skin);
+		}
+
 		render_updates += (uint32_t)render_engine_poll_telemetry(&render);
 
 		lv_timer_handler();

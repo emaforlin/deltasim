@@ -54,9 +54,10 @@ typedef struct {
 	char skin_dir[128];		 /**< e.g. /sdcard/skins/default    */
 	lv_obj_t *screens[SKIN_MAX_SCREENS];
 	uint8_t screen_count;
+	uint8_t active_screen;
 	skin_asset_runtime_t assets[SKIN_MAX_ASSETS];
 	uint8_t asset_count;
-	skin_desc_t *desc;		 /**< Parsed descriptor between load phases */
+	skin_desc_t *desc; /**< Parsed descriptor between load phases */
 	bool loaded;
 	bool fallback_active;
 } skin_engine_t;
@@ -75,8 +76,7 @@ typedef struct {
  *                  e.g. "/sdcard/skins/default".
  * @return ESP_OK always (argument validation only).
  */
-esp_err_t skin_engine_init(skin_engine_t *engine, render_engine_t *render,
-						   const char *skin_dir);
+esp_err_t skin_engine_init(skin_engine_t *engine, render_engine_t *render, const char *skin_dir);
 
 /**
  * @brief Parse skin.json and load assets from SD into PSRAM.
@@ -106,11 +106,21 @@ esp_err_t skin_engine_build_ui(skin_engine_t *engine);
 esp_err_t skin_engine_load(skin_engine_t *engine);
 
 /**
- * @brief Release all PSRAM asset buffers and reset the engine state.
+ * @brief Tear the skin down: bindings, LVGL objects and PSRAM asset buffers.
+ *
+ * Tears down innermost-out, so nothing outlives what it points at: the render
+ * engine's binding table and the debug overlay's per-index state are reset
+ * first, then the screens are deleted (LV_EVENT_DELETE frees each widget's
+ * user_data config), and only then are the fonts and image buffers released.
  *
  * Safe to call on a partially-loaded or already-unloaded engine.
- * Does not destroy LVGL objects (those should be cleaned up by the caller
- * before calling this function).
+ *
+ * @note The caller must always hold the LVGL lock: this resets the render
+ *       bindings, deletes the screens, and destroys the fonts built from the
+ *       assets. The one caller that cannot take the lock — the rollback in
+ *       skin_engine_load_assets(), which runs before lvgl_port_init() — does
+ *       not call this at all; it releases the asset buffers directly, which is
+ *       why the contract here needs no exception.
  *
  * @param engine  The engine context to unload.
  */
@@ -131,8 +141,7 @@ void skin_engine_show_screen(skin_engine_t *engine, uint8_t screen_index);
  * @param path    The relative path to the image asset.
  * @return Pointer to the LVGL image descriptor, or NULL if not found.
  */
-const lv_image_dsc_t *skin_engine_get_image(skin_engine_t *engine,
-											const char *path);
+const lv_image_dsc_t *skin_engine_get_image(skin_engine_t *engine, const char *path);
 
 /**
  * @brief Retrieve a loaded font by its relative path ID.
@@ -142,7 +151,6 @@ const lv_image_dsc_t *skin_engine_get_image(skin_engine_t *engine,
  * @return Pointer to the LVGL font, or NULL if not found.
  */
 const lv_font_t *skin_engine_get_font(skin_engine_t *engine, const char *path);
-
 
 #ifdef __cplusplus
 }

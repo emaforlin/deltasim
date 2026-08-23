@@ -290,6 +290,69 @@ void test_asset_find_empty_path_no_match(void) {
   TEST_ASSERT_EQUAL_INT(-1, skin_asset_find(assets, 1, ""));
 }
 
+/* ── skin_asset_free ────────────────────────────────────────────────────── */
+
+/* font and img_dsc share a union, so freeing an image asset has to clear the
+ * descriptor: skin_engine_get_image() re-instantiates it only while
+ * img_dsc.data is NULL, and it points into the buffer being released. */
+void test_asset_free_clears_image_descriptor(void) {
+  skin_asset_runtime_t rt;
+  memset(&rt, 0, sizeof(rt));
+  rt.base.type = SKIN_ASSET_IMAGE;
+  rt.psram_buf = heap_caps_malloc(64, MALLOC_CAP_SPIRAM);
+  rt.size = 64;
+
+  /* Stand in for the lazy init in skin_engine_get_image(). */
+  rt.img_dsc.data = (const uint8_t *)rt.psram_buf + 12;
+  rt.img_dsc.data_size = 64 - 12;
+  memset(&rt.img_dsc.header, 0xAB, sizeof(rt.img_dsc.header));
+
+  skin_asset_free(&rt);
+
+  /* Compared whole rather than field by field: the header layout differs
+   * between the real lv_image_dsc_t and the host stub, and "entirely zeroed"
+   * is the property that matters either way. */
+  lv_image_dsc_t zeroed;
+  memset(&zeroed, 0, sizeof(zeroed));
+
+  TEST_ASSERT_NULL(rt.psram_buf);
+  TEST_ASSERT_EQUAL_MEMORY(&zeroed, &rt.img_dsc, sizeof(zeroed));
+}
+
+/* The font branch takes the other arm of the union; the whole thing must still
+ * come out zeroed, or the slot's next image inherits garbage. */
+void test_asset_free_clears_font_slot(void) {
+  skin_asset_runtime_t rt;
+  memset(&rt, 0, sizeof(rt));
+  rt.base.type = SKIN_ASSET_FONT;
+  rt.psram_buf = heap_caps_malloc(64, MALLOC_CAP_SPIRAM);
+  rt.size = 64;
+  rt.img_dsc.data = (const uint8_t *)rt.psram_buf;
+  rt.img_dsc.data_size = 64;
+
+  skin_asset_free(&rt);
+
+  TEST_ASSERT_NULL(rt.psram_buf);
+  TEST_ASSERT_NULL(rt.img_dsc.data);
+  TEST_ASSERT_EQUAL_UINT32(0, rt.img_dsc.data_size);
+}
+
+/* Idempotent: unload can run on a partially-loaded or already-unloaded slot. */
+void test_asset_free_twice_is_safe(void) {
+  skin_asset_runtime_t rt;
+  memset(&rt, 0, sizeof(rt));
+  rt.base.type = SKIN_ASSET_IMAGE;
+  rt.psram_buf = heap_caps_malloc(64, MALLOC_CAP_SPIRAM);
+  rt.size = 64;
+  rt.img_dsc.data = (const uint8_t *)rt.psram_buf;
+
+  skin_asset_free(&rt);
+  skin_asset_free(&rt);
+
+  TEST_ASSERT_NULL(rt.psram_buf);
+  TEST_ASSERT_NULL(rt.img_dsc.data);
+}
+
 int main(void) {
   UNITY_BEGIN();
 
@@ -332,6 +395,11 @@ int main(void) {
   RUN_TEST(test_asset_find_no_match);
   RUN_TEST(test_asset_find_dedup_returns_existing);
   RUN_TEST(test_asset_find_empty_path_no_match);
+
+  /* asset free */
+  RUN_TEST(test_asset_free_clears_image_descriptor);
+  RUN_TEST(test_asset_free_clears_font_slot);
+  RUN_TEST(test_asset_free_twice_is_safe);
 
   return UNITY_END();
 }

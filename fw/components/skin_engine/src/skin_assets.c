@@ -135,6 +135,10 @@ esp_err_t skin_asset_load(const char *skin_dir, const char *rel_path,
 		}
 	}
 
+	/* font and img_dsc share a union: clear it so a reused slot never inherits
+	 * the previous asset's descriptor. */
+	memset(&runtime->img_dsc, 0, sizeof(runtime->img_dsc));
+
 	runtime->psram_buf = buf;
 	runtime->size = (size_t)fsize;
 	strncpy(runtime->base.path, rel_path, sizeof(runtime->base.path) - 1);
@@ -163,4 +167,12 @@ void skin_asset_free(skin_asset_runtime_t *runtime) {
 		runtime->psram_buf = NULL;
 		runtime->size = 0;
 	}
+
+	/* font and img_dsc share a union, so this clears both -- the `font = NULL`
+	 * above only covers the first pointer-sized word. It has to happen:
+	 * img_dsc.data pointed into the buffer just released, and
+	 * skin_engine_get_image() re-instantiates the descriptor only while
+	 * img_dsc.data is NULL. A stale one would hand the next skin the previous
+	 * skin's header and a pointer into freed PSRAM. */
+	memset(&runtime->img_dsc, 0, sizeof(runtime->img_dsc));
 }

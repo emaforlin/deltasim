@@ -25,8 +25,7 @@
 
 static const char *TAG = "SKIN_ENGINE";
 
-esp_err_t skin_engine_init(skin_engine_t *engine, render_engine_t *render,
-						   const char *skin_dir) {
+esp_err_t skin_engine_init(skin_engine_t *engine, render_engine_t *render, const char *skin_dir) {
 	if (!engine || !render || !skin_dir) {
 		return ESP_ERR_INVALID_ARG;
 	}
@@ -36,20 +35,67 @@ esp_err_t skin_engine_init(skin_engine_t *engine, render_engine_t *render,
 	return ESP_OK;
 }
 
-void skin_engine_unload(skin_engine_t *engine) {
-	if (!engine) {
-		return;
-	}
+/* Release just the PSRAM asset buffers and any fonts built from them.
+ *
+ * Split out of skin_engine_unload() because the asset-load rollback path needs
+ * exactly this and nothing more: it runs before any UI exists -- and, in
+ * firmware, before lvgl_port_init() -- so the binding reset and the widget
+ * deletion that bracket this step there would be both pointless and impossible
+ * to take the LVGL lock for. No font has been built at that point either
+ * (skin_engine_build_ui() creates them), so the lv_binfont_destroy() inside
+ * skin_asset_free() is unreachable on that path. */
+static void release_assets(skin_engine_t *engine) {
 	for (uint8_t i = 0; i < engine->asset_count; i++) {
 		skin_asset_free(&engine->assets[i]);
 	}
 	engine->asset_count = 0;
+}
+
+void skin_engine_unload(skin_engine_t *engine) {
+	if (!engine) {
+		return;
+	}
+	/* Teardown runs innermost-out: every consumer of a resource is detached
+	 * before the resource itself is released.
+	 *
+	 * 1. bindings and the debug overlay point at widgets,
+	 * 2. widgets point at fonts and image buffers,
+	 * 3. the asset buffers are the resources.
+	 *
+	 * Releasing (3) first — as this function used to — destroys a font while
+	 * labels still carry it in their style and frees buffers that live
+	 * img_dsc.data pointers still reference, so any refresh landing in between
+	 * draws from freed memory. On ESP32 that is a real window: the LVGL timer
+	 * task runs on the other core. */
+
+	/* 1. Detach the consumers. Pure memset, no LVGL calls — which is what
+	 * keeps the pre-lvgl_port_init() rollback path (skin_engine_load_assets)
+	 * safe. Also clears the debug screen registry and the overlay's
+	 * per-binding-index state. */
+	render_engine_reset_bindings(engine->render);
+
+	/* 2. Delete the widgets. LV_EVENT_DELETE fires per object, so the configs
+	 * attached with skin_bind_user_data() are freed here rather than leaked.
+	 * Guarded on screen_count so the rollback path makes zero LVGL calls: the
+	 * caller only has to hold the LVGL lock when screens actually exist. */
+	for (uint8_t i = 0; i < engine->screen_count; i++) {
+		if (engine->screens[i]) {
+			lv_obj_delete(engine->screens[i]);
+			engine->screens[i] = NULL;
+		}
+	}
+
+	/* 3. Release the assets, now that no widget references them. */
+	release_assets(engine);
+
+	engine->active_screen = 0;
 	engine->screen_count = 0;
 	engine->loaded = false;
 	if (engine->desc) {
 		free(engine->desc);
 		engine->desc = NULL;
 	}
+
 	/* fallback_active is cleared here so that a subsequent successful
 	 * skin_engine_load() starts from a clean state; it is set to true by the
 	 * (not-yet-implemented) fallback path when a built-in default skin is
@@ -64,8 +110,7 @@ void skin_engine_unload(skin_engine_t *engine) {
  * If @p path already appears in the registry the existing index is returned
  * and no new entry is created.  Returns -1 when the registry is full.
  */
-static int engine_ensure_asset(skin_engine_t *engine, const char *path,
-							   skin_asset_type_t type) {
+static int engine_ensure_asset(skin_engine_t *engine, const char *path, skin_asset_type_t type) {
 	if (!path || path[0] == '\0') {
 		return -1;
 	}
@@ -87,8 +132,7 @@ static int engine_ensure_asset(skin_engine_t *engine, const char *path,
 		return -1;
 	}
 
-	esp_err_t err = skin_asset_load(engine->skin_dir, path, type,
-									&engine->assets[engine->asset_count]);
+	esp_err_t err = skin_asset_load(engine->skin_dir, path, type, &engine->assets[engine->asset_count]);
 	if (err != ESP_OK) {
 		ESP_LOGE(TAG, "Failed to load asset '%s': 0x%x", path, err);
 		return -1;
@@ -161,26 +205,20 @@ esp_err_t skin_engine_load_assets(skin_engine_t *engine) {
 		return ESP_FAIL;
 	}
 
-	ESP_LOGI(TAG, "Parsed skin '%s': %u screen(s)", desc->name,
-			 desc->screen_count);
+	ESP_LOGI(TAG, "Parsed skin '%s': %u screen(s)", desc->name, desc->screen_count);
 
 	/* Scan widgets and load unique assets into PSRAM. */
 	esp_err_t asset_err = ESP_OK;
 	for (uint8_t si = 0; si < desc->screen_count && asset_err == ESP_OK; si++) {
 		const skin_screen_desc_t *sc = &desc->screens[si];
-		for (uint8_t wi = 0; wi < sc->widget_count && asset_err == ESP_OK;
-			 wi++) {
+		for (uint8_t wi = 0; wi < sc->widget_count && asset_err == ESP_OK; wi++) {
 			const skin_widget_desc_t *w = &sc->widgets[wi];
-			if (w->type == SKIN_WIDGET_TYPE_LABEL &&
-				w->label.font_id[0] != '\0') {
-				if (engine_ensure_asset(engine, w->label.font_id,
-										SKIN_ASSET_FONT) < 0) {
+			if (w->type == SKIN_WIDGET_TYPE_LABEL && w->label.font_id[0] != '\0') {
+				if (engine_ensure_asset(engine, w->label.font_id, SKIN_ASSET_FONT) < 0) {
 					asset_err = ESP_FAIL;
 				}
-			} else if (w->type == SKIN_WIDGET_TYPE_IMAGE &&
-					   w->image.src[0] != '\0') {
-				if (engine_ensure_asset(engine, w->image.src,
-										SKIN_ASSET_IMAGE) < 0) {
+			} else if (w->type == SKIN_WIDGET_TYPE_IMAGE && w->image.src[0] != '\0') {
+				if (engine_ensure_asset(engine, w->image.src, SKIN_ASSET_IMAGE) < 0) {
 					asset_err = ESP_FAIL;
 				}
 			}
@@ -190,7 +228,10 @@ esp_err_t skin_engine_load_assets(skin_engine_t *engine) {
 	if (asset_err != ESP_OK) {
 		ESP_LOGE(TAG, "Asset load failed; rolling back");
 		free(desc);
-		skin_engine_unload(engine);
+		/* Only the asset buffers exist yet, and LVGL is not initialised on the
+		 * firmware path -- so release those directly rather than going through
+		 * skin_engine_unload(), which touches LVGL and needs its lock held. */
+		release_assets(engine);
 		return asset_err;
 	}
 
@@ -205,14 +246,11 @@ esp_err_t skin_engine_build_ui(skin_engine_t *engine) {
 	}
 
 	for (uint8_t i = 0; i < engine->asset_count; i++) {
-		if (engine->assets[i].base.type == SKIN_ASSET_FONT &&
-			engine->assets[i].font == NULL &&
+		if (engine->assets[i].base.type == SKIN_ASSET_FONT && engine->assets[i].font == NULL &&
 			engine->assets[i].psram_buf != NULL) {
-			engine->assets[i].font = lv_binfont_create_from_buffer(
-				engine->assets[i].psram_buf, engine->assets[i].size);
+			engine->assets[i].font = lv_binfont_create_from_buffer(engine->assets[i].psram_buf, engine->assets[i].size);
 			if (!engine->assets[i].font) {
-				ESP_LOGE(TAG, "Font init failed for '%s'",
-						 engine->assets[i].base.path);
+				ESP_LOGE(TAG, "Font init failed for '%s'", engine->assets[i].base.path);
 			} else {
 				heap_caps_free(engine->assets[i].psram_buf);
 				engine->assets[i].psram_buf = NULL;
@@ -231,7 +269,7 @@ esp_err_t skin_engine_build_ui(skin_engine_t *engine) {
 		skin_engine_unload(engine);
 		return ESP_FAIL;
 	}
-	lv_screen_load(engine->screens[0]);
+	skin_engine_show_screen(engine, engine->active_screen);
 
 	free(engine->desc);
 	engine->desc = NULL;
@@ -261,28 +299,22 @@ void skin_engine_show_screen(skin_engine_t *engine, uint8_t screen_index) {
 		return;
 	}
 	lv_screen_load(engine->screens[screen_index]);
+	engine->active_screen = screen_index;
 }
 
-const lv_image_dsc_t *skin_engine_get_image(skin_engine_t *engine,
-											const char *path) {
+const lv_image_dsc_t *skin_engine_get_image(skin_engine_t *engine, const char *path) {
 	if (!engine || !path) {
 		return NULL;
 	}
 	for (uint8_t i = 0; i < engine->asset_count; i++) {
 		if (engine->assets[i].base.type == SKIN_ASSET_IMAGE &&
-			strncmp(engine->assets[i].base.path, path, SKIN_ASSET_PATH_LEN) ==
-				0) {
+			strncmp(engine->assets[i].base.path, path, SKIN_ASSET_PATH_LEN) == 0) {
 
 			/* Lazy instantiate image descriptor if needed */
-			if (engine->assets[i].img_dsc.data == NULL &&
-				engine->assets[i].psram_buf != NULL) {
-				memcpy(&engine->assets[i].img_dsc.header,
-					   engine->assets[i].psram_buf, SKIN_IMAGE_HEADER_SIZE);
-				engine->assets[i].img_dsc.data =
-					(const uint8_t *)engine->assets[i].psram_buf +
-					SKIN_IMAGE_HEADER_SIZE;
-				engine->assets[i].img_dsc.data_size =
-					engine->assets[i].size - SKIN_IMAGE_HEADER_SIZE;
+			if (engine->assets[i].img_dsc.data == NULL && engine->assets[i].psram_buf != NULL) {
+				memcpy(&engine->assets[i].img_dsc.header, engine->assets[i].psram_buf, SKIN_IMAGE_HEADER_SIZE);
+				engine->assets[i].img_dsc.data = (const uint8_t *)engine->assets[i].psram_buf + SKIN_IMAGE_HEADER_SIZE;
+				engine->assets[i].img_dsc.data_size = engine->assets[i].size - SKIN_IMAGE_HEADER_SIZE;
 			}
 			return &engine->assets[i].img_dsc;
 		}
@@ -296,8 +328,7 @@ const lv_font_t *skin_engine_get_font(skin_engine_t *engine, const char *path) {
 	}
 	for (uint8_t i = 0; i < engine->asset_count; i++) {
 		if (engine->assets[i].base.type == SKIN_ASSET_FONT &&
-			strncmp(engine->assets[i].base.path, path, SKIN_ASSET_PATH_LEN) ==
-				0) {
+			strncmp(engine->assets[i].base.path, path, SKIN_ASSET_PATH_LEN) == 0) {
 			return engine->assets[i].font;
 		}
 	}

@@ -31,6 +31,26 @@ static inline lv_text_align_t skin_align_to_lv(skin_align_t align) {
 	}
 }
 
+/**
+ * @brief Attach a heap config to a widget so it dies with the widget.
+ *
+ * lv_obj_set_user_data() is a plain assignment — lv_obj_delete() does not free
+ * what it points at. Pairing it with lv_event_free_user_data_cb() on
+ * LV_EVENT_DELETE (the LVGL-provided helper, used the same way internally in
+ * lv_obj.c and lv_observer.c) ties the config to the widget's lifetime, so a
+ * skin unload no longer leaks one allocation per bar, indicator and LED strip.
+ *
+ * @p cfg must come from lv_malloc(), because the callback frees it with
+ * lv_free().
+ */
+static void skin_bind_user_data(lv_obj_t *obj, void *cfg) {
+	if (!obj || !cfg) {
+		return;
+	}
+	lv_obj_set_user_data(obj, cfg);
+	lv_obj_add_event_cb(obj, lv_event_free_user_data_cb, LV_EVENT_DELETE, cfg);
+}
+
 void build_screen(const skin_screen_desc_t *desc, lv_obj_t *parent, uint16_t res_w, uint16_t res_h) {
 	lv_obj_set_size(parent, res_w, res_h);
 	lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_OFF);
@@ -93,7 +113,7 @@ void build_bar_widget(skin_engine_t *engine, const skin_widget_desc_t *desc, lv_
 	lv_obj_set_style_radius(bar, 0, LV_PART_INDICATOR);
 
 	if (desc->bar.threshold_count > 0) {
-		bar_thresholds_t *th = (bar_thresholds_t *)malloc(sizeof(bar_thresholds_t));
+		bar_thresholds_t *th = (bar_thresholds_t *)lv_malloc(sizeof(bar_thresholds_t));
 		if (th) {
 			th->count = desc->bar.threshold_count;
 			for (uint8_t i = 0; i < th->count; i++) {
@@ -102,7 +122,7 @@ void build_bar_widget(skin_engine_t *engine, const skin_widget_desc_t *desc, lv_
 				th->entries[i].g = desc->bar.thresholds[i].color.g;
 				th->entries[i].b = desc->bar.thresholds[i].color.b;
 			}
-			lv_obj_set_user_data(bar, th);
+			skin_bind_user_data(bar, th);
 			lv_color_t initial = lv_color_make(th->entries[0].r, th->entries[0].g, th->entries[0].b);
 			lv_obj_set_style_bg_color(bar, initial, LV_PART_INDICATOR);
 			lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_INDICATOR);
@@ -125,7 +145,7 @@ void build_indicator_widget(skin_engine_t *engine, const skin_widget_desc_t *des
 	lv_obj_set_style_bg_color(obj, skin_color_to_lv(desc->indicator.color_off), LV_PART_MAIN);
 	lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_MAIN);
 
-	indicator_config_t *cfg = (indicator_config_t *)malloc(sizeof(indicator_config_t));
+	indicator_config_t *cfg = (indicator_config_t *)lv_malloc(sizeof(indicator_config_t));
 	if (cfg) {
 		cfg->bit_mask = desc->indicator.bit_mask;
 		cfg->threshold_on = desc->indicator.threshold_on;
@@ -135,7 +155,7 @@ void build_indicator_widget(skin_engine_t *engine, const skin_widget_desc_t *des
 		cfg->off_r = desc->indicator.color_off.r;
 		cfg->off_g = desc->indicator.color_off.g;
 		cfg->off_b = desc->indicator.color_off.b;
-		lv_obj_set_user_data(obj, cfg);
+		skin_bind_user_data(obj, cfg);
 	}
 
 	if (desc->indicator.binding[0] != '\0' && engine->render) {
@@ -178,7 +198,7 @@ void build_led_strip_widget(skin_engine_t *engine, const skin_widget_desc_t *des
 	}
 	
 	if (desc->led_strip.threshold_count > 0) {
-		led_strip_config_t *lsc = (led_strip_config_t *)malloc(sizeof(led_strip_config_t));
+		led_strip_config_t *lsc = (led_strip_config_t *)lv_malloc(sizeof(led_strip_config_t));
 		if (lsc) {
 			lsc->thresholds_count = desc->led_strip.threshold_count;
 			lsc->min_val = desc->led_strip.min_val;
@@ -205,7 +225,7 @@ void build_led_strip_widget(skin_engine_t *engine, const skin_widget_desc_t *des
 				lsc->blink_above_config.color.b = 255;
 			}
 
-			lv_obj_set_user_data(obj, lsc);
+			skin_bind_user_data(obj, lsc);
 		} else {
 			ESP_LOGW("skin_builder", "Failed to allocate memory for LED strip thresholds");
 		}

@@ -63,6 +63,25 @@ typedef enum {
 	STATE_WAIT_CRC,
 } parser_state_t;
 
+/* ── System command queue ─────────────────────────────────────────────
+ * A plain ring, statically allocated buffer guarded by the ctx_mutex the parser already
+ * takes needs no new abstraction and no second lock.
+ */
+
+typedef struct {
+	telemetry_command_t buf[TELEM_CMD_QUEUE_DEPTH];
+	uint8_t head;  /* next write slot                    */
+	uint8_t tail;  /* next read slot                     */
+	uint8_t count; /* 0..TELEM_CMD_QUEUE_DEPTH           */
+
+	struct {
+		uint8_t cmd;
+		uint8_t seq;
+	} recent[TELEM_CMD_DEDUPE_HISTORY];
+	uint8_t recent_idx; /* next write slot, wraps         */
+	uint8_t recent_len; /* 0..HISTORY, saturates          */
+} command_queue_t;
+
 /* ── Internal context ─────────────────────────────────────────────────── */
 
 typedef struct {
@@ -76,6 +95,9 @@ typedef struct {
 
 	/* Dirty data*/
 	uint32_t dirty;
+
+	/* Pending system commands (events, not state — see header) */
+	command_queue_t commands;
 } consumer_ctx_t;
 
 static consumer_ctx_t ctx;
@@ -84,6 +106,7 @@ static platform_mutex_t ctx_mutex = NULL;
 /* ── Forward declarations (private) ──────────────────────────────────── */
 
 static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt);
+static telemetry_status_t enqueue_command(const telemetry_raw_packet_t *pkt);
 
 /* ── Public API ───────────────────────────────────────────────────────── */
 
@@ -278,6 +301,29 @@ bool telemetry_consumer_get_tyres(telemetry_tyres_t *out) {
 	return result;
 }
 
+/* ── System command queue ─────────────────────────────────────────────── */
+
+bool telemetry_consumer_take_command(telemetry_command_t *out) {
+	if (out == NULL) {
+		return false;
+	}
+
+	bool result = false;
+	/* Lock order at the drain site is UI lock → ctx_mutex; the parser task
+	 * takes ctx_mutex and never touches the UI, so the two cannot deadlock. */
+	if (MUTEX_LOCK(ctx_mutex)) {
+		command_queue_t *q = &ctx.commands;
+		if (q->count > 0) {
+			memcpy(out, &q->buf[q->tail], sizeof(telemetry_command_t));
+			q->tail = (uint8_t)((q->tail + 1) % TELEM_CMD_QUEUE_DEPTH);
+			q->count--;
+			result = true;
+		}
+		MUTEX_UNLOCK(ctx_mutex);
+	}
+	return result;
+}
+
 /* ── Private: dispatch a validated packet to the correct handler ──────── */
 
 static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
@@ -343,6 +389,13 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
 			status = TELEM_PACKET_READY;
 			break;
 
+		case TELEM_PKT_SYSTEM:
+			/* Queued, never executed here: feed_byte() runs in the UART task,
+			 * while every action a command triggers is an LVGL call that must
+			 * happen on the UI thread holding the LVGL lock. */
+			status = enqueue_command(pkt);
+			break;
+
 		default:
 			ctx.snapshot.packets_errors++;
 			status = TELEM_ERR_UNKNOWN_TYPE;
@@ -353,4 +406,96 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
 	}
 
 	return status;
+}
+
+/* ── Private: decode and enqueue a system command ─────────────────────
+ * Called from process_packet() with ctx_mutex already held. Everything here
+ * is O(1) — it runs on the byte-fed parser path.
+ *
+ * No opcode is *interpreted* here: an unrecognised command is counted and
+ * enqueued like any other, so a newer exporter stays forward-compatible and
+ * this component keeps knowing nothing about LVGL or the skin engine.
+ * Recognising an opcode as one this protocol revision defines is protocol-layer
+ * knowledge and belongs here; deciding what it means, and whether this
+ * particular build can act on it, belongs to the drain site. */
+
+/* Exhaustive on purpose, with no default: adding a value to system_cmd_ops_t
+ * trips -Wswitch here until it is listed, which is how the counter stays
+ * honest. */
+static bool is_known_command(uint8_t cmd) {
+	switch ((system_cmd_ops_t)cmd) {
+	case SYS_CMD_NOP:
+	case SYS_CMD_SET_SCREEN:
+	case SYS_CMD_CYCLE_SCREEN:
+	case SYS_CMD_SET_SKIN:
+	case SYS_CMD_RELOAD_SKIN:
+	case SYS_CMD_SET_BACKLIGHT:
+	case SYS_CMD_DEBUG_OVERLAY:
+	case SYS_CMD_REBOOT:
+		return true;
+	}
+	return false;
+}
+
+static telemetry_status_t enqueue_command(const telemetry_raw_packet_t *pkt) {
+	if (pkt->length < TELEM_CMD_HEADER_SIZE) {
+		ctx.snapshot.packets_errors++;
+		return TELEM_ERR_BAD_PAYLOAD;
+	}
+
+	const uint8_t cmd = pkt->payload[0];
+	const uint8_t seq = pkt->payload[1];
+
+	uint8_t arg_len = pkt->length - TELEM_CMD_HEADER_SIZE;
+	if (arg_len > TELEM_CMD_MAX_ARGS) {
+		arg_len = TELEM_CMD_MAX_ARGS; /* truncate; framing already bounds LENGTH */
+	}
+
+	command_queue_t *q = &ctx.commands;
+
+	/* Repeat of a command already accepted? The host retransmits because
+	 * there is no ACK; re-applying a relative command would over-shoot. */
+	for (uint8_t i = 0; i < q->recent_len; i++) {
+		if (q->recent[i].cmd == cmd && q->recent[i].seq == seq) {
+			ctx.snapshot.commands_duplicate++;
+			return TELEM_PACKET_READY; /* valid frame, intentionally ignored */
+		}
+	}
+
+	if (q->count >= TELEM_CMD_QUEUE_DEPTH) {
+		/* Drop the newest and deliberately do NOT record it as seen: the
+		 * host's next retransmit is the only way this command can still
+		 * land, and deduping it away would turn a transient full queue
+		 * into permanent loss. */
+		ctx.snapshot.commands_dropped++;
+		return TELEM_PACKET_READY;
+	}
+
+	telemetry_command_t *slot = &q->buf[q->head];
+	slot->command = cmd;
+	slot->seq = seq;
+	slot->arg_len = arg_len;
+	if (arg_len > 0) {
+		memcpy(slot->args, &pkt->payload[TELEM_CMD_HEADER_SIZE], arg_len);
+	}
+	memset(&slot->args[arg_len], 0, TELEM_CMD_MAX_ARGS - arg_len);
+
+	q->head = (uint8_t)((q->head + 1) % TELEM_CMD_QUEUE_DEPTH);
+	q->count++;
+	ctx.snapshot.commands_queued++;
+	if (!is_known_command(cmd)) {
+		/* Counted, never rejected — that is the forward-compatibility promise.
+		 * Bumped alongside commands_queued rather than before the dedupe scan so
+		 * a retransmitted unknown command counts once, like every other. */
+		ctx.snapshot.commands_unknown++;
+	}
+
+	q->recent[q->recent_idx].cmd = cmd;
+	q->recent[q->recent_idx].seq = seq;
+	q->recent_idx = (uint8_t)((q->recent_idx + 1) % TELEM_CMD_DEDUPE_HISTORY);
+	if (q->recent_len < TELEM_CMD_DEDUPE_HISTORY) {
+		q->recent_len++;
+	}
+
+	return TELEM_PACKET_READY;
 }
