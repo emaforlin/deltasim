@@ -115,11 +115,12 @@ esp_err_t skin_engine_load(skin_engine_t *engine);
  *
  * Safe to call on a partially-loaded or already-unloaded engine.
  *
- * @note The caller must hold the LVGL lock whenever the engine has screens
- *       (@c engine->screen_count > 0), because this deletes LVGL objects.
- *       When no UI has been built yet — the rollback path of
- *       skin_engine_load_assets(), which runs before lvgl_port_init() — the
- *       function makes no LVGL calls at all and needs no lock.
+ * @note The caller must always hold the LVGL lock: this resets the render
+ *       bindings, deletes the screens, and destroys the fonts built from the
+ *       assets. The one caller that cannot take the lock — the rollback in
+ *       skin_engine_load_assets(), which runs before lvgl_port_init() — does
+ *       not call this at all; it releases the asset buffers directly, which is
+ *       why the contract here needs no exception.
  *
  * @param engine  The engine context to unload.
  */

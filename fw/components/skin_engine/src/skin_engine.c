@@ -35,6 +35,22 @@ esp_err_t skin_engine_init(skin_engine_t *engine, render_engine_t *render, const
 	return ESP_OK;
 }
 
+/* Release just the PSRAM asset buffers and any fonts built from them.
+ *
+ * Split out of skin_engine_unload() because the asset-load rollback path needs
+ * exactly this and nothing more: it runs before any UI exists -- and, in
+ * firmware, before lvgl_port_init() -- so the binding reset and the widget
+ * deletion that bracket this step there would be both pointless and impossible
+ * to take the LVGL lock for. No font has been built at that point either
+ * (skin_engine_build_ui() creates them), so the lv_binfont_destroy() inside
+ * skin_asset_free() is unreachable on that path. */
+static void release_assets(skin_engine_t *engine) {
+	for (uint8_t i = 0; i < engine->asset_count; i++) {
+		skin_asset_free(&engine->assets[i]);
+	}
+	engine->asset_count = 0;
+}
+
 void skin_engine_unload(skin_engine_t *engine) {
 	if (!engine) {
 		return;
@@ -70,12 +86,9 @@ void skin_engine_unload(skin_engine_t *engine) {
 	}
 
 	/* 3. Release the assets, now that no widget references them. */
-	for (uint8_t i = 0; i < engine->asset_count; i++) {
-		skin_asset_free(&engine->assets[i]);
-	}
+	release_assets(engine);
 
 	engine->active_screen = 0;
-	engine->asset_count = 0;
 	engine->screen_count = 0;
 	engine->loaded = false;
 	if (engine->desc) {
@@ -215,7 +228,10 @@ esp_err_t skin_engine_load_assets(skin_engine_t *engine) {
 	if (asset_err != ESP_OK) {
 		ESP_LOGE(TAG, "Asset load failed; rolling back");
 		free(desc);
-		skin_engine_unload(engine);
+		/* Only the asset buffers exist yet, and LVGL is not initialised on the
+		 * firmware path -- so release those directly rather than going through
+		 * skin_engine_unload(), which touches LVGL and needs its lock held. */
+		release_assets(engine);
 		return asset_err;
 	}
 
