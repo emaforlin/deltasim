@@ -167,9 +167,26 @@ void render_engine_reset_bindings(render_engine_t *engine);
  * changed packet type. Designed to be called from the UI thread's main loop.
  *
  * @param engine  The render engine with registered bindings.
- * @return Number of packet types that were updated (0–3).
+ * @return Number of packet types that were updated (0–5).
  */
 int render_engine_poll_telemetry(render_engine_t *engine);
+
+/**
+ * @brief Push the latest value of every telemetry group, dirty or not.
+ *
+ * Call right after (re)building the bindings — a skin switch or reload. The
+ * poll only forwards groups that changed since the previous poll, so without
+ * this a freshly built widget stays at its static text until its group's next
+ * packet; for rare groups such as session_id (track / car name) that can be
+ * the rest of the session.
+ *
+ * Groups that have never received a packet are skipped. Does not consume the
+ * dirty bits, so the next render_engine_poll_telemetry() behaves as usual.
+ * Same threading rules as the poll: UI thread, LVGL lock held.
+ *
+ * @return Number of packet types that were pushed (0–5).
+ */
+int render_engine_refresh_all(render_engine_t *engine);
 
 /* ── Debug instrumentation ──────────────────────────────────────────────
  * All of these are no-ops unless RENDER_ENGINE_DEBUG is enabled, so callers

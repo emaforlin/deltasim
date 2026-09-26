@@ -236,9 +236,11 @@ void render_cb_led_strip(render_target_t target, const char *text) {
 	}
 }
 
-int render_engine_poll_telemetry(render_engine_t *engine) {
+/* Push the latest snapshot of every group in @p dirty (DIRTY_* bits) through
+ * the bindings. Groups that never received a packet are skipped by their
+ * getter, so an all-ones mask is safe before any telemetry has arrived. */
+static int apply_groups(render_engine_t *engine, uint32_t dirty) {
 	int updated = 0;
-	uint32_t dirty = telemetry_consumer_take_dirty();
 
 	if (dirty & DIRTY_POWERTRAIN) {
 		telemetry_powertrain_t pt;
@@ -281,6 +283,17 @@ int render_engine_poll_telemetry(render_engine_t *engine) {
 	}
 
 	return updated;
+}
+
+int render_engine_poll_telemetry(render_engine_t *engine) { return apply_groups(engine, telemetry_consumer_take_dirty()); }
+
+int render_engine_refresh_all(render_engine_t *engine) {
+	/* Deliberately leaves the dirty bits alone: a packet that landed since the
+	 * last poll is still pending for the next one, and taking the bits here
+	 * would only race the parser for no benefit — this call already applies
+	 * the newest snapshot of every group. */
+	return apply_groups(engine, DIRTY_POWERTRAIN | DIRTY_SESSION | DIRTY_ELECTRONICS | DIRTY_TYRES |
+									DIRTY_SESSION_INFO);
 }
 
 /* ── Debug instrumentation ──────────────────────────────────────────────── */

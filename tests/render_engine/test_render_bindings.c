@@ -17,6 +17,7 @@
 #include "render_debug.h"
 #include "render_engine.h"
 #include "render_formatters.h"
+#include "telemetry_consumer.h"
 #include "telemetry_protocol.h"
 #include "unity.h"
 #include <stddef.h>
@@ -45,6 +46,7 @@ static void spy_update_cb(render_target_t target, const char *text) {
 
 void setUp(void) {
 	render_engine_init(&engine);
+	telemetry_consumer_init(); /* empty snapshot, no dirty bits */
 
 	memset(&screen_a, 0, sizeof(screen_a));
 	memset(&screen_b, 0, sizeof(screen_b));
@@ -207,6 +209,77 @@ void test_reset_bindings_is_safe_on_empty_and_null(void) {
 	render_engine_reset_bindings(NULL);
 
 	TEST_ASSERT_EQUAL_UINT(0, engine.count);
+}
+
+/* ── Poll vs. refresh_all ───────────────────────────────────────────────── */
+
+/* Feed one framed packet through the real parser, as the UART task would. */
+static void feed_packet(uint8_t type, const void *payload, uint8_t len) {
+	uint8_t crc_buf[2 + TELEMETRY_MAX_PAYLOAD];
+	crc_buf[0] = type;
+	crc_buf[1] = len;
+	memcpy(&crc_buf[2], payload, len);
+
+	telemetry_consumer_feed_byte(TELEMETRY_START_BYTE_1);
+	telemetry_consumer_feed_byte(TELEMETRY_START_BYTE_2);
+	for (uint8_t i = 0; i < (uint8_t)(2 + len); i++) {
+		telemetry_consumer_feed_byte(crc_buf[i]);
+	}
+	TEST_ASSERT_EQUAL(TELEM_PACKET_READY, telemetry_consumer_feed_byte(telemetry_crc8(crc_buf, (uint8_t)(2 + len))));
+}
+
+static void feed_rpm(uint16_t rpm) {
+	telemetry_powertrain_t pt = {0};
+	pt.rpm = rpm;
+	feed_packet(TELEM_PKT_POWERTRAIN, &pt, sizeof(pt));
+}
+
+/* The skin-switch bug refresh_all exists for: the group was consumed by the
+ * previous skin's poll, so a rebuilt widget sees no dirty bit and would keep
+ * its static text until the next packet of that group. */
+void test_poll_misses_a_rebuilt_binding_but_refresh_all_does_not(void) {
+	feed_rpm(7000);
+	bind_rpm(&widget_a, "powertrain.rpm");
+	TEST_ASSERT_EQUAL_INT(1, render_engine_poll_telemetry(&engine));
+	TEST_ASSERT_EQUAL_INT(1, cb_calls);
+
+	/* Skin switch: old bindings gone, a new widget bound in their place. */
+	render_engine_reset_bindings(&engine);
+	bind_rpm(&widget_a2, "powertrain.rpm");
+
+	TEST_ASSERT_EQUAL_INT(0, render_engine_poll_telemetry(&engine));
+	TEST_ASSERT_EQUAL_INT(1, cb_calls);
+
+	TEST_ASSERT_EQUAL_INT(1, render_engine_refresh_all(&engine));
+	TEST_ASSERT_EQUAL_INT(2, cb_calls);
+	TEST_ASSERT_EQUAL_STRING("7000", cb_last_text);
+}
+
+void test_refresh_all_skips_groups_never_received(void) {
+	bind_rpm(&widget_a, "powertrain.rpm");
+
+	TEST_ASSERT_EQUAL_INT(0, render_engine_refresh_all(&engine));
+	TEST_ASSERT_EQUAL_INT(0, cb_calls);
+}
+
+void test_refresh_all_counts_every_valid_group(void) {
+	feed_rpm(7000);
+	telemetry_session_id_t sid = {0};
+	memcpy(sid.track_name, "Monza", 5);
+	feed_packet(TELEM_PKT_SESSION_ID, &sid, sizeof(sid));
+
+	TEST_ASSERT_EQUAL_INT(2, render_engine_refresh_all(&engine));
+}
+
+/* A packet that arrives before the refresh is still due for the next poll —
+ * refresh_all must not swallow it. */
+void test_refresh_all_leaves_dirty_bits_pending(void) {
+	bind_rpm(&widget_a, "powertrain.rpm");
+	feed_rpm(7000);
+
+	render_engine_refresh_all(&engine);
+
+	TEST_ASSERT_EQUAL_UINT32(DIRTY_POWERTRAIN, telemetry_consumer_take_dirty() & DIRTY_POWERTRAIN);
 }
 
 /* ── Debug surfaces are callable in either configuration ────────────────── */
@@ -512,6 +585,11 @@ int main(void) {
 	RUN_TEST(test_reset_bindings_stops_dispatch);
 	RUN_TEST(test_reset_bindings_lets_a_rebuild_start_from_zero);
 	RUN_TEST(test_reset_bindings_is_safe_on_empty_and_null);
+
+	RUN_TEST(test_poll_misses_a_rebuilt_binding_but_refresh_all_does_not);
+	RUN_TEST(test_refresh_all_skips_groups_never_received);
+	RUN_TEST(test_refresh_all_counts_every_valid_group);
+	RUN_TEST(test_refresh_all_leaves_dirty_bits_pending);
 
 	RUN_TEST(test_debug_entry_points_are_safe_to_call);
 
