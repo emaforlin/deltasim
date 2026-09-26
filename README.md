@@ -38,8 +38,15 @@ make config          # cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_SIMULATIO
 make build           # cmake --build build -j$(nproc)
 make sim             # run ./build/bin/simulation_main
 make sim SKIN=path/to/skin   # run with a custom skin
+make sim SKINS_ROOT=path     # pick skins from another directory
 make sim SERIAL=/dev/pts/3   # serial telemetry mode
 ```
+
+Skins are the sub-directories of the skins root (`simulation/assets` by default).
+The simulation boots the skin named in `<root>/.active`, then `test_skin`, then
+the first skin found. A `SET_SKIN <name>` system command switches skins at
+runtime and records the choice in `.active`. Press **F5** in the window to reload
+the current skin from disk after you edit its `skin.json`.
 
 ### ESP-IDF Firmware
 
