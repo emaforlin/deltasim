@@ -272,6 +272,46 @@ add_custom_target(run_simulation
 )
 
 # ==============================================================================
+# Integration tests (real LVGL, headless)
+# ==============================================================================
+# tests/ at the repo root stays LVGL-free by design, so anything that needs a
+# real LVGL — the skin switch builds and deletes actual screens — is tested
+# here instead. Run with: ctest --test-dir build -R test_skin_switch
+if(ENABLE_TESTING)
+    include(FetchContent)
+    FetchContent_Declare(
+        unity
+        GIT_REPOSITORY https://github.com/ThrowTheSwitch/Unity.git
+        GIT_TAG        v2.6.0
+        GIT_SHALLOW    TRUE
+    )
+    FetchContent_MakeAvailable(unity)
+
+    add_executable(test_skin_switch tests/test_skin_switch.c)
+    target_compile_definitions(test_skin_switch PRIVATE
+        LV_CONF_INCLUDE_SIMPLE
+        TEST_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/test_skin"
+    )
+    target_include_directories(test_skin_switch PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_link_libraries(test_skin_switch PRIVATE
+        SimRacing::SkinEngine SimRacing::RenderEngine SimRacing::Telemetry lvgl unity)
+    if(NOT MSVC)
+        target_link_libraries(test_skin_switch PRIVATE m pthread)
+        # Leak accounting: every malloc/free the skin engine and LVGL make goes
+        # through counters in the test (see the file header). GNU ld only.
+        target_link_options(test_skin_switch PRIVATE
+            -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free)
+    endif()
+    if(ASAN AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+        target_compile_options(test_skin_switch PRIVATE -fsanitize=address -fno-omit-frame-pointer)
+        target_link_options(test_skin_switch PRIVATE -fsanitize=address)
+    endif()
+
+    add_test(NAME test_skin_switch COMMAND test_skin_switch
+             WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+endif()
+
+# ==============================================================================
 # Installation (Optional)
 # ==============================================================================
 install(TARGETS simulation_main

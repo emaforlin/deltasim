@@ -96,10 +96,10 @@ void skin_engine_unload(skin_engine_t *engine) {
 		engine->desc = NULL;
 	}
 
-	/* fallback_active is cleared here so that a subsequent successful
-	 * skin_engine_load() starts from a clean state; it is set to true by the
-	 * (not-yet-implemented) fallback path when a built-in default skin is
-	 * activated instead of the user skin. */
+	/* fallback_active is cleared here so that a subsequent load starts from a
+	 * clean state; skin_engine_show_error() sets it when the built-in error
+	 * screen replaces the skin. The placeholder itself is not deleted — it is
+	 * not in screens[] and outlives every skin. */
 	engine->fallback_active = false;
 	ESP_LOGI(TAG, "Engine unloaded; all assets freed");
 }
@@ -107,12 +107,13 @@ void skin_engine_unload(skin_engine_t *engine) {
 /**
  * @brief Register a unique asset path in the engine's registry.
  *
- * If @p path already appears in the registry the existing index is returned
- * and no new entry is created.  Returns -1 when the registry is full.
+ * A path already in the registry is deduplicated: ESP_OK, nothing loaded.
+ * Returns the skin_asset_load() error on failure, or ESP_ERR_NO_MEM when the
+ * registry is full, so the caller can say *why* a skin could not be loaded.
  */
-static int engine_ensure_asset(skin_engine_t *engine, const char *path, skin_asset_type_t type) {
+static esp_err_t engine_ensure_asset(skin_engine_t *engine, const char *path, skin_asset_type_t type) {
 	if (!path || path[0] == '\0') {
-		return -1;
+		return ESP_ERR_INVALID_ARG;
 	}
 	ESP_LOGI(TAG, "Ensuring asset '%s'", path);
 
@@ -122,41 +123,41 @@ static int engine_ensure_asset(skin_engine_t *engine, const char *path, skin_ass
 		bases[i] = engine->assets[i].base;
 	}
 
-	int idx = skin_asset_find(bases, engine->asset_count, path);
-	if (idx >= 0) {
-		return idx; /* already loaded – deduplicated */
+	if (skin_asset_find(bases, engine->asset_count, path) >= 0) {
+		return ESP_OK; /* already loaded – deduplicated */
 	}
 
 	if (engine->asset_count >= SKIN_MAX_ASSETS) {
 		ESP_LOGW(TAG, "Asset registry full; dropping '%s'", path);
-		return -1;
+		return ESP_ERR_NO_MEM;
 	}
 
 	esp_err_t err = skin_asset_load(engine->skin_dir, path, type, &engine->assets[engine->asset_count]);
 	if (err != ESP_OK) {
 		ESP_LOGE(TAG, "Failed to load asset '%s': 0x%x", path, err);
-		return -1;
+		return err;
 	}
 	ESP_LOGD(TAG, "Asset loaded: %s", path);
 
-	int new_idx = (int)engine->asset_count;
 	engine->asset_count++;
-	return new_idx;
+	return ESP_OK;
 }
 
-esp_err_t skin_engine_load_assets(skin_engine_t *engine) {
-	if (!engine) {
-		return ESP_ERR_INVALID_ARG;
+/* Read and parse "<dir>/skin.json" into a new heap descriptor.
+ *
+ * Touches no engine and no LVGL, which is what lets skin_engine_stage() vet a
+ * skin before the one on screen is torn down. The descriptor is ~63 KB, so on
+ * the firmware it lands in PSRAM (CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=16384). */
+static esp_err_t parse_skin_json(const char *dir, skin_desc_t **out) {
+	*out = NULL;
+
+	char json_path[256];
+	int n = snprintf(json_path, sizeof(json_path), "%s/skin.json", dir);
+	if (n < 0 || (size_t)n >= sizeof(json_path)) {
+		return ESP_ERR_INVALID_SIZE;
 	}
 
-	/* Build path to skin.json */
-	char json_path[256];
-	snprintf(json_path, sizeof(json_path), "%s/skin.json", engine->skin_dir);
-
-	/* Diagnostic: log whether the directory and file are reachable */
 	struct stat st;
-	ESP_LOGI(TAG, "Skin dir OK: %s", engine->skin_dir);
-
 	if (stat(json_path, &st) != 0) {
 		ESP_LOGE(TAG, "Skin file not found: %s", json_path);
 		return ESP_ERR_NOT_FOUND;
@@ -189,7 +190,6 @@ esp_err_t skin_engine_load_assets(skin_engine_t *engine) {
 	fclose(f);
 	json_buf[nread] = '\0';
 
-	/* Parse JSON */
 	skin_desc_t *desc = (skin_desc_t *)malloc(sizeof(skin_desc_t));
 	if (!desc) {
 		free(json_buf);
@@ -206,21 +206,25 @@ esp_err_t skin_engine_load_assets(skin_engine_t *engine) {
 	}
 
 	ESP_LOGI(TAG, "Parsed skin '%s': %u screen(s)", desc->name, desc->screen_count);
+	*out = desc;
+	return ESP_OK;
+}
 
-	/* Scan widgets and load unique assets into PSRAM. */
+/* Load every unique font and image @p desc references from engine->skin_dir.
+ *
+ * Takes ownership of @p desc: on success it becomes engine->desc for
+ * skin_engine_build_ui(); on failure it is freed together with whatever
+ * assets had been loaded so far. */
+static esp_err_t load_assets_from_desc(skin_engine_t *engine, skin_desc_t *desc) {
 	esp_err_t asset_err = ESP_OK;
 	for (uint8_t si = 0; si < desc->screen_count && asset_err == ESP_OK; si++) {
 		const skin_screen_desc_t *sc = &desc->screens[si];
 		for (uint8_t wi = 0; wi < sc->widget_count && asset_err == ESP_OK; wi++) {
 			const skin_widget_desc_t *w = &sc->widgets[wi];
 			if (w->type == SKIN_WIDGET_TYPE_LABEL && w->label.font_id[0] != '\0') {
-				if (engine_ensure_asset(engine, w->label.font_id, SKIN_ASSET_FONT) < 0) {
-					asset_err = ESP_FAIL;
-				}
+				asset_err = engine_ensure_asset(engine, w->label.font_id, SKIN_ASSET_FONT);
 			} else if (w->type == SKIN_WIDGET_TYPE_IMAGE && w->image.src[0] != '\0') {
-				if (engine_ensure_asset(engine, w->image.src, SKIN_ASSET_IMAGE) < 0) {
-					asset_err = ESP_FAIL;
-				}
+				asset_err = engine_ensure_asset(engine, w->image.src, SKIN_ASSET_IMAGE);
 			}
 		}
 	}
@@ -229,8 +233,8 @@ esp_err_t skin_engine_load_assets(skin_engine_t *engine) {
 		ESP_LOGE(TAG, "Asset load failed; rolling back");
 		free(desc);
 		/* Only the asset buffers exist yet, and LVGL is not initialised on the
-		 * firmware path -- so release those directly rather than going through
-		 * skin_engine_unload(), which touches LVGL and needs its lock held. */
+		 * firmware boot path -- so release those directly rather than going
+		 * through skin_engine_unload(), which touches LVGL and needs its lock. */
 		release_assets(engine);
 		return asset_err;
 	}
@@ -238,6 +242,20 @@ esp_err_t skin_engine_load_assets(skin_engine_t *engine) {
 	engine->desc = desc;
 	ESP_LOGI(TAG, "Assets loaded: %u asset(s) in PSRAM", engine->asset_count);
 	return ESP_OK;
+}
+
+esp_err_t skin_engine_load_assets(skin_engine_t *engine) {
+	if (!engine) {
+		return ESP_ERR_INVALID_ARG;
+	}
+	ESP_LOGI(TAG, "Loading skin from %s", engine->skin_dir);
+
+	skin_desc_t *desc = NULL;
+	esp_err_t err = parse_skin_json(engine->skin_dir, &desc);
+	if (err != ESP_OK) {
+		return err;
+	}
+	return load_assets_from_desc(engine, desc);
 }
 
 esp_err_t skin_engine_build_ui(skin_engine_t *engine) {
@@ -292,6 +310,225 @@ esp_err_t skin_engine_load(skin_engine_t *engine) {
 	lvgl_port_unlock();
 #endif
 	return err;
+}
+
+/* ── Runtime switching ─────────────────────────────────────────────────── */
+
+/* Create the placeholder screen on first use and make it the active screen,
+ * with the error label hidden. LVGL lock held. */
+static void show_placeholder(skin_engine_t *engine) {
+	if (!engine->placeholder) {
+		lv_obj_t *scr = lv_obj_create(NULL);
+		lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
+		lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+		lv_obj_set_scrollbar_mode(scr, LV_SCROLLBAR_MODE_OFF);
+
+		/* LV_FONT_DEFAULT (the inherited font) is compiled in, so the error
+		 * screen works with no SD card at all. */
+		lv_obj_t *label = lv_label_create(scr);
+		lv_obj_set_width(label, lv_pct(80));
+		lv_obj_set_style_text_color(label, lv_color_white(), 0);
+		lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+		lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
+		lv_obj_center(label);
+
+		engine->placeholder = scr;
+		engine->placeholder_label = label;
+	}
+
+	lv_obj_add_flag(engine->placeholder_label, LV_OBJ_FLAG_HIDDEN);
+	lv_screen_load(engine->placeholder);
+}
+
+void skin_engine_show_error(skin_engine_t *engine, const char *msg) {
+	if (!engine) {
+		return;
+	}
+	show_placeholder(engine);
+	lv_label_set_text(engine->placeholder_label, msg ? msg : "No skin loaded");
+	lv_obj_remove_flag(engine->placeholder_label, LV_OBJ_FLAG_HIDDEN);
+	engine->fallback_active = true;
+	ESP_LOGW(TAG, "Error screen: %s", msg ? msg : "No skin loaded");
+}
+
+esp_err_t skin_engine_stage(const char *skin_dir, skin_staged_t *out) {
+	if (!out) {
+		return ESP_ERR_INVALID_ARG;
+	}
+	memset(out, 0, sizeof(*out));
+	if (!skin_dir || skin_dir[0] == '\0') {
+		return ESP_ERR_INVALID_ARG;
+	}
+	if (strlen(skin_dir) >= sizeof(out->dir)) {
+		ESP_LOGE(TAG, "Skin path too long: %s", skin_dir);
+		return ESP_ERR_INVALID_SIZE;
+	}
+
+	skin_desc_t *desc = NULL;
+	esp_err_t err = parse_skin_json(skin_dir, &desc);
+	if (err != ESP_OK) {
+		return err;
+	}
+	strcpy(out->dir, skin_dir);
+	out->desc = desc;
+	return ESP_OK;
+}
+
+void skin_staged_discard(skin_staged_t *staged) {
+	if (!staged) {
+		return;
+	}
+	free(staged->desc);
+	staged->desc = NULL;
+}
+
+/* Short reason for the error screen. The log already has the detail. */
+static const char *load_error_reason(esp_err_t err) {
+	switch (err) {
+	case ESP_ERR_NOT_FOUND:
+		return "missing file";
+	case ESP_ERR_NO_MEM:
+		return "out of memory or too many assets";
+	case ESP_ERR_INVALID_SIZE:
+		return "asset too small or too large";
+	case ESP_ERR_INVALID_ARG:
+		return "corrupt asset";
+	default:
+		return "load failed";
+	}
+}
+
+/* Last path component, for messages: "/sdcard/skins/dark" -> "dark". */
+static const char *dir_basename(const char *dir) {
+	const char *slash = strrchr(dir, '/');
+	return slash ? slash + 1 : dir;
+}
+
+/* Load assets + build from the directory already in engine->skin_dir. On
+ * failure the engine is left unloaded (skin_engine_unload() is idempotent). */
+static esp_err_t build_from_desc(skin_engine_t *engine, skin_desc_t *desc) {
+	esp_err_t err = load_assets_from_desc(engine, desc);
+	if (err == ESP_OK) {
+		err = skin_engine_build_ui(engine);
+	}
+	if (err != ESP_OK) {
+		skin_engine_unload(engine);
+	}
+	return err;
+}
+
+skin_switch_result_t skin_engine_commit(skin_engine_t *engine, skin_staged_t *staged, bool force) {
+	if (!engine || !staged || !staged->desc) {
+		skin_staged_discard(staged);
+		return SKIN_SWITCH_REJECTED;
+	}
+
+	if (!force && engine->loaded && !engine->fallback_active && strcmp(staged->dir, engine->skin_dir) == 0) {
+		ESP_LOGI(TAG, "Skin %s already active; nothing to do", staged->dir);
+		skin_staged_discard(staged);
+		return SKIN_SWITCH_NOOP;
+	}
+
+	/* Rolling back only makes sense to a skin that was actually on screen,
+	 * and not to the very skin that is failing now (a RELOAD). */
+	char prev_dir[SKIN_DIR_MAX];
+	strcpy(prev_dir, engine->skin_dir);
+	bool can_roll_back = engine->loaded && !engine->fallback_active && strcmp(prev_dir, staged->dir) != 0;
+
+	ESP_LOGI(TAG, "Switching skin: %s -> %s", engine->loaded ? prev_dir : "(none)", staged->dir);
+
+	/* The active screen is about to be deleted: park LVGL on the placeholder
+	 * first, or it is left pointing at nothing (lv_obj_delete sets
+	 * act_scr = NULL). Then release the old skin before loading the new one —
+	 * only one skin is ever resident. */
+	show_placeholder(engine);
+	skin_engine_unload(engine);
+
+	strcpy(engine->skin_dir, staged->dir);
+	skin_desc_t *desc = staged->desc;
+	staged->desc = NULL; /* ownership moves to build_from_desc */
+
+	esp_err_t err = build_from_desc(engine, desc);
+	if (err == ESP_OK) {
+		ESP_LOGI(TAG, "Skin switched to %s", engine->skin_dir);
+		return SKIN_SWITCH_OK;
+	}
+	ESP_LOGE(TAG, "Skin %s failed to load (0x%x)", engine->skin_dir, err);
+
+	char failed_dir[SKIN_DIR_MAX];
+	strcpy(failed_dir, engine->skin_dir);
+
+	if (can_roll_back) {
+		ESP_LOGW(TAG, "Rolling back to %s", prev_dir);
+		strcpy(engine->skin_dir, prev_dir);
+		skin_desc_t *prev_desc = NULL;
+		esp_err_t rb_err = parse_skin_json(prev_dir, &prev_desc);
+		if (rb_err == ESP_OK) {
+			rb_err = build_from_desc(engine, prev_desc);
+		}
+		if (rb_err == ESP_OK) {
+			return SKIN_SWITCH_ROLLED_BACK;
+		}
+		ESP_LOGE(TAG, "Rollback to %s failed too (0x%x)", prev_dir, rb_err);
+	}
+
+	/* Keep the failed skin as the current one, so a RELOAD — or the same
+	 * SET_SKIN, which fallback_active stops from being a no-op — retries it. */
+	strcpy(engine->skin_dir, failed_dir);
+
+	char msg[SKIN_DIR_MAX + 64];
+	snprintf(msg, sizeof(msg), "Skin '%s' failed to load\n(%s)", dir_basename(failed_dir), load_error_reason(err));
+	skin_engine_show_error(engine, msg);
+	return SKIN_SWITCH_FAILED;
+}
+
+skin_switch_result_t skin_engine_switch(skin_engine_t *engine, const char *skin_dir, esp_err_t *stage_err) {
+	skin_staged_t staged;
+	esp_err_t err = engine ? skin_engine_stage(skin_dir, &staged) : ESP_ERR_INVALID_ARG;
+	if (stage_err) {
+		*stage_err = err;
+	}
+	if (err != ESP_OK) {
+		ESP_LOGW(TAG, "Skin %s rejected (0x%x); current skin kept", skin_dir ? skin_dir : "(null)", err);
+		return SKIN_SWITCH_REJECTED;
+	}
+	return skin_engine_commit(engine, &staged, false);
+}
+
+skin_switch_result_t skin_engine_reload(skin_engine_t *engine, esp_err_t *stage_err) {
+	if (!engine || engine->skin_dir[0] == '\0') {
+		if (stage_err) {
+			*stage_err = ESP_ERR_INVALID_STATE;
+		}
+		return SKIN_SWITCH_REJECTED;
+	}
+
+	skin_staged_t staged;
+	esp_err_t err = skin_engine_stage(engine->skin_dir, &staged);
+	if (stage_err) {
+		*stage_err = err;
+	}
+	if (err != ESP_OK) {
+		ESP_LOGW(TAG, "Reload of %s rejected (0x%x); current skin kept", engine->skin_dir, err);
+		return SKIN_SWITCH_REJECTED;
+	}
+	return skin_engine_commit(engine, &staged, true);
+}
+
+const char *skin_switch_result_str(skin_switch_result_t result) {
+	switch (result) {
+	case SKIN_SWITCH_OK:
+		return "ok";
+	case SKIN_SWITCH_NOOP:
+		return "no-op";
+	case SKIN_SWITCH_REJECTED:
+		return "rejected";
+	case SKIN_SWITCH_ROLLED_BACK:
+		return "rolled back";
+	case SKIN_SWITCH_FAILED:
+		return "failed";
+	}
+	return "?";
 }
 
 void skin_engine_show_screen(skin_engine_t *engine, uint8_t screen_index) {

@@ -24,6 +24,13 @@ option(WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(USE_FREERTOS "Enable FreeRTOS support" OFF)
 option(BUILD_TELEMETRY_EXPORTER "Build telemetry exporter (Windows only)" OFF)
 
+# Before any add_subdirectory(): tests registered by subprojects (the
+# simulation's LVGL integration tests) only reach the root CTestTestfile when
+# testing is already enabled here.
+if(ENABLE_TESTING)
+    enable_testing()
+endif()
+
 # ==============================================================================
 # Global Project Configuration
 # ==============================================================================
@@ -96,11 +103,12 @@ endif()
 # ==============================================================================
 
 if(ENABLE_TESTING)
-    enable_testing()
     message(STATUS "Testing enabled")
-    # Tests are built as an independent project to avoid pulling in LVGL.
+    # Unit tests are built as an independent project to avoid pulling in LVGL.
     # Run: make test   (or: cmake -B build-test tests/ && cmake --build build-test)
     message(STATUS "  Run 'make test' to configure and execute the host unit tests.")
+    # Tests that need a real LVGL are registered by the simulation instead.
+    message(STATUS "  Run 'ctest --test-dir build' for the LVGL integration tests.")
 endif()
 
 # ==============================================================================

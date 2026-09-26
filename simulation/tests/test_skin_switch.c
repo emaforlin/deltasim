@@ -1,0 +1,494 @@
+/**
+ * @file test_skin_switch.c
+ * @brief Integration tests for runtime skin switching (skin_engine_stage /
+ *        commit / switch / reload) against real LVGL.
+ *
+ * tests/ is LVGL-free by design, so this lives in the simulation build:
+ * a headless display (no SDL), the real skin_engine, render_engine and
+ * telemetry libraries, and throwaway skins built in the working directory
+ * from the fonts and image of simulation/assets/test_skin.
+ *
+ * Leaks (NFR-2) are counted by wrapping malloc/calloc/realloc/free at link
+ * time (-Wl,--wrap, see simulation/CMakeLists.txt). LVGL is configured with
+ * LV_STDLIB_CLIB and the desktop heap_caps_malloc() is malloc(), so every
+ * allocation a skin makes — widgets, fonts, asset buffers, descriptors — goes
+ * through the counter. That works on MinGW, where ASan does not.
+ */
+
+#include "lvgl.h"
+#include "render_engine.h"
+#include "skin_engine.h"
+#include "unity.h"
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#ifdef _WIN32
+#include <direct.h>
+#define make_dir(p) _mkdir(p)
+#else
+#define make_dir(p) mkdir((p), 0755)
+#endif
+
+#ifndef TEST_ASSETS_DIR
+#error "TEST_ASSETS_DIR must point at simulation/assets/test_skin"
+#endif
+
+#define ROOT "skin_switch_fixture"
+#define DIR_A ROOT "/a"
+#define DIR_B ROOT "/b"
+#define DIR_BAD_JSON ROOT "/bad_json"
+#define DIR_MISSING_ASSET ROOT "/missing_asset"
+#define DIR_NOPE ROOT "/nope"
+
+/* ── Allocation counter ─────────────────────────────────────────────────── */
+
+void *__real_malloc(size_t size);
+void *__real_calloc(size_t n, size_t size);
+void *__real_realloc(void *ptr, size_t size);
+void __real_free(void *ptr);
+
+static long live_allocs;
+
+void *__wrap_malloc(size_t size) {
+	void *p = __real_malloc(size);
+	if (p) {
+		live_allocs++;
+	}
+	return p;
+}
+
+void *__wrap_calloc(size_t n, size_t size) {
+	void *p = __real_calloc(n, size);
+	if (p) {
+		live_allocs++;
+	}
+	return p;
+}
+
+void *__wrap_realloc(void *ptr, size_t size) {
+	void *p = __real_realloc(ptr, size);
+	if (!ptr && p) {
+		live_allocs++;
+	} else if (ptr && size == 0) {
+		live_allocs--;
+	}
+	return p;
+}
+
+void __wrap_free(void *ptr) {
+	if (ptr) {
+		live_allocs--;
+	}
+	__real_free(ptr);
+}
+
+/* ── Fixtures ───────────────────────────────────────────────────────────── */
+
+static void remove_tree(const char *path) {
+	DIR *dir = opendir(path);
+	if (!dir) {
+		unlink(path);
+		return;
+	}
+	struct dirent *entry;
+	while ((entry = readdir(dir)) != NULL) {
+		if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
+			continue;
+		}
+		char child[512];
+		snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
+		struct stat st;
+		if (stat(child, &st) == 0 && S_ISDIR(st.st_mode)) {
+			remove_tree(child);
+		} else {
+			unlink(child);
+		}
+	}
+	closedir(dir);
+	rmdir(path);
+}
+
+static void write_file(const char *path, const char *contents) {
+	FILE *f = fopen(path, "wb");
+	TEST_ASSERT_NOT_NULL_MESSAGE(f, path);
+	fputs(contents, f);
+	fclose(f);
+}
+
+static void copy_file(const char *from, const char *to) {
+	FILE *in = fopen(from, "rb");
+	TEST_ASSERT_NOT_NULL_MESSAGE(in, from);
+	FILE *out = fopen(to, "wb");
+	TEST_ASSERT_NOT_NULL_MESSAGE(out, to);
+	char buf[4096];
+	size_t n;
+	while ((n = fread(buf, 1, sizeof(buf), in)) > 0) {
+		fwrite(buf, 1, n, out);
+	}
+	fclose(in);
+	fclose(out);
+}
+
+/* Screen 0: a font-backed label bound to RPM and an image. */
+static const char *SKIN_A_JSON = "{\"schema_version\":1,\"name\":\"A\",\"resolution\":[1024,600],\"screens\":[{"
+								 "\"name\":\"A0\",\"bg_color\":\"#FF000000\",\"widgets\":["
+								 "{\"type\":\"label\",\"x\":10,\"y\":10,\"w\":200,\"h\":30,\"text_color\":\"#FFFFFFFF\","
+								 "\"font\":\"fonts/inter_14.bin\",\"binding\":\"powertrain.rpm\",\"format\":\"uint16\","
+								 "\"static_text\":\"0\"},"
+								 "{\"type\":\"image\",\"x\":10,\"y\":60,\"w\":100,\"h\":100,\"src\":\"assets/logo.bin\"}"
+								 "]}]}";
+
+/* Two screens, a different font, two bindings. */
+static const char *SKIN_B_JSON = "{\"schema_version\":1,\"name\":\"B\",\"resolution\":[1024,600],\"screens\":["
+								 "{\"name\":\"B0\",\"bg_color\":\"#FF202020\",\"widgets\":["
+								 "{\"type\":\"label\",\"x\":10,\"y\":10,\"w\":200,\"h\":30,\"text_color\":\"#FFFFCC00\","
+								 "\"font\":\"fonts/inter_16.bin\",\"binding\":\"powertrain.gear\",\"format\":\"gear\","
+								 "\"static_text\":\"N\"},"
+								 "{\"type\":\"rect\",\"x\":0,\"y\":100,\"w\":1024,\"h\":4,\"bg_color\":\"#FFFF0000\"}"
+								 "]},"
+								 "{\"name\":\"B1\",\"bg_color\":\"#FF000040\",\"widgets\":["
+								 "{\"type\":\"label\",\"x\":10,\"y\":10,\"w\":200,\"h\":30,\"text_color\":\"#FFFFFFFF\","
+								 "\"binding\":\"powertrain.rpm\",\"format\":\"uint16\",\"static_text\":\"0\"}"
+								 "]}]}";
+
+/* Parses fine, so it passes staging; fails only once assets load. */
+static const char *SKIN_MISSING_ASSET_JSON =
+	"{\"schema_version\":1,\"name\":\"Missing\",\"resolution\":[1024,600],\"screens\":[{"
+	"\"name\":\"M0\",\"bg_color\":\"#FF000000\",\"widgets\":["
+	"{\"type\":\"label\",\"x\":10,\"y\":10,\"w\":200,\"h\":30,\"text_color\":\"#FFFFFFFF\","
+	"\"font\":\"fonts/nope.bin\",\"static_text\":\"x\"}"
+	"]}]}";
+
+#define A_BINDINGS 1
+#define B_BINDINGS 2
+
+static void make_skin_a(void) {
+	make_dir(DIR_A);
+	make_dir(DIR_A "/fonts");
+	make_dir(DIR_A "/assets");
+	write_file(DIR_A "/skin.json", SKIN_A_JSON);
+	copy_file(TEST_ASSETS_DIR "/fonts/inter_14.bin", DIR_A "/fonts/inter_14.bin");
+	copy_file(TEST_ASSETS_DIR "/assets/porsche_logo.bin", DIR_A "/assets/logo.bin");
+}
+
+static void make_fixtures(void) {
+	remove_tree(ROOT);
+	make_dir(ROOT);
+
+	make_skin_a();
+
+	make_dir(DIR_B);
+	make_dir(DIR_B "/fonts");
+	write_file(DIR_B "/skin.json", SKIN_B_JSON);
+	copy_file(TEST_ASSETS_DIR "/fonts/inter_16.bin", DIR_B "/fonts/inter_16.bin");
+
+	make_dir(DIR_BAD_JSON);
+	write_file(DIR_BAD_JSON "/skin.json", "{ \"schema_version\": 1, \"screens\": [ ");
+
+	make_dir(DIR_MISSING_ASSET);
+	make_dir(DIR_MISSING_ASSET "/fonts");
+	write_file(DIR_MISSING_ASSET "/skin.json", SKIN_MISSING_ASSET_JSON);
+}
+
+/* Make missing_asset loadable by supplying the font it asks for. */
+static void fix_missing_asset(void) {
+	copy_file(TEST_ASSETS_DIR "/fonts/inter_14.bin", DIR_MISSING_ASSET "/fonts/nope.bin");
+}
+
+static bool ends_with(const char *s, const char *suffix) {
+	size_t ls = strlen(s), lx = strlen(suffix);
+	return ls >= lx && strcmp(s + ls - lx, suffix) == 0;
+}
+
+/* ── Headless LVGL ──────────────────────────────────────────────────────── */
+
+static lv_display_t *display;
+static lv_obj_t *blank_screen;
+static uint8_t draw_buf[1024 * 40 * 4];
+
+static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map) {
+	(void)area;
+	(void)px_map;
+	lv_display_flush_ready(disp);
+}
+
+/* Draw one full frame. Every font glyph and image pixel the skin references
+ * is read here, so a teardown that freed something still on screen shows up
+ * as a crash (or, under ASan, a use-after-free) at this call. */
+static void render_frame(void) {
+	lv_obj_invalidate(lv_screen_active());
+	lv_refr_now(display);
+}
+
+/* ── Per-test engine ────────────────────────────────────────────────────── */
+
+static render_engine_t render;
+static skin_engine_t engine;
+
+void setUp(void) {
+	make_fixtures();
+	render_engine_init(&render);
+	TEST_ASSERT_EQUAL(ESP_OK, skin_engine_init(&engine, &render, ""));
+}
+
+void tearDown(void) {
+	skin_engine_unload(&engine);
+	/* The placeholder outlives skins by design; the test owns its lifetime.
+	 * Move LVGL off it before deleting it. */
+	lv_screen_load(blank_screen);
+	if (engine.placeholder) {
+		lv_obj_delete(engine.placeholder);
+	}
+	memset(&engine, 0, sizeof(engine));
+	remove_tree(ROOT);
+}
+
+static skin_switch_result_t switch_to(const char *dir) { return skin_engine_switch(&engine, dir, NULL); }
+
+static void assert_skin_on_screen(const char *dir_suffix, uint8_t screens, size_t bindings) {
+	TEST_ASSERT_TRUE(engine.loaded);
+	TEST_ASSERT_FALSE(engine.fallback_active);
+	TEST_ASSERT_TRUE_MESSAGE(ends_with(engine.skin_dir, dir_suffix), engine.skin_dir);
+	TEST_ASSERT_EQUAL_UINT8(screens, engine.screen_count);
+	TEST_ASSERT_EQUAL_UINT8(0, engine.active_screen);
+	TEST_ASSERT_EQUAL_PTR(engine.screens[0], lv_screen_active());
+	TEST_ASSERT_EQUAL_size_t(bindings, render.count);
+	TEST_ASSERT_NULL(engine.desc);
+}
+
+/* ── Tests ──────────────────────────────────────────────────────────────── */
+
+void test_switch_from_nothing_then_a_to_b(void) {
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
+	assert_skin_on_screen("/a", 1, A_BINDINGS);
+	render_frame();
+
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_B));
+	assert_skin_on_screen("/b", 2, B_BINDINGS);
+	render_frame();
+}
+
+/* FR-8 precondition: the switch lands on screen 0 even if the old skin was
+ * showing another one. */
+void test_switch_resets_to_screen_zero(void) {
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_B));
+	skin_engine_show_screen(&engine, 1);
+	TEST_ASSERT_EQUAL_UINT8(1, engine.active_screen);
+
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
+	assert_skin_on_screen("/a", 1, A_BINDINGS);
+}
+
+/* FR-4: rejected at stage time, the current skin is not even touched. */
+void test_bad_json_is_rejected_and_current_skin_untouched(void) {
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
+	lv_obj_t *screen_before = engine.screens[0];
+
+	esp_err_t stage_err = ESP_OK;
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_REJECTED, skin_engine_switch(&engine, DIR_BAD_JSON, &stage_err));
+	TEST_ASSERT_EQUAL(ESP_FAIL, stage_err);
+
+	TEST_ASSERT_EQUAL_PTR(screen_before, engine.screens[0]);
+	assert_skin_on_screen("/a", 1, A_BINDINGS);
+	render_frame();
+}
+
+void test_missing_dir_is_rejected(void) {
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
+	lv_obj_t *screen_before = engine.screens[0];
+
+	esp_err_t stage_err = ESP_OK;
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_REJECTED, skin_engine_switch(&engine, DIR_NOPE, &stage_err));
+	TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, stage_err);
+	TEST_ASSERT_EQUAL_PTR(screen_before, engine.screens[0]);
+}
+
+/* FR-5: passes staging, fails on the asset, and A comes back. */
+void test_missing_asset_rolls_back_to_previous(void) {
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
+
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_ROLLED_BACK, switch_to(DIR_MISSING_ASSET));
+	assert_skin_on_screen("/a", 1, A_BINDINGS);
+	render_frame();
+}
+
+/* FR-6: the rollback target is gone too, so the error screen goes up. */
+void test_failed_rollback_shows_error_screen(void) {
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
+	remove_tree(DIR_A);
+
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_FAILED, switch_to(DIR_MISSING_ASSET));
+	TEST_ASSERT_TRUE(engine.fallback_active);
+	TEST_ASSERT_FALSE(engine.loaded);
+	TEST_ASSERT_EQUAL_UINT8(0, engine.screen_count);
+	TEST_ASSERT_EQUAL_size_t(0, render.count);
+	TEST_ASSERT_NOT_NULL(engine.placeholder);
+	TEST_ASSERT_EQUAL_PTR(engine.placeholder, lv_screen_active());
+	TEST_ASSERT_FALSE(lv_obj_has_flag(engine.placeholder_label, LV_OBJ_FLAG_HIDDEN));
+	TEST_ASSERT_NOT_NULL(strstr(lv_label_get_text(engine.placeholder_label), "missing_asset"));
+	/* The failed skin stays current, so a reload retries it. */
+	TEST_ASSERT_TRUE(ends_with(engine.skin_dir, "/missing_asset"));
+	render_frame();
+
+	/* Recoverable without a reboot. */
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_B));
+	assert_skin_on_screen("/b", 2, B_BINDINGS);
+}
+
+/* No previous skin to fall back to: straight to the error screen. */
+void test_failure_from_empty_engine_shows_error_screen(void) {
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_FAILED, switch_to(DIR_MISSING_ASSET));
+	TEST_ASSERT_TRUE(engine.fallback_active);
+	TEST_ASSERT_EQUAL_PTR(engine.placeholder, lv_screen_active());
+}
+
+/* FR-7 */
+void test_same_skin_is_a_noop(void) {
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_B));
+	lv_obj_t *screen_before = engine.screens[0];
+
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_NOOP, switch_to(DIR_B));
+	TEST_ASSERT_EQUAL_PTR(screen_before, engine.screens[0]);
+	assert_skin_on_screen("/b", 2, B_BINDINGS);
+}
+
+/* FR-7 exception: from the error screen the same name is retried. */
+void test_same_skin_from_error_screen_retries(void) {
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_FAILED, switch_to(DIR_MISSING_ASSET));
+	fix_missing_asset();
+
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_MISSING_ASSET));
+	assert_skin_on_screen("/missing_asset", 1, 0);
+}
+
+/* FR-2: reload rebuilds and picks up edits. */
+void test_reload_picks_up_edits(void) {
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
+	TEST_ASSERT_EQUAL_size_t(A_BINDINGS, render.count);
+
+	/* Rewrite A's JSON with B's layout (fonts copied over so it loads). */
+	copy_file(TEST_ASSETS_DIR "/fonts/inter_16.bin", DIR_A "/fonts/inter_16.bin");
+	write_file(DIR_A "/skin.json", SKIN_B_JSON);
+
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, skin_engine_reload(&engine, NULL));
+	assert_skin_on_screen("/a", 2, B_BINDINGS);
+	render_frame();
+}
+
+/* Broken edit: the JSON check keeps the current skin up. */
+void test_reload_with_broken_json_keeps_skin(void) {
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
+	lv_obj_t *screen_before = engine.screens[0];
+	write_file(DIR_A "/skin.json", "{ broken");
+
+	esp_err_t stage_err = ESP_OK;
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_REJECTED, skin_engine_reload(&engine, &stage_err));
+	TEST_ASSERT_EQUAL(ESP_FAIL, stage_err);
+	TEST_ASSERT_EQUAL_PTR(screen_before, engine.screens[0]);
+	assert_skin_on_screen("/a", 1, A_BINDINGS);
+}
+
+/* A reload cannot roll back to itself: broken asset means error screen. */
+void test_reload_with_missing_asset_shows_error_screen(void) {
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
+	unlink(DIR_A "/fonts/inter_14.bin");
+
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_FAILED, skin_engine_reload(&engine, NULL));
+	TEST_ASSERT_TRUE(engine.fallback_active);
+
+	/* Fix it and reload from the error screen. */
+	copy_file(TEST_ASSETS_DIR "/fonts/inter_14.bin", DIR_A "/fonts/inter_14.bin");
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, skin_engine_reload(&engine, NULL));
+	assert_skin_on_screen("/a", 1, A_BINDINGS);
+}
+
+void test_reload_without_a_skin_is_rejected(void) {
+	esp_err_t stage_err = ESP_OK;
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_REJECTED, skin_engine_reload(&engine, &stage_err));
+	TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, stage_err);
+}
+
+void test_stage_rejects_overlong_path(void) {
+	char dir[SKIN_DIR_MAX + 8];
+	memset(dir, 'x', sizeof(dir) - 1);
+	dir[sizeof(dir) - 1] = '\0';
+
+	skin_staged_t staged;
+	TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, skin_engine_stage(dir, &staged));
+	TEST_ASSERT_NULL(staged.desc);
+}
+
+/* A staged skin that is never committed must not leak its descriptor. */
+void test_stage_then_discard_frees_everything(void) {
+	long before = live_allocs;
+	skin_staged_t staged;
+	TEST_ASSERT_EQUAL(ESP_OK, skin_engine_stage(DIR_B, &staged));
+	TEST_ASSERT_NOT_NULL(staged.desc);
+	/* Proves the --wrap counter is live; otherwise every leak check in this
+	 * file would pass vacuously. */
+	TEST_ASSERT_GREATER_THAN_INT32(before, live_allocs);
+	skin_staged_discard(&staged);
+	TEST_ASSERT_NULL(staged.desc);
+	TEST_ASSERT_EQUAL_INT32(before, live_allocs);
+}
+
+/* NFR-2: 100 switches — including rollbacks and rejections — end where they
+ * started. The first cycle is a warm-up: LVGL creates some state lazily on
+ * first use (style caches, the placeholder), which is not a leak. */
+void test_repeated_switching_does_not_leak(void) {
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_B));
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_ROLLED_BACK, switch_to(DIR_MISSING_ASSET));
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_REJECTED, switch_to(DIR_BAD_JSON));
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, skin_engine_reload(&engine, NULL));
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
+	render_frame();
+	long baseline = live_allocs;
+
+	for (int i = 0; i < 100; i++) {
+		TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_B));
+		render_frame();
+		if (i % 10 == 0) {
+			TEST_ASSERT_EQUAL(SKIN_SWITCH_ROLLED_BACK, switch_to(DIR_MISSING_ASSET));
+			TEST_ASSERT_EQUAL(SKIN_SWITCH_REJECTED, switch_to(DIR_BAD_JSON));
+			TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, skin_engine_reload(&engine, NULL));
+		}
+		TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
+		render_frame();
+	}
+
+	TEST_ASSERT_EQUAL_INT32(baseline, live_allocs);
+}
+
+int main(void) {
+	lv_init();
+	display = lv_display_create(1024, 600);
+	lv_display_set_buffers(display, draw_buf, NULL, sizeof(draw_buf), LV_DISPLAY_RENDER_MODE_PARTIAL);
+	lv_display_set_flush_cb(display, flush_cb);
+	blank_screen = lv_screen_active();
+
+	UNITY_BEGIN();
+
+	RUN_TEST(test_switch_from_nothing_then_a_to_b);
+	RUN_TEST(test_switch_resets_to_screen_zero);
+	RUN_TEST(test_bad_json_is_rejected_and_current_skin_untouched);
+	RUN_TEST(test_missing_dir_is_rejected);
+	RUN_TEST(test_missing_asset_rolls_back_to_previous);
+	RUN_TEST(test_failed_rollback_shows_error_screen);
+	RUN_TEST(test_failure_from_empty_engine_shows_error_screen);
+	RUN_TEST(test_same_skin_is_a_noop);
+	RUN_TEST(test_same_skin_from_error_screen_retries);
+	RUN_TEST(test_reload_picks_up_edits);
+	RUN_TEST(test_reload_with_broken_json_keeps_skin);
+	RUN_TEST(test_reload_with_missing_asset_shows_error_screen);
+	RUN_TEST(test_reload_without_a_skin_is_rejected);
+	RUN_TEST(test_stage_rejects_overlong_path);
+	RUN_TEST(test_stage_then_discard_frees_everything);
+	RUN_TEST(test_repeated_switching_does_not_leak);
+
+	return UNITY_END();
+}

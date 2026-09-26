@@ -168,6 +168,11 @@ typedef enum {
 } skin_switch_result_t;
 ```
 
+**Error propagation.** `engine_ensure_asset()` returns the real
+`skin_asset_load()` error instead of `-1`, or `ESP_ERR_NO_MEM` when the
+registry is full. This lets the error screen say *why* a skin failed: missing
+file, corrupt asset, size, or memory.
+
 **Refactor, no behaviour change.** Split `skin_engine_load_assets()` into two
 static helpers. The public `skin_engine_load_assets()` becomes
 `parse` + `load_assets_from_desc`, so the boot path is unchanged.
@@ -479,10 +484,21 @@ switch-and-rollback logic is tested in the **simulation build** instead.
   - A → `missing_asset` with A's dir then removed → `FAILED`; the placeholder is
     active and `fallback_active` is true; then → B gives OK.
   - B → B (not forced) → `NOOP`; B → reload → OK.
-  - **NFR-2:** 100 × (A ↔ B). `lv_mem_monitor()` `free_size` returns to baseline
-    within a tolerance. The whole binary runs with `-DASAN=ON`, so LeakSanitizer
-    catches `malloc`-side leaks (assets go through `heap_caps_malloc` → `malloc`
-    via `esp_compat.h`).
+  - **NFR-2:** 100 × (A ↔ B), with rollbacks, rejections and reloads mixed
+    in. The number of live heap blocks must return exactly to its post-warm-up
+    baseline.
+    - LVGL uses `LV_STDLIB_CLIB` and the desktop `heap_caps_malloc()` is
+      `malloc()`, so every allocation a skin makes goes through `malloc`/`free`.
+    - The test counts them by wrapping those at link time
+      (`-Wl,--wrap=malloc,...`). This works on MinGW, where ASan is unavailable.
+    - `-DASAN=ON` still applies on Linux for use-after-free detection.
+    - Each switch is followed by a full `lv_refr_now()`, so a font or image
+      freed while still on screen is read during the draw.
+- **Build wiring:**
+  - The test is built when `ENABLE_TESTING=ON` together with `BUILD_SIMULATION`.
+  - The root `CMakeLists.txt` now calls `enable_testing()` *before*
+    `add_subdirectory(simulation)`. Otherwise tests registered in
+    subdirectories never reach the root `CTestTestfile`.
 
 ### 8.3 Hardware checklist (manual)
 
