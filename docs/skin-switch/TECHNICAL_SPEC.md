@@ -398,7 +398,26 @@ already held. It *could* run unlocked, but the gain is small (one ~5–50 KB
 JSON read), and moving it out of the drain loop would break FR-8 ordering. It
 is kept in place on purpose.
 
-**Watchdog.** The `app_main` task blocks on SDMMC DMA semaphores during
+**Stack.** A switch runs through this chain:
+
+- command dispatch;
+- `skin_engine_commit()`;
+- asset load through FatFS;
+- the LVGL build;
+- logging.
+
+That chain overflowed `app_main`'s 3584-byte main task on hardware
+(`***ERROR*** A stack overflow in task main`) as soon as a skin loaded fonts.
+The render loop therefore runs in its own task, `render`, created with an
+explicit 8 KB stack on Core 0, the core the loop always ran on. It does not
+depend on `CONFIG_ESP_MAIN_TASK_STACK_SIZE` in whatever `sdkconfig` is in use.
+`app_main` returns after boot. Measured high-water mark: about 3.5 KB used
+(4700 B free) switching to a 10-asset skin.
+
+A second fix: `engine_ensure_asset()` no longer copies the asset registry
+into a ~1 KB stack array. The boot-time load still runs on `app_main`'s stack.
+
+**Watchdog.** The render task blocks on SDMMC DMA semaphores during
 `fread`, so IDLE0 still runs. The LVGL task (Core 1) blocks on the lock, so
 IDLE1 runs. A switch cannot starve the 5 s TWDT unless a single `fread`
 stalls, which would already be a hardware fault.

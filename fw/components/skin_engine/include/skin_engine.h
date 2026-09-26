@@ -225,6 +225,15 @@ skin_switch_result_t skin_engine_reload(skin_engine_t *engine, esp_err_t *stage_
  */
 void skin_engine_show_error(skin_engine_t *engine, const char *msg);
 
+/**
+ * @brief Whether @p skin_dir is the skin on screen right now — i.e. what a
+ *        non-forced skin_engine_commit() would treat as a SKIN_SWITCH_NOOP.
+ *
+ * Lets a caller skip its own preparation (the firmware blanks the backlight)
+ * for a switch that would do nothing. False while the error screen is up.
+ */
+bool skin_engine_is_current(const skin_engine_t *engine, const char *skin_dir);
+
 /** @brief Human-readable name of a switch result, for logs. */
 const char *skin_switch_result_str(skin_switch_result_t result);
 

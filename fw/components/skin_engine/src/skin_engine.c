@@ -117,14 +117,14 @@ static esp_err_t engine_ensure_asset(skin_engine_t *engine, const char *path, sk
 	}
 	ESP_LOGI(TAG, "Ensuring asset '%s'", path);
 
-	/* Build a temporary skin_asset_t array for the host-testable lookup */
-	skin_asset_t bases[SKIN_MAX_ASSETS];
+	/* Scanned in place rather than copied into a skin_asset_t[] for
+	 * skin_asset_find(): that copy was ~1 KB of stack, on a call chain that
+	 * already goes through FatFS and, on a runtime skin switch, starts deep
+	 * inside the render loop's command dispatch. */
 	for (uint8_t i = 0; i < engine->asset_count; i++) {
-		bases[i] = engine->assets[i].base;
-	}
-
-	if (skin_asset_find(bases, engine->asset_count, path) >= 0) {
-		return ESP_OK; /* already loaded – deduplicated */
+		if (strncmp(engine->assets[i].base.path, path, SKIN_ASSET_PATH_LEN) == 0) {
+			return ESP_OK; /* already loaded – deduplicated */
+		}
 	}
 
 	if (engine->asset_count >= SKIN_MAX_ASSETS) {
@@ -423,7 +423,7 @@ skin_switch_result_t skin_engine_commit(skin_engine_t *engine, skin_staged_t *st
 		return SKIN_SWITCH_REJECTED;
 	}
 
-	if (!force && engine->loaded && !engine->fallback_active && strcmp(staged->dir, engine->skin_dir) == 0) {
+	if (!force && skin_engine_is_current(engine, staged->dir)) {
 		ESP_LOGI(TAG, "Skin %s already active; nothing to do", staged->dir);
 		skin_staged_discard(staged);
 		return SKIN_SWITCH_NOOP;
@@ -513,6 +513,10 @@ skin_switch_result_t skin_engine_reload(skin_engine_t *engine, esp_err_t *stage_
 		return SKIN_SWITCH_REJECTED;
 	}
 	return skin_engine_commit(engine, &staged, true);
+}
+
+bool skin_engine_is_current(const skin_engine_t *engine, const char *skin_dir) {
+	return engine && skin_dir && engine->loaded && !engine->fallback_active && strcmp(skin_dir, engine->skin_dir) == 0;
 }
 
 const char *skin_switch_result_str(skin_switch_result_t result) {

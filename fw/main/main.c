@@ -1,9 +1,10 @@
-#include "components/skin_engine/include/skin_engine.h"
 #include "driver/uart.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_log_level.h"
 #include "esp_private/esp_clk.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "i2c.h"
 #include "io_extension.h"
 #include "lvgl_port.h"
@@ -12,6 +13,8 @@
 #include "render_formatters.h"
 #include "rgb_lcd_port.h"
 #include "sd.h"
+#include "skin_catalog.h"
+#include "skin_engine.h"
 #include "telemetry_consumer.h"
 #include "telemetry_protocol.h"
 #include <dirent.h>
@@ -26,6 +29,16 @@ static const char *UART_TASK_TAG = "UART_READ";
 #define ECHO_UART_PORT_NUM UART_NUM_0
 #define UART_TASK_STACK_SIZE 4096
 #define SERIAL_BUF_SIZE 256
+
+/* The render loop runs a whole skin switch inline: command dispatch -> skin
+ * commit -> asset load through FatFS -> LVGL widget build, with logging on
+ * top. That overflowed app_main's 3584-byte main task on real hardware, so the
+ * loop gets its own task with an explicit stack instead of depending on
+ * CONFIG_ESP_MAIN_TASK_STACK_SIZE in whatever sdkconfig is in use. Each switch
+ * logs the remaining headroom ("stack min free"). */
+#define RENDER_TASK_STACK_SIZE 8192
+#define RENDER_TASK_PRIORITY 1 /* same as the app_main task it replaces */
+#define RENDER_TASK_CORE 0
 
 void uart_task(void *pvParameters) {
 	// Configure a temporary buffer for the incoming data
@@ -150,17 +163,89 @@ static void sd_print_directory(const char *path) {
 	closedir(dir);
 }
 
+/* What dispatch needs beyond the command itself. Owned by app_main. */
+typedef struct {
+	skin_engine_t *skin;
+	render_engine_t *render;
+	bool backlight_on;	 /* last state the host asked for; a skin switch restores it */
+	bool resync_pending; /* a switch touched the display; resync after unlock */
+} dash_ctx_t;
+
+static void set_backlight(bool on) {
+	if (on) {
+		wavesahre_rgb_lcd_bl_on();
+	} else {
+		wavesahre_rgb_lcd_bl_off();
+	}
+}
+
+/* SET_SKIN / RELOAD_SKIN, after the target skin has been staged.
+ *
+ * Staging (parse only, no LVGL) already happened in the caller, so a typo or
+ * broken JSON never gets here and never blanks the screen. From here on the
+ * old skin will be torn down, which means SD reads into PSRAM while the RGB
+ * DMA streams from it — the contention behind the boot-time tearing
+ * (docs/lcd-boot-investigation.md). So this mirrors boot: backlight off now,
+ * and the render loop does the 200 ms settle + waveshare_rgb_lcd_restart() +
+ * backlight restore once it has released the LVGL lock.
+ *
+ * The LVGL lock is held throughout, deliberately: the LVGL task then writes no
+ * frames, so the CPU adds no PSRAM traffic of its own while the SD DMA runs,
+ * and the frozen frame is dark anyway.
+ *
+ * @param persist_name  Name to record in .active on success; NULL for RELOAD. */
+static void commit_skin_switch(dash_ctx_t *ctx, const char *what, skin_staged_t *staged, bool force,
+							   const char *persist_name) {
+	/* Checked before blanking: a switch to the skin already on screen would
+	 * otherwise flash the backlight for nothing. */
+	if (!force && skin_engine_is_current(ctx->skin, staged->dir)) {
+		ESP_LOGI(TAG, "%s: %s already active — nothing to do", what, staged->dir);
+		skin_staged_discard(staged);
+		return;
+	}
+
+	int64_t start_us = esp_timer_get_time();
+	size_t psram_before = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+	size_t internal_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+
+	set_backlight(false);
+	skin_switch_result_t result = skin_engine_commit(ctx->skin, staged, force);
+
+	/* The new widgets start at their static text, and the poll only forwards
+	 * groups that changed since the last one — without this, rare groups
+	 * like session_id would stay blank until their next packet. */
+	render_engine_refresh_all(ctx->render);
+
+	/* Written while the backlight is still off, so a glitch from the SD write
+	 * is hidden as well. A failed write is logged by skin_catalog and does
+	 * not undo the switch. */
+	if (result == SKIN_SWITCH_OK && persist_name) {
+		skin_catalog_write_active(CONFIG_SKIN_ENGINE_ROOT, persist_name);
+	}
+	ctx->resync_pending = true;
+
+	ESP_LOGI(TAG,
+			 "%s: %s in %lld ms (%s, %zu binding(s)) | PSRAM free %zu -> %zu (largest block %zu) | "
+			 "internal free %zu -> %zu | stack min free %u",
+			 what, skin_switch_result_str(result), (long long)((esp_timer_get_time() - start_us) / 1000),
+			 ctx->skin->skin_dir, ctx->render->count, psram_before, heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+			 heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM), internal_before,
+			 heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)uxTaskGetStackHighWaterMark(NULL));
+}
+
 /* Execute one system command (TELEM_PKT_SYSTEM, 0x10).
  *
  * Called from the render loop, never from the parser: every action below is
  * an LVGL call, and the parser runs in uart_task with no LVGL lock held. The
- * caller must already hold lvgl_port_lock().
+ * caller must already hold lvgl_port_lock(). A skin switch runs to completion
+ * right here, so commands queued behind it apply to the new skin.
  *
  * A missing argument is a malformed frame, not a default — the host is out of
  * sync with the opcode table, so warn and drop rather than guess. Unknown
  * opcodes are likewise non-fatal: a newer exporter may know commands this
  * firmware does not. */
-static void dispatch_system_command(const telemetry_command_t *cmd, skin_engine_t *skin) {
+static void dispatch_system_command(const telemetry_command_t *cmd, dash_ctx_t *ctx) {
+	skin_engine_t *skin = ctx->skin;
 #define REQUIRE_ARGS(n)                                                                                                \
 	if (cmd->arg_len < (n)) {                                                                                          \
 		ESP_LOGW(TAG, "system cmd 0x%02X (seq %u): expected %d arg(s), got %u", cmd->command, cmd->seq, (int)(n),      \
@@ -201,16 +286,47 @@ static void dispatch_system_command(const telemetry_command_t *cmd, skin_engine_
 		break;
 	}
 
-	case SYS_CMD_SET_SKIN:
-	case SYS_CMD_RELOAD_SKIN:
-		/* Spec'd on the wire, still inert — but no longer because teardown is
-		 * unsafe. skin_engine_unload() now detaches the bindings and the debug
-		 * overlay before deleting the widgets, and frees the assets last, so a
-		 * skin can be torn down and rebuilt without dangling pointers or leaks
-		 * (#48). What is missing is the other half: skin_engine_reload() /
-		 * skin_engine_switch() to build the replacement. */
-		ESP_LOGW(TAG, "system cmd 0x%02X (skin switch/reload) not supported yet — ignored", cmd->command);
+	case SYS_CMD_SET_SKIN: {
+		REQUIRE_ARGS(1);
+		/* The name is wire input joined onto a path: skin_catalog is where
+		 * "../x", "a/b" and friends get turned away. */
+		char name[SKIN_CATALOG_NAME_MAX + 1];
+		char dir[SKIN_DIR_MAX];
+		if (skin_catalog_name_from_args(cmd->args, cmd->arg_len, name) != ESP_OK) {
+			ESP_LOGW(TAG, "SET_SKIN (seq %u): invalid skin name", cmd->seq);
+			break;
+		}
+		if (skin_catalog_resolve(CONFIG_SKIN_ENGINE_ROOT, name, dir, sizeof(dir)) != ESP_OK) {
+			ESP_LOGW(TAG, "SET_SKIN '%s': path too long", name);
+			break;
+		}
+		ESP_LOGI(TAG, "SET_SKIN '%s' (seq %u)", name, cmd->seq);
+
+		skin_staged_t staged;
+		esp_err_t err = skin_engine_stage(dir, &staged);
+		if (err != ESP_OK) {
+			ESP_LOGW(TAG, "SET_SKIN '%s' rejected (%s) — current skin kept", name, esp_err_to_name(err));
+			break;
+		}
+		commit_skin_switch(ctx, "SET_SKIN", &staged, false, name);
 		break;
+	}
+
+	case SYS_CMD_RELOAD_SKIN: {
+		ESP_LOGI(TAG, "RELOAD_SKIN %s (seq %u)", skin->skin_dir, cmd->seq);
+		if (skin->skin_dir[0] == '\0') {
+			ESP_LOGW(TAG, "RELOAD_SKIN: no skin to reload");
+			break;
+		}
+		skin_staged_t staged;
+		esp_err_t err = skin_engine_stage(skin->skin_dir, &staged);
+		if (err != ESP_OK) {
+			ESP_LOGW(TAG, "RELOAD_SKIN rejected (%s) — current skin kept", esp_err_to_name(err));
+			break;
+		}
+		commit_skin_switch(ctx, "RELOAD_SKIN", &staged, true, NULL);
+		break;
+	}
 
 	case SYS_CMD_SET_BACKLIGHT: {
 		REQUIRE_ARGS(1);
@@ -222,13 +338,17 @@ static void dispatch_system_command(const telemetry_command_t *cmd, skin_engine_
 		/* The backlight pin is a plain GPIO — rgb_lcd_port exposes only on/off.
 		 * The arg stays a percentage so the wire format survives real dimming,
 		 * which needs LEDC PWM on the backlight GPIO (separate work). */
-		if (pct == 0) {
-			wavesahre_rgb_lcd_bl_off();
-		} else {
-			if (pct < 100) {
-				ESP_LOGI(TAG, "SET_BACKLIGHT %u%%: no PWM on this pin, treating as full on", pct);
-			}
-			wavesahre_rgb_lcd_bl_on();
+		if (pct > 0 && pct < 100) {
+			ESP_LOGI(TAG, "SET_BACKLIGHT %u%%: no PWM on this pin, treating as full on", pct);
+		}
+		/* Remembered so a later skin switch restores what the host asked for
+		 * rather than forcing the panel back on. */
+		ctx->backlight_on = pct > 0;
+		/* Mid-resync the render loop owns the backlight and applies
+		 * backlight_on when it is done; switching it on here would expose
+		 * the not-yet-resynced panel. */
+		if (!ctx->resync_pending) {
+			set_backlight(ctx->backlight_on);
 		}
 		break;
 	}
@@ -266,6 +386,8 @@ static void dispatch_system_command(const telemetry_command_t *cmd, skin_engine_
 #undef REQUIRE_ARGS
 }
 
+static void render_task(void *arg);
+
 void app_main(void) {
 	esp_log_level_set("*", ESP_LOG_DEBUG);
 
@@ -300,14 +422,37 @@ void app_main(void) {
 	static render_engine_t render;
 	render_engine_init(&render);
 
-	static skin_engine_t skin;
-	skin_engine_init(&skin, &render, "/sdcard/skins/test_skin");
+	/* Pick the boot skin while still in the SD-safe window: .active (the last
+	 * SET_SKIN), then CONFIG_SKIN_ENGINE_DEFAULT_SKIN, then the first skin on
+	 * the card. Whatever fails leaves a message for the error screen, which
+	 * needs LVGL and so is shown after step 5. */
+	static char boot_error[SKIN_DIR_MAX + 64];
+	char boot_dir[SKIN_DIR_MAX] = "";
+	char boot_name[SKIN_CATALOG_NAME_MAX + 1];
 
-	if (sd_ok) {
-		if (skin_engine_load_assets(&skin) != ESP_OK) {
-			ESP_LOGE(TAG, "Skin asset load failed");
+	if (!sd_ok) {
+		snprintf(boot_error, sizeof(boot_error), "No SD card");
+	} else if (skin_catalog_select_boot(CONFIG_SKIN_ENGINE_ROOT, CONFIG_SKIN_ENGINE_DEFAULT_SKIN, boot_name) != ESP_OK) {
+		snprintf(boot_error, sizeof(boot_error), "No skin found under\n%s", CONFIG_SKIN_ENGINE_ROOT);
+	} else if (skin_catalog_resolve(CONFIG_SKIN_ENGINE_ROOT, boot_name, boot_dir, sizeof(boot_dir)) != ESP_OK) {
+		snprintf(boot_error, sizeof(boot_error), "Skin path too long:\n%s", boot_name);
+	}
+
+	/* skin_dir is seeded even when loading fails, so a RELOAD_SKIN from the
+	 * error screen retries the same skin. */
+	static skin_engine_t skin;
+	ESP_ERROR_CHECK(skin_engine_init(&skin, &render, boot_dir));
+
+	if (boot_dir[0] != '\0') {
+		esp_err_t err = skin_engine_load_assets(&skin);
+		if (err != ESP_OK) {
+			ESP_LOGE(TAG, "Skin asset load failed: %s", esp_err_to_name(err));
+			snprintf(boot_error, sizeof(boot_error), "Skin '%s' failed to load\n(%s)", boot_name, esp_err_to_name(err));
 		}
 	}
+
+	static dash_ctx_t ctx;
+	ctx = (dash_ctx_t){.skin = &skin, .render = &render, .backlight_on = true};
 
 	// 4. Start display and turn off backlight
 	ESP_LOGI(TAG, "Initializing RGB LCD...");
@@ -324,7 +469,13 @@ void app_main(void) {
 	if (skin.desc) {
 		if (skin_engine_build_ui(&skin) != ESP_OK) {
 			ESP_LOGE(TAG, "Skin UI build failed");
+			snprintf(boot_error, sizeof(boot_error), "Skin '%s' failed to build", boot_name);
 		}
+	}
+	/* Nothing on screen otherwise: the panel would come up blank with no hint
+	 * why. A later SET_SKIN / RELOAD_SKIN can still recover from here. */
+	if (!skin.loaded) {
+		skin_engine_show_error(&skin, boot_error[0] ? boot_error : "No skin loaded");
 	}
 
 	/* Binding/screen debug overlay — no-op unless CONFIG_RENDER_ENGINE_DEBUG
@@ -340,7 +491,7 @@ void app_main(void) {
 	//    during the heavy first render) and turn on backlight.
 	vTaskDelay(pdMS_TO_TICKS(200));
 	waveshare_rgb_lcd_restart();
-	wavesahre_rgb_lcd_bl_on();
+	set_backlight(ctx.backlight_on);
 
 	ESP_LOGI(TAG, "Render engine: %zu binding(s) registered", render.count);
 	render_engine_dump_bindings(&render);
@@ -349,8 +500,23 @@ void app_main(void) {
 	/* Pinned to Core 1, alongside the LVGL task. app_main runs on Core 0, so the
 	 * RGB panel's bounce-buffer refill ISR is registered there too; that ISR has
 	 * a hard per-block deadline and starving it produces torn scanlines. Keeping
-	 * the UART parser off Core 0 leaves that core to the refill and this loop. */
+	 * the UART parser off Core 0 leaves that core to the refill and the render
+	 * loop. */
 	xTaskCreatePinnedToCore(uart_task, "uart_rx", UART_TASK_STACK_SIZE, NULL, 5, NULL, 1);
+
+	/* Core 0, where the loop always ran (see the uart_task comment above).
+	 * app_main returns right after, and its task — small stack — is deleted. */
+	if (xTaskCreatePinnedToCore(render_task, "render", RENDER_TASK_STACK_SIZE, &ctx, RENDER_TASK_PRIORITY, NULL,
+								RENDER_TASK_CORE) != pdPASS) {
+		ESP_LOGE(TAG, "Failed to create render task");
+		abort();
+	}
+}
+
+/* Drain system commands, push telemetry into the bindings, and resync the
+ * panel after a skin switch — forever. @p arg is app_main's static dash_ctx_t. */
+static void render_task(void *arg) {
+	dash_ctx_t *ctx = (dash_ctx_t *)arg;
 
 	while (1) {
 		lvgl_port_lock(-1);
@@ -359,10 +525,22 @@ void app_main(void) {
 		 * commands arriving inside one 30 ms window both execute, in order. */
 		telemetry_command_t cmd;
 		while (telemetry_consumer_take_command(&cmd)) {
-			dispatch_system_command(&cmd, &skin);
+			dispatch_system_command(&cmd, ctx);
 		}
-		render_engine_poll_telemetry(&render);
+		render_engine_poll_telemetry(ctx->render);
 		lvgl_port_unlock();
+
+		/* After a skin switch: the same settle-and-resync as boot step 8, and
+		 * only now, with the lock released, can LVGL render the new skin into
+		 * both buffers. Once per iteration however many switches were drained.
+		 * The backlight comes back only if the host had not turned it off. */
+		if (ctx->resync_pending) {
+			vTaskDelay(pdMS_TO_TICKS(200));
+			waveshare_rgb_lcd_restart();
+			ctx->resync_pending = false;
+			set_backlight(ctx->backlight_on);
+		}
+
 		/* The panel refreshes at ~33.7 Hz (~29.7 ms); polling faster than that
 		 * only burns PSRAM bandwidth the LCD DMA needs, with no visible gain. */
 		vTaskDelay(pdMS_TO_TICKS(30));
