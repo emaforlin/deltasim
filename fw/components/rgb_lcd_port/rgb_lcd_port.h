@@ -34,13 +34,29 @@
  */
 #define EXAMPLE_LCD_H_RES (1024)                         ///< Horizontal resolution in pixels
 #define EXAMPLE_LCD_V_RES (600)                          ///< Vertical resolution in pixels
-/* 24 MHz, per Waveshare's own 17_lvgl_v9_demo for this exact board. Their older
- * demos (13_lvgl_v8_demo, 16_LVGL_UI) shipped 30.85 MHz, which is where this
- * file's original value came from — but 30.85 MHz demands ~41 MB/s of sustained
- * PSRAM reads to keep the bounce buffer fed and tears into sheared scanlines
- * under render load. 24 MHz brings that to ~32 MB/s. Refresh is ~26 Hz; that is
- * this panel's design point, not a compromise. */
-#define EXAMPLE_LCD_PIXEL_CLOCK_HZ (24 * 1000 * 1000) ///< Pixel clock frequency in Hz
+/* 20 MHz: a signal-timing limit of the RGB bus on this panel, not a PSRAM one.
+ *
+ * History: Waveshare's older demos (13_lvgl_v8_demo, 16_LVGL_UI) shipped
+ * 30.85 MHz, which tore into sheared scanlines under render load — ~41 MB/s of
+ * sustained PSRAM reads to feed the bounce buffer. #44 dropped it to 24 MHz,
+ * the value in Waveshare's 17_lvgl_v9_demo.
+ *
+ * 24 MHz still showed clusters of wrong pixels that blinked in fixed places,
+ * mostly along white text on the dark background. Measured on hardware:
+ *   - both framebuffers were byte-identical outside the areas just redrawn,
+ *     so the image in PSRAM was correct;
+ *   - the artifacts stayed with LVGL completely idle (no redraws, no PSRAM
+ *     contention), so this was not a bounce-buffer underrun;
+ *   - 16, 20 and 22 MHz were all clean.
+ * Fixed, content-dependent, intermittent errors with a correct source image
+ * are the signature of data lines settling too close to the panel's sampling
+ * edge. 20 MHz leaves one step of margin below the highest clean value (22),
+ * because that margin shrinks with temperature, the FPC cable and the unit.
+ *
+ * Refresh: 20 MHz / (1386 x 661 px incl. porches) ~= 21.8 Hz, with ~27 MB/s of
+ * PSRAM reads. Do not raise it without re-checking static white-on-dark text
+ * for blinking pixels. */
+#define EXAMPLE_LCD_PIXEL_CLOCK_HZ (20 * 1000 * 1000) ///< Pixel clock frequency in Hz
 
 /**
  * @brief Color and Pixel Configuration

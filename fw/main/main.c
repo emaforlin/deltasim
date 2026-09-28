@@ -541,8 +541,11 @@ static void render_task(void *arg) {
 			set_backlight(ctx->backlight_on);
 		}
 
-		/* The panel refreshes at ~33.7 Hz (~29.7 ms); polling faster than that
-		 * only burns PSRAM bandwidth the LCD DMA needs, with no visible gain. */
+		/* Chosen when the panel refreshed at ~33.7 Hz (~29.7 ms): polling faster
+		 * than the panel only burns PSRAM bandwidth the LCD DMA needs, with no
+		 * visible gain. The pixel clock is now 20 MHz (~21.8 Hz, ~46 ms per
+		 * frame, see rgb_lcd_port.h); 30 ms is kept so a value never waits more
+		 * than one poll before it can reach the next frame. */
 		vTaskDelay(pdMS_TO_TICKS(30));
 	}
 }
