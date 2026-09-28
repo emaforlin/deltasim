@@ -67,6 +67,17 @@ Without `--game`, whichever simulator is already running is autodetected.
 variables depends on the car being driven, so this is how you find out what a
 given car actually publishes.
 
+### Console commands
+
+While it runs, the exporter reads stdin (`console/console_commands.{h,cpp}`):
+`skin <name>`, `reload`, `screen <n>`, `next`, `prev`, `help`. The COM port is
+exclusive, so this is the only way to reach the dash while it streams. A reader
+thread parses lines into a queue; the main loop drains it before each `Tick()`
+and sends every command 3× with one seq (the dash dedupes), also into the
+recording. The seq starts at a random value. Without `--port` or `--record`
+commands are parsed and logged only. `ParseConsoleLine()` is pure and tested in
+`tests/exporter/test_console_commands.cpp`.
+
 ### Adding a new game provider
 
 `game_provider/README.md` is the full guide. In short:

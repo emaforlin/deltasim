@@ -24,6 +24,7 @@ add_subdirectory(iracing_provider)
 add_subdirectory(serial)
 add_subdirectory(recorder)
 add_subdirectory(telemetry_packer)
+add_subdirectory(console)
 
 add_executable(telemetry_exporter
     main.cpp
@@ -45,4 +46,5 @@ target_link_libraries(telemetry_exporter
     telemetry_packer
     serial
     recorder
+    console
 )

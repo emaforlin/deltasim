@@ -253,3 +253,35 @@ set_target_properties(test_telemetry_packer PROPERTIES
     CXX_EXTENSIONS OFF
 )
 add_test(NAME test_telemetry_packer COMMAND test_telemetry_packer)
+
+# ==============================================================================
+# telemetry_exporter — stdin console
+# ==============================================================================
+# The console's parser is pure, and the rest of console_commands.cpp is
+# std::thread + iostream, so it builds here. The tests pack what it parses and
+# feed that to the firmware's consumer: console line in, dash command out.
+add_library(console_core STATIC
+    "${EXPORTER_DIR}/console/console_commands.cpp"
+)
+target_include_directories(console_core
+    PUBLIC
+        "${EXPORTER_DIR}"
+        "${TELEMETRY_DIR}"
+)
+target_link_libraries(console_core PUBLIC pthread)
+set_target_properties(console_core PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+)
+
+add_executable(test_console_commands
+    "${CMAKE_CURRENT_SOURCE_DIR}/exporter/test_console_commands.cpp"
+)
+target_link_libraries(test_console_commands PRIVATE console_core telemetry_packer_core telemetry_core unity)
+set_target_properties(test_console_commands PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+)
+add_test(NAME test_console_commands COMMAND test_console_commands)
