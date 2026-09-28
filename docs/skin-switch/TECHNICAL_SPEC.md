@@ -366,6 +366,8 @@ The new bindings start with an empty `cache`, so every widget is written once.
   `optional<PendingCommand>` could not, and the reader thread prints the reason.
 - **Seq.** It starts at a random value (`std::random_device`), because the dash
   remembers recent (COMMAND, SEQ) pairs across an exporter restart.
+  The parser is a pure function `ParseConsoleLine(std::string_view) -> std::optional<PendingCommand>`
+  so it can be unit-tested in `tests/exporter/`.
 - **No port.** Without `--port`, commands are parsed and logged, not sent.
 
 ## 4. Memory
