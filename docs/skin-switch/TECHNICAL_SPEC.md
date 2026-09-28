@@ -360,6 +360,12 @@ The new bindings start with an empty `cache`, so every widget is written once.
   2. `serial->write()` × 3 (the repeat half of repeat-and-dedupe, #46);
   3. `recorder->...` if recording, so replays reproduce the switch.
 
+  The parser is a pure function `ParseConsoleLine(std::string_view) -> ConsoleLine`
+  so it can be unit-tested in `tests/exporter/`. `ConsoleLine` tells apart an
+  empty line, `help`, a command and an error with its reason; an
+  `optional<PendingCommand>` could not, and the reader thread prints the reason.
+- **Seq.** It starts at a random value (`std::random_device`), because the dash
+  remembers recent (COMMAND, SEQ) pairs across an exporter restart.
   The parser is a pure function `ParseConsoleLine(std::string_view) -> std::optional<PendingCommand>`
   so it can be unit-tested in `tests/exporter/`.
 - **No port.** Without `--port`, commands are parsed and logged, not sent.

@@ -4,14 +4,17 @@
 #include <cstring>
 #include <iostream>
 #include <memory>
+#include <random>
 #include <string>
 #include <thread>
 
 #include "acc_provider.h"
+#include "console/console_commands.h"
 #include "iracing_provider.h"
 #include "recorder/recorder.h"
 #include "serial/serial.h"
-#include "telemetry_provider.h"
+#include "telemetry_packer/telemetry_packer.h"
+#include "telemetry_provider/telemetry_provider.h"
 
 namespace {
 
@@ -28,6 +31,10 @@ constexpr int kDumpVarsTimeoutTicks = 300;
 
 /* Fixed on the firmware side (fw/main/main.c), so there is nothing to negotiate. */
 constexpr uint32_t kSerialBaud = 115200;
+
+/* There is no ACK path, so every console command goes out this many times
+ * back-to-back with the same seq; the dash drops the repeats (#46). */
+constexpr int kCommandRepeats = 3;
 
 struct Options {
     const char* record_path = nullptr;
@@ -51,7 +58,10 @@ void PrintUsage() {
                  "  --dump-vars\n"
                  "            Print iRacing's telemetry variable table and exit. The set of\n"
                  "            variables depends on the car, so this is how you find out what\n"
-                 "            a given car actually publishes.\n";
+                 "            a given car actually publishes.\n"
+                 "\n"
+                 "While it runs, the exporter reads commands for the dash from stdin\n"
+                 "(skin <name>, reload, screen <n>, next, prev). Type 'help' for details.\n";
 }
 
 /**
@@ -163,6 +173,36 @@ int RunDumpVars() {
     return 1;
 }
 
+/**
+ * Sends one console command to the dash, repeated kCommandRepeats times with
+ * the same seq, and records every copy so a replay reproduces the switch.
+ *
+ * Runs on the main thread, between telemetry ticks, so a command frame never
+ * lands in the middle of a telemetry frame on the wire.
+ */
+void SendConsoleCommand(const PendingCommand& command, uint8_t seq, Serial* serial, Recorder* recorder) {
+    uint8_t pkt_buf[TELEMETRY_MAX_FRAME_SIZE];
+    size_t pkt_len = 0;
+    if (!BuildSystemCommandPacket(command.cmd, seq, command.args.data(), static_cast<uint8_t>(command.args.size()),
+                                  pkt_buf, &pkt_len)) {
+        std::cerr << "console: could not build " << DescribeCommand(command) << std::endl;
+        return;
+    }
+
+    if (!serial && !recorder) {
+        std::cout << "console: " << DescribeCommand(command) << " parsed, but there is no --port to send it to."
+                  << std::endl;
+        return;
+    }
+
+    for (int i = 0; i < kCommandRepeats; i++) {
+        if (serial) serial->write(pkt_buf, pkt_len);
+        if (recorder) recorder->write(pkt_buf, pkt_len);
+    }
+    std::cout << "console: sent " << DescribeCommand(command) << " (seq " << static_cast<int>(seq) << ")"
+              << std::endl;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -223,7 +263,14 @@ int main(int argc, char** argv) {
 
     TelemetryProvider telemetry(game.get(), serial.get(), recorder.get());
 
-    std::cout << "Reading telemetry... (Ctrl-C to stop)" << std::endl;
+    /* Seeded randomly, not from 0: the dash remembers recent (COMMAND, SEQ)
+     * pairs across an exporter restart and would drop a fresh run's first
+     * commands as repeats (see BuildSystemCommandPacket). */
+    uint8_t command_seq = static_cast<uint8_t>(std::random_device{}());
+    ConsoleCommands console;
+    console.Start();
+
+    std::cout << "Reading telemetry... (Ctrl-C to stop; type 'help' for dash commands)" << std::endl;
 
     /* The loop no longer ends on the first failed Tick(). Leaving the car for the
      * garage, pausing, or sitting in the menus all make Poll() return false
@@ -234,6 +281,12 @@ int main(int argc, char** argv) {
     bool reported_disconnect = false;
 
     while (true) {
+        /* Before Tick(), and whether or not a game is running, so skins can be
+         * switched with no sim open. */
+        for (const PendingCommand& command : console.Drain()) {
+            SendConsoleCommand(command, command_seq++, serial.get(), recorder.get());
+        }
+
         if (telemetry.Tick()) {
             if (reported_disconnect) {
                 std::cout << game->Name() << " telemetry resumed." << std::endl;

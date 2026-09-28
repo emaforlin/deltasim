@@ -1,0 +1,232 @@
+/**
+ * Host tests for the exporter's stdin console (console_commands.cpp).
+ *
+ * ParseConsoleLine is pure, so most cases check it directly. The round-trip
+ * cases then pack what it parsed with the real BuildSystemCommandPacket and
+ * feed the frame to the firmware's telemetry_consumer: what the user types is
+ * what the dash dispatches.
+ */
+
+#include <string.h>
+#include <unity.h>
+
+#include <string>
+
+#include "console/console_commands.h"
+#include "telemetry_consumer.h"
+#include "telemetry_packer/telemetry_packer.h"
+
+void setUp(void) { telemetry_consumer_init(); }
+void tearDown(void) {}
+
+/* ── Helpers ─────────────────────────────────────────────────────────────── */
+
+static PendingCommand parse_ok(const char* text) {
+    ConsoleLine line = ParseConsoleLine(text);
+    TEST_ASSERT_EQUAL_MESSAGE(ConsoleLineKind::kCommand, line.kind, text);
+    return line.command;
+}
+
+static void assert_error(const char* text) {
+    ConsoleLine line = ParseConsoleLine(text);
+    TEST_ASSERT_EQUAL_MESSAGE(ConsoleLineKind::kError, line.kind, text);
+    TEST_ASSERT_FALSE_MESSAGE(line.error.empty(), text);
+}
+
+static std::string args_as_string(const PendingCommand& cmd) { return std::string(cmd.args.begin(), cmd.args.end()); }
+
+/* Pack `cmd` the way the exporter's main loop does and push it through the
+ * dash's parser, one byte at a time. */
+static telemetry_command_t send_to_dash(const PendingCommand& cmd, uint8_t seq) {
+    uint8_t buf[TELEMETRY_MAX_FRAME_SIZE];
+    size_t len = 0;
+    TEST_ASSERT_TRUE(BuildSystemCommandPacket(cmd.cmd, seq, cmd.args.data(), static_cast<uint8_t>(cmd.args.size()),
+                                              buf, &len));
+    telemetry_status_t status = TELEM_OK;
+    for (size_t i = 0; i < len; i++) {
+        status = telemetry_consumer_feed_byte(buf[i]);
+    }
+    TEST_ASSERT_EQUAL(TELEM_PACKET_READY, status);
+
+    telemetry_command_t out;
+    memset(&out, 0, sizeof(out));
+    TEST_ASSERT_TRUE(telemetry_consumer_take_command(&out));
+    return out;
+}
+
+/* ── Blank lines and help ────────────────────────────────────────────────── */
+
+void test_blank_lines_are_empty(void) {
+    TEST_ASSERT_EQUAL(ConsoleLineKind::kEmpty, ParseConsoleLine("").kind);
+    TEST_ASSERT_EQUAL(ConsoleLineKind::kEmpty, ParseConsoleLine("   \t ").kind);
+    TEST_ASSERT_EQUAL(ConsoleLineKind::kEmpty, ParseConsoleLine("\r").kind);
+}
+
+void test_help(void) {
+    TEST_ASSERT_EQUAL(ConsoleLineKind::kHelp, ParseConsoleLine("help").kind);
+    TEST_ASSERT_EQUAL(ConsoleLineKind::kHelp, ParseConsoleLine("HELP").kind);
+    TEST_ASSERT_EQUAL(ConsoleLineKind::kHelp, ParseConsoleLine("?").kind);
+}
+
+void test_unknown_verb_is_an_error(void) {
+    assert_error("skins dark");
+    assert_error("switch");
+    assert_error("42");
+}
+
+/* ── skin ────────────────────────────────────────────────────────────────── */
+
+void test_skin_sends_the_name_bytes(void) {
+    PendingCommand cmd = parse_ok("skin dark");
+    TEST_ASSERT_EQUAL(SYS_CMD_SET_SKIN, cmd.cmd);
+    TEST_ASSERT_EQUAL_STRING("dark", args_as_string(cmd).c_str());
+}
+
+/* The verb is case-insensitive; the name is a directory on the SD card, so it
+ * goes through exactly as typed, minus surrounding whitespace. */
+void test_skin_name_keeps_its_case_and_is_trimmed(void) {
+    PendingCommand cmd = parse_ok("  SKIN \t Dark_V2  \r");
+    TEST_ASSERT_EQUAL(SYS_CMD_SET_SKIN, cmd.cmd);
+    TEST_ASSERT_EQUAL_STRING("Dark_V2", args_as_string(cmd).c_str());
+}
+
+void test_skin_without_name_is_an_error(void) {
+    assert_error("skin");
+    assert_error("skin   ");
+}
+
+/* Validity is the dash's call (it logs why); the console only enforces the
+ * wire width. So "../etc" is sent, and the dash rejects it (scenario S6). */
+void test_skin_name_is_not_validated_beyond_length(void) {
+    PendingCommand cmd = parse_ok("skin ../etc");
+    TEST_ASSERT_EQUAL_STRING("../etc", args_as_string(cmd).c_str());
+}
+
+void test_skin_name_length_limit(void) {
+    const std::string max_name(kConsoleSkinNameMax, 'a');
+    PendingCommand cmd = parse_ok(("skin " + max_name).c_str());
+    TEST_ASSERT_EQUAL_size_t(kConsoleSkinNameMax, cmd.args.size());
+
+    assert_error(("skin " + max_name + "a").c_str());
+}
+
+/* ── reload / next / prev ────────────────────────────────────────────────── */
+
+void test_reload_has_no_args(void) {
+    PendingCommand cmd = parse_ok("reload");
+    TEST_ASSERT_EQUAL(SYS_CMD_RELOAD_SKIN, cmd.cmd);
+    TEST_ASSERT_EQUAL_size_t(0, cmd.args.size());
+}
+
+void test_next_and_prev_cycle_by_one(void) {
+    PendingCommand next = parse_ok("next");
+    TEST_ASSERT_EQUAL(SYS_CMD_CYCLE_SCREEN, next.cmd);
+    TEST_ASSERT_EQUAL_size_t(1, next.args.size());
+    TEST_ASSERT_EQUAL_INT8(1, static_cast<int8_t>(next.args[0]));
+
+    PendingCommand prev = parse_ok("Prev");
+    TEST_ASSERT_EQUAL(SYS_CMD_CYCLE_SCREEN, prev.cmd);
+    TEST_ASSERT_EQUAL_INT8(-1, static_cast<int8_t>(prev.args[0]));
+}
+
+void test_argless_verbs_reject_an_argument(void) {
+    assert_error("reload dark");
+    assert_error("next 2");
+    assert_error("prev x");
+}
+
+/* ── screen ──────────────────────────────────────────────────────────────── */
+
+void test_screen_index(void) {
+    PendingCommand zero = parse_ok("screen 0");
+    TEST_ASSERT_EQUAL(SYS_CMD_SET_SCREEN, zero.cmd);
+    TEST_ASSERT_EQUAL_size_t(1, zero.args.size());
+    TEST_ASSERT_EQUAL_UINT8(0, zero.args[0]);
+
+    TEST_ASSERT_EQUAL_UINT8(255, parse_ok("screen 255").args[0]);
+}
+
+void test_screen_rejects_bad_indices(void) {
+    assert_error("screen");
+    assert_error("screen 256");
+    assert_error("screen -1");
+    assert_error("screen +1");
+    assert_error("screen abc");
+    assert_error("screen 1x");
+    assert_error("screen 1 2");
+    assert_error("screen 99999999999999999999");
+}
+
+/* ── DescribeCommand ─────────────────────────────────────────────────────── */
+
+void test_describe_command(void) {
+    TEST_ASSERT_EQUAL_STRING("SET_SKIN dark", DescribeCommand(parse_ok("skin dark")).c_str());
+    TEST_ASSERT_EQUAL_STRING("RELOAD_SKIN", DescribeCommand(parse_ok("reload")).c_str());
+    TEST_ASSERT_EQUAL_STRING("SET_SCREEN 2", DescribeCommand(parse_ok("screen 2")).c_str());
+    TEST_ASSERT_EQUAL_STRING("CYCLE_SCREEN +1", DescribeCommand(parse_ok("next")).c_str());
+    TEST_ASSERT_EQUAL_STRING("CYCLE_SCREEN -1", DescribeCommand(parse_ok("prev")).c_str());
+}
+
+/* ── Round-trip to the dash's parser ─────────────────────────────────────── */
+
+void test_skin_round_trips(void) {
+    telemetry_command_t out = send_to_dash(parse_ok("skin dark"), 9);
+    TEST_ASSERT_EQUAL_UINT8(SYS_CMD_SET_SKIN, out.command);
+    TEST_ASSERT_EQUAL_UINT8(9, out.seq);
+    TEST_ASSERT_EQUAL_UINT8(4, out.arg_len);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY("dark", out.args, 4);
+}
+
+void test_max_length_skin_round_trips(void) {
+    const std::string max_name(kConsoleSkinNameMax, 'z');
+    telemetry_command_t out = send_to_dash(parse_ok(("skin " + max_name).c_str()), 1);
+    TEST_ASSERT_EQUAL_UINT8(kConsoleSkinNameMax, out.arg_len);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(max_name.data(), out.args, kConsoleSkinNameMax);
+}
+
+void test_prev_round_trips_as_negative_delta(void) {
+    telemetry_command_t out = send_to_dash(parse_ok("prev"), 3);
+    TEST_ASSERT_EQUAL_UINT8(SYS_CMD_CYCLE_SCREEN, out.command);
+    TEST_ASSERT_EQUAL_UINT8(1, out.arg_len);
+    TEST_ASSERT_EQUAL_INT8(-1, static_cast<int8_t>(out.args[0]));
+}
+
+void test_reload_round_trips(void) {
+    telemetry_command_t out = send_to_dash(parse_ok("reload"), 200);
+    TEST_ASSERT_EQUAL_UINT8(SYS_CMD_RELOAD_SKIN, out.command);
+    TEST_ASSERT_EQUAL_UINT8(0, out.arg_len);
+}
+
+/* Scenario S7 from the host side: "skin dark" then "screen 1" typed back to
+ * back get consecutive seqs and reach the dash in order. */
+void test_skin_then_screen_arrive_in_order(void) {
+    telemetry_command_t first = send_to_dash(parse_ok("skin dark"), 255);
+    telemetry_command_t second = send_to_dash(parse_ok("screen 1"), 0); /* seq wraps */
+    TEST_ASSERT_EQUAL_UINT8(SYS_CMD_SET_SKIN, first.command);
+    TEST_ASSERT_EQUAL_UINT8(SYS_CMD_SET_SCREEN, second.command);
+    TEST_ASSERT_EQUAL_UINT8(1, second.args[0]);
+}
+
+int main(void) {
+    UNITY_BEGIN();
+    RUN_TEST(test_blank_lines_are_empty);
+    RUN_TEST(test_help);
+    RUN_TEST(test_unknown_verb_is_an_error);
+    RUN_TEST(test_skin_sends_the_name_bytes);
+    RUN_TEST(test_skin_name_keeps_its_case_and_is_trimmed);
+    RUN_TEST(test_skin_without_name_is_an_error);
+    RUN_TEST(test_skin_name_is_not_validated_beyond_length);
+    RUN_TEST(test_skin_name_length_limit);
+    RUN_TEST(test_reload_has_no_args);
+    RUN_TEST(test_next_and_prev_cycle_by_one);
+    RUN_TEST(test_argless_verbs_reject_an_argument);
+    RUN_TEST(test_screen_index);
+    RUN_TEST(test_screen_rejects_bad_indices);
+    RUN_TEST(test_describe_command);
+    RUN_TEST(test_skin_round_trips);
+    RUN_TEST(test_max_length_skin_round_trips);
+    RUN_TEST(test_prev_round_trips_as_negative_delta);
+    RUN_TEST(test_reload_round_trips);
+    RUN_TEST(test_skin_then_screen_arrive_in_order);
+    return UNITY_END();
+}
