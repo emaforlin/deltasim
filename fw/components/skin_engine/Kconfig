@@ -1,0 +1,21 @@
+menu "Skin engine"
+
+    config SKIN_ENGINE_ROOT
+        string "Skins root directory"
+        default "/sdcard/skins"
+        help
+            Directory holding one sub-directory per skin, each with a
+            skin.json. SET_SKIN <name> switches to <root>/<name>, and the
+            last skin chosen that way is remembered in <root>/.active.
+            Keep it short: root + "/" + name must fit SKIN_DIR_MAX (128).
+
+    config SKIN_ENGINE_DEFAULT_SKIN
+        string "Default skin name"
+        default "test_skin"
+        help
+            Skin booted when <root>/.active is missing or names a skin that
+            is no longer on the card. If this one is missing too, the first
+            skin found under the root (alphabetically) is used, and failing
+            that the built-in error screen is shown.
+
+endmenu

@@ -87,3 +87,7 @@ Desktop.ini
 # Personal files
 TODO.md
 *.env
+
+# Simulation's persisted boot skin (written by SET_SKIN, see skin_catalog.h)
+simulation/assets/.active
+simulation/assets/.active.tmp

@@ -31,6 +31,7 @@ extern "C" {
 
 #define SKIN_MAX_ASSETS 16
 #define SKIN_MAX_SCREENS 4
+#define SKIN_DIR_MAX 128 /**< Buffer size for a skin directory path, NUL included */
 
 /* ── Firmware asset runtime ────────────────────────────────────────────────
  *
@@ -50,8 +51,8 @@ typedef struct {
 /* ── Engine context ────────────────────────────────────────────────────── */
 
 typedef struct {
-	render_engine_t *render; /**< Borrowed; not owned           */
-	char skin_dir[128];		 /**< e.g. /sdcard/skins/default    */
+	render_engine_t *render;	/**< Borrowed; not owned           */
+	char skin_dir[SKIN_DIR_MAX]; /**< e.g. /sdcard/skins/default    */
 	lv_obj_t *screens[SKIN_MAX_SCREENS];
 	uint8_t screen_count;
 	uint8_t active_screen;
@@ -59,8 +60,45 @@ typedef struct {
 	uint8_t asset_count;
 	skin_desc_t *desc; /**< Parsed descriptor between load phases */
 	bool loaded;
-	bool fallback_active;
+	bool fallback_active; /**< Error screen is up instead of a skin */
+
+	/* Built-in screen that needs no SD asset. Shown while a skin is being
+	 * swapped — LVGL must never be left with its active screen deleted — and
+	 * as the error screen when no skin can be loaded. Created on first use,
+	 * lives as long as the engine, and is never part of screens[], so
+	 * skin_engine_unload() never deletes it. */
+	lv_obj_t *placeholder;
+	lv_obj_t *placeholder_label;
 } skin_engine_t;
+
+/* ── Runtime switching ─────────────────────────────────────────────────────
+ *
+ * Two phases, so a caller can act between "the new skin is known good" and
+ * "the old one is torn down" (the firmware blanks the backlight there):
+ *
+ *   skin_engine_stage()   parse <dir>/skin.json. No LVGL, no lock, touches
+ *                         nothing in the engine — a typo or broken JSON is
+ *                         rejected with the current skin still up.
+ *   skin_engine_commit()  tear down, load assets, build. LVGL lock held.
+ *
+ * skin_engine_switch() / skin_engine_reload() chain the two for callers with
+ * nothing to do in between. See docs/skin-switch/TECHNICAL_SPEC.md §3.2.
+ */
+
+/** A parsed skin that has not been built yet. Owned by the caller until
+ *  skin_engine_commit() consumes it or skin_staged_discard() drops it. */
+typedef struct {
+	char dir[SKIN_DIR_MAX];
+	skin_desc_t *desc;
+} skin_staged_t;
+
+typedef enum {
+	SKIN_SWITCH_OK,			 /**< New skin built, screen 0 shown             */
+	SKIN_SWITCH_NOOP,		 /**< Already the active skin; nothing touched  */
+	SKIN_SWITCH_REJECTED,	 /**< Staging failed; nothing touched           */
+	SKIN_SWITCH_ROLLED_BACK, /**< New skin failed; previous one rebuilt     */
+	SKIN_SWITCH_FAILED,		 /**< Nothing could be built; error screen up   */
+} skin_switch_result_t;
 
 /* ── Public API ────────────────────────────────────────────────────────── */
 
@@ -125,6 +163,79 @@ esp_err_t skin_engine_load(skin_engine_t *engine);
  * @param engine  The engine context to unload.
  */
 void skin_engine_unload(skin_engine_t *engine);
+
+/**
+ * @brief Parse "<skin_dir>/skin.json" into @p out without touching any engine.
+ *
+ * No LVGL calls and no lock needed. On failure @p out holds nothing to free.
+ *
+ * @return ESP_OK; ESP_ERR_INVALID_SIZE if @p skin_dir does not fit
+ *         SKIN_DIR_MAX; ESP_ERR_NOT_FOUND if skin.json is missing;
+ *         ESP_ERR_NO_MEM; ESP_FAIL for JSON the parser rejects.
+ */
+esp_err_t skin_engine_stage(const char *skin_dir, skin_staged_t *out);
+
+/** @brief Free a staged skin that will not be committed. Safe on an empty one. */
+void skin_staged_discard(skin_staged_t *staged);
+
+/**
+ * @brief Replace the active skin with a staged one.
+ *
+ * Shows the placeholder, unloads the current skin, loads the staged skin's
+ * assets and builds it on screen 0. If that fails, the previous skin is
+ * rebuilt from its directory; if that fails too, the error screen is shown.
+ * The engine is always left in a consistent state — never with a deleted
+ * active screen or bindings pointing at freed widgets.
+ *
+ * Only one skin is ever resident: the old one is released before the new one
+ * is loaded, because PSRAM cannot be assumed to hold two.
+ *
+ * Caller must hold the LVGL lock. Always consumes @p staged.
+ *
+ * @param force  Rebuild even if @p staged is the active skin (RELOAD). When
+ *               false, committing the active skin is a SKIN_SWITCH_NOOP —
+ *               unless the error screen is up, which always retries.
+ */
+skin_switch_result_t skin_engine_commit(skin_engine_t *engine, skin_staged_t *staged, bool force);
+
+/**
+ * @brief Stage + commit in one call. Caller must hold the LVGL lock.
+ *
+ * @param stage_err  Optional; receives the skin_engine_stage() error when the
+ *                   result is SKIN_SWITCH_REJECTED, ESP_OK otherwise.
+ */
+skin_switch_result_t skin_engine_switch(skin_engine_t *engine, const char *skin_dir, esp_err_t *stage_err);
+
+/**
+ * @brief Rebuild the current skin from storage (picks up edits). Caller must
+ *        hold the LVGL lock.
+ *
+ * Also retries the last requested skin when the error screen is up. A skin
+ * whose JSON no longer parses is SKIN_SWITCH_REJECTED and stays on screen.
+ */
+skin_switch_result_t skin_engine_reload(skin_engine_t *engine, esp_err_t *stage_err);
+
+/**
+ * @brief Show the built-in error screen with @p msg and set fallback_active.
+ *
+ * Needs no SD asset (built-in font). Use it when there is no skin to show at
+ * all — e.g. at boot without an SD card. Does not unload anything; the caller
+ * decides whether a skin should still be resident. Caller must hold the LVGL
+ * lock.
+ */
+void skin_engine_show_error(skin_engine_t *engine, const char *msg);
+
+/**
+ * @brief Whether @p skin_dir is the skin on screen right now — i.e. what a
+ *        non-forced skin_engine_commit() would treat as a SKIN_SWITCH_NOOP.
+ *
+ * Lets a caller skip its own preparation (the firmware blanks the backlight)
+ * for a switch that would do nothing. False while the error screen is up.
+ */
+bool skin_engine_is_current(const skin_engine_t *engine, const char *skin_dir);
+
+/** @brief Human-readable name of a switch result, for logs. */
+const char *skin_switch_result_str(skin_switch_result_t result);
 
 /**
  * @brief Display a specific screen.

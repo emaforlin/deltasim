@@ -3,6 +3,7 @@
 # ==============================================================================
 # Host-side unit tests for the skin_engine pure-C sub-modules:
 #   - skin_parser  (skin.json → skin_desc_t)
+#   - skin_catalog (skin names, paths, .active persistence, boot selection)
 #
 # Run with:
 #   cmake -B build -DENABLE_TESTING=ON
@@ -58,6 +59,7 @@ add_library(skin_engine_core STATIC
     "${SKIN_ENGINE_DIR}/src/skin_parser.c"
     "${SKIN_ENGINE_DIR}/src/skin_color.c"
     "${SKIN_ENGINE_DIR}/src/skin_assets.c"
+    "${SKIN_ENGINE_DIR}/src/skin_catalog.c"
     "${RENDER_ENGINE_DIR}/render_formatters.c"
 )
 
@@ -145,6 +147,7 @@ set_target_properties(telemetry_core PROPERTIES C_STANDARD 99)
 # ==============================================================================
 add_skin_test(test_skin_parser  test_skin_parser.c)
 add_skin_test(test_skin_assets  test_skin_assets.c)
+add_skin_test(test_skin_catalog test_skin_catalog.c)
 
 # Render engine tests
 add_executable(test_render_formatters
