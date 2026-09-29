@@ -285,3 +285,29 @@ set_target_properties(test_console_commands PROPERTIES
     CXX_EXTENSIONS OFF
 )
 add_test(NAME test_console_commands COMMAND test_console_commands)
+
+# ==============================================================================
+# telemetry_exporter — screen bindings (key names, press detection)
+# ==============================================================================
+# Only the platform-free half: input_bindings.cpp reads GetAsyncKeyState() and
+# joyGetPosEx() and stays Windows-only.
+add_library(input_names_core STATIC
+    "${EXPORTER_DIR}/input/input_names.cpp"
+)
+target_include_directories(input_names_core PUBLIC "${EXPORTER_DIR}")
+set_target_properties(input_names_core PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+)
+
+add_executable(test_input_names
+    "${CMAKE_CURRENT_SOURCE_DIR}/exporter/test_input_names.cpp"
+)
+target_link_libraries(test_input_names PRIVATE input_names_core unity)
+set_target_properties(test_input_names PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+)
+add_test(NAME test_input_names COMMAND test_input_names)

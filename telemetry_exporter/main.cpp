@@ -1,15 +1,19 @@
 
 #include <cctype>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <random>
 #include <string>
 #include <thread>
 
 #include "acc_provider.h"
 #include "console/console_commands.h"
+#include "input/input_bindings.h"
+#include "input/input_names.h"
 #include "iracing_provider.h"
 #include "recorder/recorder.h"
 #include "serial/serial.h"
@@ -41,12 +45,19 @@ struct Options {
     const char* game = nullptr;  // "acc" | "iracing"; null means autodetect
     bool dump_vars = false;
     const char* port = nullptr;
+    // Screen-switch bindings: the name as typed plus the parsed code; empty/0 when unbound.
+    std::string key_next, key_prev;
+    int key_next_vk = 0, key_prev_vk = 0;
+    int button_next = 0, button_prev = 0;  // 1-based
+    int joystick = -1;                     // -1: first one connected
     bool valid = true;
 };
 
 void PrintUsage() {
     std::cout << "Usage: telemetry_exporter [--port <COMn>] [--game acc|iracing] [--record <path.trec>] "
                  "[--dump-vars]\n"
+                 "                          [--key-next <key>] [--key-prev <key>]\n"
+                 "                          [--button-next <n>] [--button-prev <n>] [--joystick <id>]\n"
                  "\n"
                  "  --port    COM port the dashboard is on, e.g. COM5. The \\\\.\\ prefix is\n"
                  "            added for you. Omit it to run without a dashboard attached,\n"
@@ -59,6 +70,17 @@ void PrintUsage() {
                  "            Print iRacing's telemetry variable table and exit. The set of\n"
                  "            variables depends on the car, so this is how you find out what\n"
                  "            a given car actually publishes.\n"
+                 "  --key-next, --key-prev <key>\n"
+                 "            Keyboard key that shows the next / previous dash screen. Works\n"
+                 "            while the sim has focus, and the sim still gets the key. Keys:\n"
+                 "            F1-F24, A-Z, 0-9, NUMPAD0-9, PAGEUP, PAGEDOWN, UP, DOWN, LEFT,\n"
+                 "            RIGHT, HOME, END, INSERT, DELETE, TAB, SPACE, or a code like 0x70.\n"
+                 "  --button-next, --button-prev <n>\n"
+                 "            Wheel / button box / joystick button (1-32, numbered as in\n"
+                 "            joy.cpl) that shows the next / previous dash screen.\n"
+                 "  --joystick <id>\n"
+                 "            Which joystick the buttons belong to (0-15). Omit to use the\n"
+                 "            first one connected.\n"
                  "\n"
                  "While it runs, the exporter reads commands for the dash from stdin\n"
                  "(skin <name>, reload, screen <n>, next, prev). Type 'help' for details.\n";
@@ -103,6 +125,42 @@ Options ParseArgs(int argc, char** argv) {
             opts.port = argv[++i];
         } else if (std::strcmp(argv[i], "--dump-vars") == 0) {
             opts.dump_vars = true;
+        } else if ((std::strcmp(argv[i], "--key-next") == 0 || std::strcmp(argv[i], "--key-prev") == 0) &&
+                   has_value) {
+            const bool next = std::strcmp(argv[i], "--key-next") == 0;
+            const char* name = argv[++i];
+            const std::optional<int> vk = ParseKeyName(name);
+            if (!vk) {
+                std::cerr << "Unknown key: " << name << std::endl;
+                opts.valid = false;
+                return opts;
+            }
+            std::string label(name);  // for the log: "key F9" however it was typed
+            for (char& c : label) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            (next ? opts.key_next : opts.key_prev) = label;
+            (next ? opts.key_next_vk : opts.key_prev_vk) = *vk;
+        } else if ((std::strcmp(argv[i], "--button-next") == 0 || std::strcmp(argv[i], "--button-prev") == 0) &&
+                   has_value) {
+            const bool next = std::strcmp(argv[i], "--button-next") == 0;
+            const char* text = argv[++i];
+            const std::optional<int> button = ParseButtonNumber(text);
+            if (!button) {
+                std::cerr << "Button must be a number from 1 to " << kMaxJoystickButton << ", got " << text
+                          << std::endl;
+                opts.valid = false;
+                return opts;
+            }
+            (next ? opts.button_next : opts.button_prev) = *button;
+        } else if (std::strcmp(argv[i], "--joystick") == 0 && has_value) {
+            const char* text = argv[++i];
+            char* end = nullptr;
+            const long id = std::strtol(text, &end, 10);
+            if (*text == '\0' || *end != '\0' || id < 0 || id > 15) {
+                std::cerr << "Joystick id must be a number from 0 to 15, got " << text << std::endl;
+                opts.valid = false;
+                return opts;
+            }
+            opts.joystick = static_cast<int>(id);
         } else {
             std::cerr << "Unrecognised or incomplete argument: " << argv[i] << std::endl;
             opts.valid = false;
@@ -174,23 +232,25 @@ int RunDumpVars() {
 }
 
 /**
- * Sends one console command to the dash, repeated kCommandRepeats times with
- * the same seq, and records every copy so a replay reproduces the switch.
+ * Sends one command to the dash, repeated kCommandRepeats times with the same
+ * seq, and records every copy so a replay reproduces the switch. `source` says
+ * what triggered it ("console", "key F9", ...) for the log line.
  *
  * Runs on the main thread, between telemetry ticks, so a command frame never
  * lands in the middle of a telemetry frame on the wire.
  */
-void SendConsoleCommand(const PendingCommand& command, uint8_t seq, Serial* serial, Recorder* recorder) {
+void SendDashCommand(const PendingCommand& command, const std::string& source, uint8_t seq, Serial* serial,
+                     Recorder* recorder) {
     uint8_t pkt_buf[TELEMETRY_MAX_FRAME_SIZE];
     size_t pkt_len = 0;
     if (!BuildSystemCommandPacket(command.cmd, seq, command.args.data(), static_cast<uint8_t>(command.args.size()),
                                   pkt_buf, &pkt_len)) {
-        std::cerr << "console: could not build " << DescribeCommand(command) << std::endl;
+        std::cerr << source << ": could not build " << DescribeCommand(command) << std::endl;
         return;
     }
 
     if (!serial && !recorder) {
-        std::cout << "console: " << DescribeCommand(command) << " parsed, but there is no --port to send it to."
+        std::cout << source << ": " << DescribeCommand(command) << ", but there is no --port to send it to."
                   << std::endl;
         return;
     }
@@ -199,8 +259,24 @@ void SendConsoleCommand(const PendingCommand& command, uint8_t seq, Serial* seri
         if (serial) serial->write(pkt_buf, pkt_len);
         if (recorder) recorder->write(pkt_buf, pkt_len);
     }
-    std::cout << "console: sent " << DescribeCommand(command) << " (seq " << static_cast<int>(seq) << ")"
+    std::cout << source << ": sent " << DescribeCommand(command) << " (seq " << static_cast<int>(seq) << ")"
               << std::endl;
+}
+
+PendingCommand CycleScreen(int8_t delta) {
+    PendingCommand command;
+    command.cmd = SYS_CMD_CYCLE_SCREEN;
+    command.args = {static_cast<uint8_t>(delta)};
+    return command;
+}
+
+InputBindings MakeInputBindings(const Options& opts) {
+    InputBindings bindings(opts.joystick);
+    if (opts.key_next_vk) bindings.BindKey(opts.key_next_vk, opts.key_next, CycleScreen(+1));
+    if (opts.key_prev_vk) bindings.BindKey(opts.key_prev_vk, opts.key_prev, CycleScreen(-1));
+    if (opts.button_next) bindings.BindButton(opts.button_next, CycleScreen(+1));
+    if (opts.button_prev) bindings.BindButton(opts.button_prev, CycleScreen(-1));
+    return bindings;
 }
 
 }  // namespace
@@ -270,6 +346,11 @@ int main(int argc, char** argv) {
     ConsoleCommands console;
     console.Start();
 
+    InputBindings input = MakeInputBindings(opts);
+    if (!input.Empty()) {
+        std::cout << "Screen bindings:\n" << input.Describe() << std::flush;
+    }
+
     std::cout << "Reading telemetry... (Ctrl-C to stop; type 'help' for dash commands)" << std::endl;
 
     /* The loop no longer ends on the first failed Tick(). Leaving the car for the
@@ -284,7 +365,10 @@ int main(int argc, char** argv) {
         /* Before Tick(), and whether or not a game is running, so skins can be
          * switched with no sim open. */
         for (const PendingCommand& command : console.Drain()) {
-            SendConsoleCommand(command, command_seq++, serial.get(), recorder.get());
+            SendDashCommand(command, "console", command_seq++, serial.get(), recorder.get());
+        }
+        for (const TriggeredCommand& triggered : input.Poll()) {
+            SendDashCommand(triggered.command, triggered.source, command_seq++, serial.get(), recorder.get());
         }
 
         if (telemetry.Tick()) {
