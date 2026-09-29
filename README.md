@@ -101,6 +101,10 @@ it runs:
 | `next` / `prev` | `CYCLE_SCREEN ±1` | Show the next / previous screen |
 | `help` | — | List the commands |
 
+The next / previous screen can also be bound to a key or a wheel button, which
+works while the sim has the focus: `--key-next F9 --key-prev F10` or
+`--button-next 5 --button-prev 6`.
+
 See [telemetry_exporter/README.md](telemetry_exporter/README.md) for the command-line options and for adding game providers.
 
 ### Host Unit Tests

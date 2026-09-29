@@ -78,6 +78,16 @@ recording. The seq starts at a random value. Without `--port` or `--record`
 commands are parsed and logged only. `ParseConsoleLine()` is pure and tested in
 `tests/exporter/test_console_commands.cpp`.
 
+### Screen bindings
+
+`--key-next/--key-prev <key>` and `--button-next/--button-prev <n>` (plus
+`--joystick <id>`) bind `CYCLE_SCREEN ±1` to a key or a wheel/joystick button.
+`input/input_bindings.{h,cpp}` polls `GetAsyncKeyState()` and winmm's
+`joyGetPosEx()` from the main loop each tick, so bindings work while the sim has
+focus; commands go out through the same send path as the console. The
+platform-free half (`input/input_names.{h,cpp}`: key names → VK codes, button
+numbers, `PressDetector`) is tested in `tests/exporter/test_input_names.cpp`.
+
 ### Adding a new game provider
 
 `game_provider/README.md` is the full guide. In short:

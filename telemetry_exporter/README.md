@@ -22,6 +22,8 @@ cmake --build build
 
 ```bash
 telemetry_exporter [--port <COMn>] [--game acc|iracing] [--record <path.trec>] [--dump-vars]
+                   [--key-next <key>] [--key-prev <key>]
+                   [--button-next <n>] [--button-prev <n>] [--joystick <id>]
 ```
 
 - `--port` — COM port the dashboard is on, e.g. `--port COM5`. The `\\.\` device
@@ -47,6 +49,31 @@ While it runs, type a command and press Enter to send it to the dash:
 command is sent three times with the same sequence number, which the dash uses
 to apply it once; commands work even with no game running. Without `--port`
 they are only parsed and logged (or recorded, with `--record`).
+
+### Screen switching from a key or a wheel button
+
+The next / previous dash screen can be bound to a keyboard key or to a button
+on the wheel, button box or any game controller Windows lists in `joy.cpl`:
+
+```bash
+telemetry_exporter --port COM3 --key-next F9 --key-prev F10
+telemetry_exporter --port COM3 --button-next 5 --button-prev 6
+```
+
+- `--key-next`, `--key-prev` — `F1`–`F24`, `A`–`Z`, `0`–`9`, `NUMPAD0`–`NUMPAD9`,
+  `PAGEUP`, `PAGEDOWN`, `UP`, `DOWN`, `LEFT`, `RIGHT`, `HOME`, `END`, `INSERT`,
+  `DELETE`, `TAB`, `SPACE`, or a virtual-key code such as `0x70`.
+- `--button-next`, `--button-prev` — button number 1–32, as `joy.cpl` shows it
+  (Win+R → `joy.cpl` → Properties, then press the button to see its number).
+- `--joystick` — which controller the buttons belong to, 0–15. Omit it to use
+  the first one connected.
+
+Both are read from the physical state every tick (~60 Hz), so they work while
+the sim has the focus, and the sim still receives the key or button: pick one
+the sim doesn't use, or one you want to do both. A held key or button switches
+once. The wheel can be plugged in after the exporter starts; it is picked up
+within about a second, and a disconnect is logged and retried. Only the first
+32 buttons of a controller are visible to the exporter (winmm's limit).
 
 ## Code Conventions
 
