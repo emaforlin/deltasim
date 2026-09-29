@@ -527,6 +527,15 @@ switch-and-rollback logic is tested in the **simulation build** instead.
 
 ### 8.3 Hardware checklist (manual)
 
+- **Skins.** `tools/make_hwtest_skins.ps1 -Destination <sd>:\skins` writes the
+  test set: `test_skin`, `dark` (valid, two screens, a 230 KB font and an
+  image), `broken` (invalid JSON, S3) and `halfbroken` (a missing font, S4/S5).
+- **Logs.** The dash logs on UART0, the same port the exporter holds, and the
+  exporter has no RX path, and `idf.py monitor` cannot open the port at the
+  same time. Until a test harness owns the port (sends commands, parses a
+  firmware built with INFO logs; planned as HIL tests), the checks below that
+  read the log — PSRAM per switch, duration — cannot run alongside the console.
+  The outcomes on screen are checked by eye.
 - S1–S12 from the functional spec, using the exporter console.
 - 50 × `skin a` / `skin b` via the console, logging PSRAM free size and the
   largest free block per switch. They must stabilise.

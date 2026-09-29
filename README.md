@@ -64,6 +64,22 @@ idf.py -p /dev/ttyUSB0 flash
 idf.py monitor                  # serial monitor at 115200 baud
 ```
 
+#### Skins on the SD card
+
+The dash loads its layout from the SD card. Put each skin in its own directory
+under `/sdcard/skins` (a `skin.json` plus its fonts and images); the directory
+name is the skin's name. Both the root and the default skin are set in
+`idf.py menuconfig` → *Skin engine* (`CONFIG_SKIN_ENGINE_ROOT`,
+`CONFIG_SKIN_ENGINE_DEFAULT_SKIN`).
+
+At boot the dash loads the skin named in `/sdcard/skins/.active`, then the
+default skin, then the first skin it finds. A `SET_SKIN <name>` command switches
+skins at runtime: the backlight goes off during the load, and a skin that fails
+to load is rolled back to the previous one. A successful switch is written to
+`.active`. If no skin can be loaded (no SD card, no skins, a broken skin with
+nothing to roll back to), the dash shows an error screen with the reason, and a
+later `SET_SKIN` can still recover.
+
 ### Telemetry Exporter (Windows)
 
 The telemetry exporter reads game telemetry via Windows shared memory and sends it to the dashboard over a serial (COM) port.
@@ -73,7 +89,19 @@ make config-exporter    # cmake -S telemetry_exporter -B build-exporter
 make build-exporter     # cmake --build build-exporter
 ```
 
-See [telemetry_exporter/README.md](telemetry_exporter/README.md) for details on adding game providers.
+While it streams, the exporter reads commands for the dash from its console.
+The COM port is exclusive on Windows, so this is how you reach the dash while
+it runs:
+
+| Command | Sends | Effect on the dash |
+| :--- | :--- | :--- |
+| `skin <name>` | `SET_SKIN` | Switch to the skin in `<skins root>/<name>` |
+| `reload` | `RELOAD_SKIN` | Rebuild the active skin from the SD card |
+| `screen <n>` | `SET_SCREEN` | Show screen `n` of the active skin (0-based) |
+| `next` / `prev` | `CYCLE_SCREEN ±1` | Show the next / previous screen |
+| `help` | — | List the commands |
+
+See [telemetry_exporter/README.md](telemetry_exporter/README.md) for the command-line options and for adding game providers.
 
 ### Host Unit Tests
 
@@ -81,7 +109,9 @@ See [telemetry_exporter/README.md](telemetry_exporter/README.md) for details on 
 make test    # configures, builds, and runs host tests (no SDL2/LVGL needed)
 ```
 
-Tests are written as separate components under `<component>/host-test`. See `skin_engine` as an example.
+Tests live in `tests/`, one directory per component (`tests/skin_engine/`,
+`tests/telemetry/`, `tests/exporter/`, ...), and are registered in
+`tests/CMakeLists.txt`. They build without LVGL, SDL2 or Windows.
 
 ## Telemetry Protocol
 
@@ -96,6 +126,7 @@ Binary packet format over serial: `[0xAA 0x55] [TYPE] [LEN] [PAYLOAD] [CRC8]`
 | Electronics | `0x03` | ABS, TC, engine map, brake temps, flags |
 | Tyres | `0x04` | Tyre pressures, temperatures, compound |
 | Session ID | `0x05` | Track name, car model, session type |
+| System | `0x10` | Command for the dash: screen, skin, backlight, reboot |
 | Heartbeat | `0xFE` | Keep-alive, zero-length payload |
 
 CRC-8/MAXIM over TYPE + LENGTH + PAYLOAD.
