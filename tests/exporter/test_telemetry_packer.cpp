@@ -117,8 +117,9 @@ void test_negative_cycle_delta_round_trips(void) {
     TEST_ASSERT_EQUAL_INT8(-1, (int8_t)cmd.args[0]);
 }
 
-/* SET_SKIN is spec-only on the dash side, but the wire format is live. The
- * builder reads exactly arg_len bytes from args, so a caller who wants the
+/* SET_SKIN accepts both a NUL-padded and an exact-length name (see
+ * skin_catalog_name_from_args). The builder reads exactly arg_len bytes from
+ * args, so a caller who wants the
  * spec's NUL-padded char[32] hands over a real 32-byte buffer -- and gets it
  * back byte-for-byte, trailing NULs included. */
 void test_set_skin_fixed_width_name_round_trips(void) {
