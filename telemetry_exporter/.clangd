@@ -1,22 +1,2 @@
-# clangd configuration for the telemetry_exporter.
-#
-# The exporter only ever builds for Windows (its CMake FATAL_ERRORs on other
-# platforms), and there is no compile_commands.json to feed clangd. These flags
-# let clangd analyze the code against the real Windows target on both Windows
-# and Linux, so <windows.h>, project headers and the STL all resolve without a
-# configured build:
-#
-#   * --target=i686-w64-mingw32 makes clangd's bundled clang use its MinGW
-#     toolchain driver, which auto-detects the installed mingw-w64 sysroot, so
-#     <windows.h> and libstdc++ headers are found. Requires: `mingw-w64`.
-#   * -xc++ forces C++ even for standalone .h files, which clangd would
-#     otherwise parse as C and reject the -std=c++20 flag.
-#   * The -I flags add the project's own include roots.
-#
 CompileFlags:
-  Add:
-    - -xc++
-    - -std=c++20
-    - --target=i686-w64-mingw32
-    - -I.
-    - -I../fw/components/telemetry
+  Add: [--target=x86_64-w64-mingw32]
