@@ -8,6 +8,7 @@
 #include "file_dialog.h"
 #include "imgui.h"
 #include "imgui_stdlib.h"
+#include "input/input_names.h"
 
 namespace {
 
@@ -73,6 +74,7 @@ GuiApp::GuiApp() : m_config_path(DefaultConfigPath()), m_runner(m_log.Sink()) {
         m_log.Add(LogLevel::kError, "Settings: " + warning);
     }
     m_ports = ListComPorts();
+    m_joysticks = ListJoysticks();
     if (!m_config.recent_skins.empty()) {
         m_skin = m_config.recent_skins.front();
     }
@@ -126,6 +128,7 @@ void GuiApp::Shutdown(const WindowPlacement& window) {
 
 void GuiApp::Draw() {
     PullLog();
+    PollCapture();
     m_status = m_runner.Status();
     if (m_status.running) {
         m_rate.Sample(ImGui::GetTime(), m_status.frames);
@@ -150,6 +153,8 @@ void GuiApp::Draw() {
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         DrawConnection();
+        ImGui::Spacing();
+        DrawBindings();
         ImGui::TableNextColumn();
         DrawCommands();
         ImGui::EndTable();
@@ -435,6 +440,168 @@ void GuiApp::DrawCommands() {
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
+    }
+}
+
+/* ── Screen bindings ───────────────────────────────────────────────────────── */
+
+void GuiApp::StartCapture(CaptureTarget target) {
+    CancelCapture();  // one at a time
+    m_capture = target;
+    if (target == CaptureTarget::kKeyNext || target == CaptureTarget::kKeyPrev) {
+        m_key_capture.Start();
+    } else {
+        m_joysticks = ListJoysticks();  // for the "no controller" hint
+        m_button_capture.Start();
+    }
+    /* ImGui's own keyboard navigation would see the captured key too: Space or
+     * Enter would press the focused "Change..." button again and restart the
+     * capture. It is off until the capture ends. */
+    ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;
+}
+
+void GuiApp::CancelCapture() {
+    m_key_capture.Cancel();
+    m_button_capture.Cancel();
+    m_capture = CaptureTarget::kNone;
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+}
+
+void GuiApp::PollCapture() {
+    ScreenBindings& bindings = m_config.exporter.bindings;
+    switch (m_capture) {
+        case CaptureTarget::kNone:
+            return;
+        case CaptureTarget::kKeyNext:
+        case CaptureTarget::kKeyPrev: {
+            const std::optional<int> key = m_key_capture.Poll();
+            if (!key) return;
+            if (*key != kCaptureCancelled) {
+                std::string& slot = (m_capture == CaptureTarget::kKeyNext) ? bindings.key_next : bindings.key_prev;
+                slot = KeyName(*key).value_or("");
+                BindingsChanged();
+            }
+            break;
+        }
+        case CaptureTarget::kButtonNext:
+        case CaptureTarget::kButtonPrev: {
+            const std::optional<CapturedButton> captured = m_button_capture.Poll();
+            if (!captured) return;
+            int& slot = (m_capture == CaptureTarget::kButtonNext) ? bindings.button_next : bindings.button_prev;
+            slot = captured->button;
+            bindings.joystick = captured->joystick;  // the device it was pressed on
+            BindingsChanged();
+            break;
+        }
+    }
+    CancelCapture();  // done either way
+}
+
+void GuiApp::BindingsChanged() {
+    if (m_runner.Running()) {
+        m_runner.SetBindings(m_config.exporter.bindings);  // applied on the worker's next tick
+    }
+    Save();
+}
+
+std::string GuiApp::JoystickLabel(int joystick) const {
+    if (joystick < 0) {
+        return "First connected";
+    }
+    for (const JoystickInfo& info : m_joysticks) {
+        if (info.id == joystick) return std::to_string(info.id) + ": " + info.name;
+    }
+    return "Joystick " + std::to_string(joystick) + " (not connected)";
+}
+
+void GuiApp::DrawBindingRow(const char* label, const std::string& value, CaptureTarget target) {
+    ImGui::PushID(label);
+    const bool capturing = (m_capture == target);
+    const bool is_key = (target == CaptureTarget::kKeyNext || target == CaptureTarget::kKeyPrev);
+    const float spacing = ImGui::GetStyle().ItemSpacing.x;
+    const float change_width = ButtonWidth("Change...");
+    const float clear_width = ButtonWidth("Clear");
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(label);
+    ImGui::SameLine(m_label_width);
+
+    // The value, in a frame like the other fields, sized to leave room for the buttons.
+    const float value_width = ImGui::GetContentRegionAvail().x - change_width - clear_width - spacing * 2.0f;
+    std::string shown = value.empty() ? "None" : value;
+    if (capturing) {
+        shown = is_key ? "Press a key... (Esc cancels)" : "Press a button...";
+        if (!is_key && m_joysticks.empty()) shown = "No controller connected";
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, capturing ? kYellow : ImGui::GetStyleColorVec4(ImGuiCol_Text));
+    ImGui::BeginDisabled(value.empty() && !capturing);
+    ImGui::Button(shown.c_str(), ImVec2(value_width, 0.0f));  // display only
+    ImGui::EndDisabled();
+    ImGui::PopStyleColor();
+
+    ImGui::SameLine();
+    if (capturing) {
+        if (ImGui::Button("Cancel", ImVec2(change_width, 0.0f))) CancelCapture();
+    } else if (ImGui::Button("Change...", ImVec2(change_width, 0.0f))) {
+        StartCapture(target);
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(value.empty() || capturing);
+    if (ImGui::Button("Clear", ImVec2(clear_width, 0.0f))) {
+        ScreenBindings& bindings = m_config.exporter.bindings;
+        switch (target) {
+            case CaptureTarget::kKeyNext: bindings.key_next.clear(); break;
+            case CaptureTarget::kKeyPrev: bindings.key_prev.clear(); break;
+            case CaptureTarget::kButtonNext: bindings.button_next = 0; break;
+            case CaptureTarget::kButtonPrev: bindings.button_prev = 0; break;
+            case CaptureTarget::kNone: break;
+        }
+        BindingsChanged();
+    }
+    ImGui::EndDisabled();
+    ImGui::PopID();
+}
+
+void GuiApp::DrawBindings() {
+    ImGui::SeparatorText("Screen bindings");
+    ImGui::TextDisabled("Work while the sim has the focus.");
+    const ScreenBindings& bindings = m_config.exporter.bindings;
+    const auto button_text = [](int button) { return button ? "Button " + std::to_string(button) : std::string(); };
+
+    DrawBindingRow("Next key", bindings.key_next, CaptureTarget::kKeyNext);
+    DrawBindingRow("Prev key", bindings.key_prev, CaptureTarget::kKeyPrev);
+    DrawBindingRow("Next button", button_text(bindings.button_next), CaptureTarget::kButtonNext);
+    DrawBindingRow("Prev button", button_text(bindings.button_prev), CaptureTarget::kButtonPrev);
+
+    Row("Controller");
+    if (ImGui::BeginCombo("##joystick", JoystickLabel(bindings.joystick).c_str())) {
+        if (ImGui::IsWindowAppearing()) {
+            m_joysticks = ListJoysticks();
+        }
+        if (ImGui::Selectable("First connected", bindings.joystick < 0)) {
+            m_config.exporter.bindings.joystick = -1;
+            BindingsChanged();
+        }
+        for (const JoystickInfo& info : m_joysticks) {
+            const std::string text = std::to_string(info.id) + ": " + info.name;
+            if (ImGui::Selectable(text.c_str(), info.id == bindings.joystick)) {
+                m_config.exporter.bindings.joystick = info.id;
+                BindingsChanged();
+            }
+        }
+        if (m_joysticks.empty()) {
+            ImGui::TextDisabled("No controller connected");
+        }
+        ImGui::EndCombo();
+    }
+
+    // Same key or button both ways: each press would switch forward and back.
+    const bool same_key = !bindings.key_next.empty() && bindings.key_next == bindings.key_prev;
+    const bool same_button = bindings.button_next && bindings.button_next == bindings.button_prev;
+    if (same_key || same_button) {
+        ImGui::PushStyleColor(ImGuiCol_Text, kYellow);
+        ImGui::TextWrapped("Next and Prev use the same %s.", same_key ? "key" : "button");
+        ImGui::PopStyleColor();
     }
 }
 

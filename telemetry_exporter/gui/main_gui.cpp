@@ -85,6 +85,8 @@ int main(int, char**) {
     }
 
     SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
+    // Alt-tabbing in from the sim and clicking a button should press it, not just focus the window.
+    SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) != 0) {
         return Fail("Could not start SDL.");
     }

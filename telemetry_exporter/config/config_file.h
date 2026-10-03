@@ -41,7 +41,7 @@ constexpr int kMinWindowHeight = 240;
 struct WindowPlacement {
     bool has_position = false;  // false: let the OS place the window
     int x = 0, y = 0;           // may be negative on a monitor left of the primary one
-    int width = 720, height = 560;
+    int width = 760, height = 640;
 };
 
 struct SavedConfig {

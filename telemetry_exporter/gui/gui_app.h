@@ -62,6 +62,16 @@ class GuiApp {
     void DrawConnection();
     void DrawCommands();
     void ApplySkin();
+    void DrawBindings();
+
+    /* Which binding a running capture fills in. */
+    enum class CaptureTarget { kNone, kKeyNext, kKeyPrev, kButtonNext, kButtonPrev };
+    void PollCapture();
+    void StartCapture(CaptureTarget target);
+    void CancelCapture();
+    void BindingsChanged();
+    void DrawBindingRow(const char* label, const std::string& value, CaptureTarget target);
+    std::string JoystickLabel(int joystick) const;
 
     /** Queue a command for the dash; it goes out on the worker's next tick. */
     void Send(PendingCommand command) { m_runner.Enqueue(std::move(command), "gui"); }
@@ -87,6 +97,11 @@ class GuiApp {
     int m_screen_index = 0;     // the Screen # box
     std::string m_skin;         // the skin box; starts at the most recent skin
     bool m_ask_reboot = false;  // open the confirmation this frame
+
+    std::vector<JoystickInfo> m_joysticks;
+    KeyCapture m_key_capture;
+    ButtonCapture m_button_capture;
+    CaptureTarget m_capture = CaptureTarget::kNone;
 
     std::deque<ViewLine> m_log_view;  // the GUI thread's copy, what the pane draws
     uint64_t m_log_seen = 0;
