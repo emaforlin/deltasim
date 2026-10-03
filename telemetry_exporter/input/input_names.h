@@ -39,6 +39,16 @@ constexpr int kNumpad0 = 0x60;
 constexpr int kNumpad9 = 0x69;
 constexpr int kF1 = 0x70;
 constexpr int kF24 = 0x87;
+
+/* Not bindable, but the key capture (capture_detector.h) has to recognise them. */
+constexpr int kXButton2 = 0x06;  // the last mouse button code (0x01..0x06)
+constexpr int kShift = 0x10;     // VK_SHIFT, VK_CONTROL, VK_MENU are 0x10..0x12
+constexpr int kMenu = 0x12;
+constexpr int kEscape = 0x1B;
+constexpr int kLWin = 0x5B;
+constexpr int kRWin = 0x5C;
+constexpr int kLShift = 0xA0;  // left/right Shift, Ctrl, Alt are 0xA0..0xA5
+constexpr int kRMenu = 0xA5;
 }  // namespace vk
 
 /**

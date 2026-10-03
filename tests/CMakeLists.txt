@@ -349,3 +349,20 @@ set_target_properties(test_config_file PROPERTIES
     CXX_EXTENSIONS OFF
 )
 add_test(NAME test_config_file COMMAND test_config_file)
+
+# ==============================================================================
+# telemetry_exporter — binding capture
+# ==============================================================================
+# capture_detector.h is header-only and platform-free; the GetAsyncKeyState /
+# joyGetPosEx sampling that feeds it lives in platform/devices.cpp.
+add_executable(test_capture_detector
+    "${CMAKE_CURRENT_SOURCE_DIR}/exporter/test_capture_detector.cpp"
+)
+target_include_directories(test_capture_detector PRIVATE "${EXPORTER_DIR}")
+target_link_libraries(test_capture_detector PRIVATE unity)
+set_target_properties(test_capture_detector PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+)
+add_test(NAME test_capture_detector COMMAND test_capture_detector)
