@@ -21,6 +21,10 @@ namespace {
  * about a second, otherwise the log fills with noise during normal driving. */
 constexpr int kDisconnectReportTicks = 60;
 
+/* How often a lost serial port is tried again, in ticks (~1 s). A USB serial
+ * device comes back within a couple of seconds of being plugged in. */
+constexpr int kSerialReopenTicks = 60;
+
 /* Fixed on the firmware side (fw/main/main.c), so there is nothing to negotiate. */
 constexpr uint32_t kSerialBaud = 115200;
 
@@ -122,8 +126,9 @@ bool ExporterSession::Start(const ExporterConfig& config) {
 
     /* Without a port nothing is transmitted; that only makes sense while
      * recording, so say so rather than looking like a silent success. A port
-     * that was asked for but won't open fails the start — there is no
-     * reconnect logic, so the run would produce nothing. */
+     * that won't open at start fails the start: that is a wrong name or a dash
+     * that isn't plugged in, and waiting would look like a silent success.
+     * Once running, a port that goes away is reopened (CheckSerial()). */
     if (!config.port.empty()) {
         const std::string port = NormalizePortName(config.port);
         m_serial = std::make_unique<Serial>(port.c_str(), kSerialBaud);
@@ -147,6 +152,8 @@ bool ExporterSession::Start(const ExporterConfig& config) {
     m_consecutive_failures = 0;
     m_reported_disconnect = false;
     m_frames = 0;
+    m_serial_lost = false;
+    m_ticks_until_reopen = 0;
 
     SetBindings(config.bindings);
     return true;
@@ -211,17 +218,53 @@ void ExporterSession::Send(const PendingCommand& command, const std::string& sou
         return;
     }
 
+    /* A lost port is skipped but the recording still gets every copy, so a
+     * replay shows what was asked for. The command is not queued for later:
+     * a screen switch that lands seconds late is worse than none. */
+    const bool to_serial = m_serial && !m_serial_lost;
     for (int i = 0; i < kCommandRepeats; i++) {
-        if (m_serial) m_serial->write(pkt_buf, pkt_len);
+        if (to_serial) m_serial->write(pkt_buf, pkt_len);
         if (m_recorder) m_recorder->write(pkt_buf, pkt_len);
     }
-    Log(source + ": sent " + DescribeCommand(command) + " (seq " + std::to_string(seq) + ")");
+    if (to_serial) {
+        CheckSerial();
+    }
+
+    const std::string what = DescribeCommand(command) + " (seq " + std::to_string(seq) + ")";
+    if (m_serial && m_serial_lost) {
+        LogError(source + ": " + what + " not sent: " + m_port + " is lost" + (m_recorder ? "; recorded only." : "."));
+    } else {
+        Log(source + ": sent " + what);
+    }
+}
+
+void ExporterSession::CheckSerial() {
+    if (!m_serial || m_serial_lost || m_serial->isOpen()) {
+        return;
+    }
+    m_serial_lost = true;
+    m_ticks_until_reopen = kSerialReopenTicks;
+    LogError("Lost serial port " + m_port + "; retrying every second.");
+}
+
+void ExporterSession::RetrySerial() {
+    if (!m_serial_lost || --m_ticks_until_reopen > 0) {
+        return;
+    }
+    if (m_serial->reopen()) {
+        m_serial_lost = false;
+        Log("Serial port " + m_port + " reopened.");
+    } else {
+        m_ticks_until_reopen = kSerialReopenTicks;
+    }
 }
 
 bool ExporterSession::Tick() {
     if (!Running()) {
         return false;
     }
+
+    RetrySerial();
 
     /* Before the telemetry cycle, and whether or not a game is running, so the
      * screen can be switched with no sim open. */
@@ -233,6 +276,7 @@ bool ExporterSession::Tick() {
      * pausing, or sitting in the menus all make Poll() return false
      * legitimately, and stopping there would end a recording mid-session. */
     const bool got_frame = m_telemetry->Tick();
+    CheckSerial();  // TelemetryProvider stops writing once the port has closed
     if (got_frame) {
         m_frames++;
         if (m_reported_disconnect) {
@@ -258,7 +302,7 @@ SessionStatus ExporterSession::Status() const {
      * than the sim produced it doesn't make the status flicker. */
     status.telemetry_live = m_frames > 0 && !m_reported_disconnect;
     status.frames = m_frames;
-    status.serial = m_serial ? SerialState::kOpen : SerialState::kOff;
+    status.serial = !m_serial ? SerialState::kOff : m_serial_lost ? SerialState::kLost : SerialState::kOpen;
     status.port = m_port;
     status.recording = m_recorder != nullptr;
     status.latest = m_telemetry->Latest();
