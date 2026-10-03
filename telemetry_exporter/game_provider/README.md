@@ -27,13 +27,14 @@ class IGameProvider {
 ### `Connect()`
 
 Establishes whatever handle/socket/mapping is needed to read the game's telemetry.
-Called once at startup by `main.cpp` before the poll loop begins.
+Called once by `ExporterSession::Start()` (`session/exporter_session.cpp`) before the
+poll loop begins.
 
 - Return `true` only if the datasource is actually readable (e.g. `MapViewOfFile`
   succeeded, not just that `OpenFileMappingW` returned a non-null handle to a mapping
   that hasn't been sized yet — see the pitfalls below).
 - Return `false` if the game isn't running / the datasource isn't available yet.
-  A `false` return is **not fatal** — `main.cpp` logs it and keeps running so the
+  A `false` return is **not fatal** — the session logs it and keeps running so the
   provider can connect later once the game starts. Do not throw or abort.
 - Must be safe to call again later if you add reconnect support (idempotent: calling
   it twice shouldn't leak handles). None of the current callers retry `Connect()`
@@ -41,7 +42,7 @@ Called once at startup by `main.cpp` before the poll loop begins.
 
 ### `Poll(NormalizedTelemetry& out)`
 
-Called every tick (`TelemetryProvider::Tick()`, driven from `main.cpp`'s loop at a
+Called every tick (`TelemetryProvider::Tick()`, driven by `ExporterSession::Tick()` at a
 ~16 ms / ~60 Hz cadence). Reads the latest snapshot from the game and writes it into
 `out`, overwriting only the fields your game actually supports.
 
@@ -55,11 +56,11 @@ Called every tick (`TelemetryProvider::Tick()`, driven from `main.cpp`'s loop at
   the frame counter hasn't advanced. This is the only signal `TelemetryProvider`
   gets that there's no usable sample; there is no separate `IsConnected()` query,
   so don't swallow a disconnect and silently write stale data.
-- A `false` return is **not** fatal and does not end the run. `main.cpp` keeps
+- A `false` return is **not** fatal and does not end the run. The session keeps
   polling and only logs a message once the gap has lasted about a second, so a
   provider is free to return `false` on individual frames without spamming the
   console or cutting a recording short. Quitting is the user's call (Ctrl-C).
-- Reconnecting is the provider's business, not `main.cpp`'s. `IRacingProvider`
+- Reconnecting is the provider's business, not the session's. `IRacingProvider`
   retries its mapping from inside `Poll()` at a slow cadence, which is what lets
   the exporter be started before the game and survive the game being restarted.
   `ACCProvider` doesn't do this yet: it only opens its mappings in `Connect()`.
@@ -75,7 +76,7 @@ Called every tick (`TelemetryProvider::Tick()`, driven from `main.cpp`'s loop at
 ### `Name() const`
 
 Returns a short human-readable identifier ("ACC", "iRacing", ...) used only for
-logging/console output (see `main.cpp`). No parsing is done on it — pick anything
+logging/console output (see `session/exporter_session.cpp`). No parsing is done on it — pick anything
 readable.
 
 ## `NormalizedTelemetry` — the field contract
@@ -205,30 +206,34 @@ Using `acc_provider/` as the reference implementation:
    add_subdirectory(iracing_provider)
    ```
 
-   and link the new target into the `telemetry_exporter` executable:
+   and link the new target into the `session` library (`session/CMakeLists.txt`),
+   which is what picks the provider for both the CLI and the GUI:
 
    ```cmake
-   target_link_libraries(telemetry_exporter
+   target_link_libraries(session
+       ...
        PRIVATE
        game_provider
        telemetry_provider
        acc_provider
        iracing_provider   # add this
-       core
-       telemetry_packer
+       ...
    )
    ```
 
-6. **Wire it into `main.cpp`**, in `SelectProvider()` — add a `--game` value for it
-   and, if the game can be detected cheaply, a probe in the autodetect chain:
+6. **Wire it into the session**: add a `GameChoice` value (`core/exporter_config.h`),
+   map a `--game` value onto it in `main.cpp`'s `ParseArgs()`, and handle it in
+   `ExporterSession::SelectProvider()` (`session/exporter_session.cpp`) — plus, if the
+   game can be detected cheaply, a probe in the autodetect chain there. Link the new
+   target to `session` rather than to `telemetry_exporter`:
 
    ```cpp
-   if (game && std::strcmp(game, "rf2") == 0) {
+   if (game == GameChoice::kRf2) {
      return std::make_unique<RF2Provider>();
    }
    ```
 
-   `main.cpp` holds the provider as a `std::unique_ptr<IGameProvider>`; nothing else
+   The session holds the provider as a `std::unique_ptr<IGameProvider>`; nothing else
    downstream knows which game is running.
 
 7. **Build and run** (`make build-exporter` from repo root, or `cmake --build build-exporter`
@@ -266,7 +271,7 @@ Notes specific to this helper:
 - One `SharedMemReader<T>` per distinct shared-memory block (ACC exposes physics,
   graphics, and static blocks separately) — don't try to merge them into one struct.
 - `init()` is idempotent, so `Connect()` can be safely retried or called twice
-  (autodetection in `main.cpp` probes a provider before adopting it).
+  (autodetection in `ExporterSession::SelectProvider()` probes a provider before adopting it).
 
 **Variable-size regions** (iRacing): `SharedMemRegion` (`utils/shmem_region.h`) maps the
 whole section instead, because its real length is only discoverable by reading the header
@@ -306,7 +311,7 @@ and the field mapping without Windows or the game (`make test`).
 
 ## Debugging without hardware
 
-`main.cpp` currently runs `TelemetryProvider` with `serial = nullptr`, which makes
+Run the exporter without `--port`: the session then runs `TelemetryProvider` with `serial = nullptr`, which makes
 `Tick()` print `Speed`/`Lap`/`ABS` to the console every frame instead of writing to a
 COM port — a quick way to sanity-check a new provider's `Poll()` mapping before wiring
 up serial output or the physical dashboard at all.

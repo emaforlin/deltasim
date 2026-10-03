@@ -43,8 +43,14 @@ Game (shared memory)
               └─▶ Serial               — writes raw bytes to a COM port
 ```
 
+`main.cpp` is only the CLI: it maps flags onto an `ExporterConfig`
+(`core/exporter_config.h`) and runs an `ExporterSession`. Keep behaviour out of
+it, so the CLI and the GUI (#56) stay the same program.
+
 ### Key abstractions
 
+- **`ExporterSession`** (`session/exporter_session.h`) — one run: picks the provider, opens the recorder and serial port, builds the screen bindings, and on each `Tick()` polls the bindings and runs `TelemetryProvider::Tick()`. `Send()` is the one path every dash command takes (3× with one seq). Not thread-safe. Status lines go through a `LogSink` (`core/log_sink.h`); the CLI's prints them.
+- **`SessionRunner`** (`session/session_runner.h`) — runs an `ExporterSession` on a worker thread every 16 ms, with a locked command queue and a `SessionStatus` snapshot, for the GUI.
 - **`IGameProvider`** (`game_provider/game_provider.h`) — interface all game adapters implement: `Connect()`, `Poll(NormalizedTelemetry&)`, `Name()`.
 - **`NormalizedTelemetry`** (`core/normalized_telemetry.h`) — the canonical in-process telemetry struct shared between all layers.
 - **`TelemetryProvider`** (`telemetry_provider/`) — the main loop driver; calls `Tick()` at ~60 Hz.
@@ -58,7 +64,7 @@ Game (shared memory)
 telemetry_exporter [--port <COMn>] [--game acc|iracing] [--record <path.trec>] [--dump-vars]
 ```
 
-`--port` names the COM port the dashboard is on (`--port COM5`); `main.cpp`
+`--port` names the COM port the dashboard is on (`--port COM5`); the session
 prepends the `\\.\` device prefix so ports above COM9 resolve, and opens it at
 115200 baud to match `fw/main/main.c`. Without it no `Serial` is constructed and
 nothing is transmitted.
@@ -70,12 +76,14 @@ given car actually publishes.
 ### Console commands
 
 While it runs, the exporter reads stdin (`console/console_commands.{h,cpp}`):
-`skin <name>`, `reload`, `screen <n>`, `next`, `prev`, `help`. The COM port is
-exclusive, so this is the only way to reach the dash while it streams. A reader
-thread parses lines into a queue; the main loop drains it before each `Tick()`
-and sends every command 3× with one seq (the dash dedupes), also into the
-recording. The seq starts at a random value. Without `--port` or `--record`
-commands are parsed and logged only. `ParseConsoleLine()` is pure and tested in
+`skin <name>`, `reload`, `screen <n>`, `next`, `prev`, `backlight on|off|<0-100>`,
+`overlay show|hide|toggle`, `reboot`, `help`. The COM port is exclusive, so this
+is the only way to reach the dash while it streams. A reader thread parses lines
+into a queue; the main loop drains it into `ExporterSession::Send()` before each
+`Tick()`, which sends every command 3× with one seq (the dash dedupes), also
+into the recording. The seq starts at a random value. Without `--port` or
+`--record` commands are parsed and logged only. `ParseConsoleLine()` is pure and
+built on the `Make…()` command builders the GUI will use too; both are tested in
 `tests/exporter/test_console_commands.cpp`.
 
 ### Screen bindings
@@ -83,7 +91,7 @@ commands are parsed and logged only. `ParseConsoleLine()` is pure and tested in
 `--key-next/--key-prev <key>` and `--button-next/--button-prev <n>` (plus
 `--joystick <id>`) bind `CYCLE_SCREEN ±1` to a key or a wheel/joystick button.
 `input/input_bindings.{h,cpp}` polls `GetAsyncKeyState()` and winmm's
-`joyGetPosEx()` from the main loop each tick, so bindings work while the sim has
+`joyGetPosEx()` from `ExporterSession::Tick()`, so bindings work while the sim has
 focus; commands go out through the same send path as the console. The
 platform-free half (`input/input_names.{h,cpp}`: key names → VK codes, button
 numbers, `PressDetector`) is tested in `tests/exporter/test_input_names.cpp`.
@@ -94,8 +102,8 @@ numbers, `PressDetector`) is tested in `tests/exporter/test_input_names.cpp`.
 
 1. Create a new directory (e.g., `rf2_provider/`) with its own `CMakeLists.txt`.
 2. Implement `IGameProvider` — `Connect()` opens the shared memory handle, `Poll()` maps raw structs into `NormalizedTelemetry`.
-3. Add `add_subdirectory(...)` in the exporter's `CMakeLists.txt` and link the new target to `telemetry_exporter`.
-4. Add it to `SelectProvider()` in `main.cpp`.
+3. Add `add_subdirectory(...)` in the exporter's `CMakeLists.txt` and link the new target to `session`.
+4. Add a `GameChoice` value, map a `--game` value onto it in `main.cpp`, and handle it in `ExporterSession::SelectProvider()`.
 
 ## Testing
 
