@@ -13,6 +13,7 @@
 #define INPUT_NAMES_H
 
 #include <optional>
+#include <string>
 #include <string_view>
 
 /* winmm's JOYINFOEX reports buttons as a 32-bit mask. */
@@ -35,6 +36,7 @@ constexpr int kDown = 0x28;
 constexpr int kInsert = 0x2D;
 constexpr int kDelete = 0x2E;
 constexpr int kNumpad0 = 0x60;
+constexpr int kNumpad9 = 0x69;
 constexpr int kF1 = 0x70;
 constexpr int kF24 = 0x87;
 }  // namespace vk
@@ -47,6 +49,19 @@ constexpr int kF24 = 0x87;
  * DELETE, TAB, SPACE, and a raw code in hex ("0x70") for anything else.
  */
 std::optional<int> ParseKeyName(std::string_view name);
+
+/**
+ * @brief The inverse of ParseKeyName(): the name to show and save for a
+ *        Windows virtual-key code, e.g. 0x78 → "F9".
+ *
+ * Upper-case, and the canonical spelling where there are aliases ("PAGEUP",
+ * not "PGUP"). A code with no name comes back as two-digit hex ("0x0D").
+ * ParseKeyName() accepts every name returned here and maps it back to the
+ * same code.
+ *
+ * @return nothing for a code outside 0x01..0xFE.
+ */
+std::optional<std::string> KeyName(int vk_code);
 
 /**
  * @brief Parse a joystick button number, 1-based as Windows' "Game

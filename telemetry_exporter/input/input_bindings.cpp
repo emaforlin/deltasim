@@ -13,7 +13,8 @@ static_assert(vk::kPageUp == VK_PRIOR && vk::kPageDown == VK_NEXT);
 static_assert(vk::kEnd == VK_END && vk::kHome == VK_HOME);
 static_assert(vk::kLeft == VK_LEFT && vk::kUp == VK_UP && vk::kRight == VK_RIGHT && vk::kDown == VK_DOWN);
 static_assert(vk::kInsert == VK_INSERT && vk::kDelete == VK_DELETE);
-static_assert(vk::kNumpad0 == VK_NUMPAD0 && vk::kF1 == VK_F1 && vk::kF24 == VK_F24);
+static_assert(vk::kNumpad0 == VK_NUMPAD0 && vk::kNumpad9 == VK_NUMPAD9);
+static_assert(vk::kF1 == VK_F1 && vk::kF24 == VK_F24);
 
 namespace {
 

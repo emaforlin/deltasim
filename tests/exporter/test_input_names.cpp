@@ -74,6 +74,46 @@ void test_unknown_keys(void) {
     assert_bad_key(" F9");
 }
 
+/* ── KeyName (the inverse) ───────────────────────────────────────────────── */
+
+static void assert_key_name(const char* expected, int vk_code) {
+    const std::optional<std::string> name = KeyName(vk_code);
+    TEST_ASSERT_TRUE_MESSAGE(name.has_value(), expected);
+    TEST_ASSERT_EQUAL_STRING(expected, name->c_str());
+}
+
+void test_key_name_spellings(void) {
+    assert_key_name("F9", vk::kF1 + 8);
+    assert_key_name("F24", vk::kF24);
+    assert_key_name("A", 'A');
+    assert_key_name("7", '7');
+    assert_key_name("NUMPAD7", vk::kNumpad0 + 7);
+    assert_key_name("PAGEUP", vk::kPageUp); /* the canonical name, not the PGUP alias */
+    assert_key_name("PAGEDOWN", vk::kPageDown);
+    assert_key_name("SPACE", vk::kSpace);
+    assert_key_name("0x0D", 0x0D); /* Enter has no name: two upper-case hex digits */
+    assert_key_name("0xA5", 0xA5);
+}
+
+void test_key_name_out_of_range(void) {
+    TEST_ASSERT_FALSE(KeyName(0).has_value());
+    TEST_ASSERT_FALSE(KeyName(0xFF).has_value());
+    TEST_ASSERT_FALSE(KeyName(0x100).has_value());
+    TEST_ASSERT_FALSE(KeyName(-1).has_value());
+}
+
+/* What the GUI captures is saved by name and parsed back on the next start,
+ * so every code must survive the trip. */
+void test_every_key_name_parses_back(void) {
+    for (int vk_code = 0x01; vk_code <= 0xFE; vk_code++) {
+        const std::optional<std::string> name = KeyName(vk_code);
+        TEST_ASSERT_TRUE(name.has_value());
+        const std::optional<int> parsed = ParseKeyName(*name);
+        TEST_ASSERT_TRUE_MESSAGE(parsed.has_value(), name->c_str());
+        TEST_ASSERT_EQUAL_INT_MESSAGE(vk_code, *parsed, name->c_str());
+    }
+}
+
 /* ── Button numbers ──────────────────────────────────────────────────────── */
 
 void test_button_numbers(void) {
@@ -117,6 +157,9 @@ int main(void) {
     RUN_TEST(test_numpad);
     RUN_TEST(test_raw_hex_code);
     RUN_TEST(test_unknown_keys);
+    RUN_TEST(test_key_name_spellings);
+    RUN_TEST(test_key_name_out_of_range);
+    RUN_TEST(test_every_key_name_parses_back);
     RUN_TEST(test_button_numbers);
     RUN_TEST(test_press_fires_once_per_press);
     RUN_TEST(test_held_at_first_sample_does_not_fire);
