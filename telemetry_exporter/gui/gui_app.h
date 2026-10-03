@@ -1,0 +1,70 @@
+/**
+ * @file gui_app.h
+ * @brief Everything telemetry_exporter_gui shows and does, one ImGui frame at
+ *        a time (#56). main_gui.cpp owns the window and the frame loop.
+ *
+ * Threads: Draw() runs on the GUI thread. The session runs on SessionRunner's
+ * worker, and the two meet only through SessionRunner (commands in, status
+ * out) and LogBuffer (log lines out).
+ */
+
+#ifndef GUI_APP_H
+#define GUI_APP_H
+
+#include <cstdint>
+#include <deque>
+#include <filesystem>
+#include <string>
+
+#include "config/config_file.h"
+#include "log_buffer.h"
+#include "session/session_runner.h"
+
+struct ImFont;
+
+class GuiApp {
+ public:
+    /** @brief Load the settings (their warnings go to the log). No ImGui yet. */
+    GuiApp();
+    GuiApp(const GuiApp&) = delete;
+    GuiApp& operator=(const GuiApp&) = delete;
+
+    /** @brief Where to put the window: the saved placement. */
+    const WindowPlacement& SavedWindow() const { return m_config.window; }
+
+    /** @brief The font for the log pane; null keeps the default. Set once ImGui is up. */
+    void SetLogFont(ImFont* font) { m_log_font = font; }
+
+    /** @brief One frame of the whole window. */
+    void Draw();
+
+    /** @brief Stop streaming and save the settings, with the window's last placement. */
+    void Shutdown(const WindowPlacement& window);
+
+ private:
+    struct ViewLine {
+        uint64_t seq;
+        bool error;
+        std::string stamp;  // "HH:MM:SS"
+        std::string text;
+    };
+
+    void Save();
+    void PullLog();
+    void DrawLog(float height);
+
+    std::filesystem::path m_config_path;
+    SavedConfig m_config;
+
+    LogBuffer m_log;         // before m_runner: the runner's sink writes into it
+    SessionRunner m_runner;  // destroyed first, which stops its worker
+
+    std::deque<ViewLine> m_log_view;  // the GUI thread's copy, what the pane draws
+    uint64_t m_log_seen = 0;
+    bool m_log_scroll_to_end = false;
+    ImFont* m_log_font = nullptr;
+
+    bool m_save_failed_reported = false;
+};
+
+#endif /* GUI_APP_H */
