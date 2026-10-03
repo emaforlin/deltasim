@@ -63,6 +63,7 @@ class GuiApp {
     void DrawCommands();
     void ApplySkin();
     void DrawBindings();
+    void DrawTelemetry();
 
     /* Which binding a running capture fills in. */
     enum class CaptureTarget { kNone, kKeyNext, kKeyPrev, kButtonNext, kButtonPrev };

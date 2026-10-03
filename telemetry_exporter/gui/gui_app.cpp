@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 
 #include "file_dialog.h"
@@ -157,6 +158,8 @@ void GuiApp::Draw() {
         DrawBindings();
         ImGui::TableNextColumn();
         DrawCommands();
+        ImGui::Spacing();
+        DrawTelemetry();
         ImGui::EndTable();
     }
     ImGui::EndChild();
@@ -603,6 +606,74 @@ void GuiApp::DrawBindings() {
         ImGui::TextWrapped("Next and Prev use the same %s.", same_key ? "key" : "button");
         ImGui::PopStyleColor();
     }
+}
+
+/* ── Live telemetry ────────────────────────────────────────────────────────── */
+
+namespace {
+
+/* The provider fills these fixed-size fields; don't trust a terminator. */
+std::string FixedString(const char* text, size_t size) { return std::string(text, strnlen(text, size)); }
+
+std::string GearText(int gear) {
+    if (gear < 0) return "R";
+    if (gear == 0) return "N";
+    return std::to_string(gear);
+}
+
+/* "label  value" as two cells of the readout table. */
+void Cell(const char* label, const std::string& value) {
+    ImGui::TableNextColumn();
+    ImGui::TextDisabled("%s", label);
+    ImGui::TableNextColumn();
+    ImGui::TextUnformatted(value.c_str());
+}
+
+std::string Format(const char* format, double value) {
+    char text[32];
+    std::snprintf(text, sizeof(text), format, value);
+    return text;
+}
+
+}  // namespace
+
+void GuiApp::DrawTelemetry() {
+    ImGui::SeparatorText("Telemetry");
+    if (!m_status.running || m_status.frames == 0) {
+        ImGui::TextDisabled(m_status.running ? "Waiting for the first frame from the sim." : "Not streaming.");
+        return;
+    }
+
+    // A quick check that data is flowing, without looking at the dash. Greyed
+    // while the sim has stopped publishing (paused, in the garage).
+    const NormalizedTelemetry& t = m_status.latest;
+    ImGui::BeginDisabled(!m_status.telemetry_live);
+
+    const std::string track = FixedString(t.track_name, sizeof(t.track_name));
+    const std::string car = FixedString(t.car_model, sizeof(t.car_model));
+    if (!track.empty() || !car.empty()) {
+        ImGui::TextWrapped("%s%s%s", track.c_str(), (!track.empty() && !car.empty()) ? "  |  " : "", car.c_str());
+    }
+
+    // The gear large on the left, the numbers next to it.
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 3.0f);
+    const std::string gear = GearText(t.gear);
+    ImGui::TextUnformatted(gear.c_str());
+    const float gear_width = ImGui::CalcTextSize("88").x;
+    ImGui::PopFont();
+    ImGui::SameLine(gear_width + ImGui::GetStyle().ItemSpacing.x * 3.0f);
+
+    if (ImGui::BeginTable("readout", 4, ImGuiTableFlags_SizingStretchProp)) {
+        Cell("RPM", std::to_string(t.rpm));
+        Cell("Speed", Format("%.0f km/h", t.speed));
+        Cell("Fuel", Format("%.1f L", t.fuel_remaining));
+        Cell("Lap", t.total_laps > 0 ? std::to_string(t.current_lap) + " / " + std::to_string(t.total_laps)
+                                     : std::to_string(t.current_lap));
+        Cell("Pos", t.position > 0 ? std::to_string(t.position) + " / " + std::to_string(t.total_cars) : "-");
+        Cell("Water", Format("%.0f C", t.water_temp));
+        ImGui::EndTable();
+    }
+    ImGui::EndDisabled();
 }
 
 /* ── Log pane ──────────────────────────────────────────────────────────────── */
