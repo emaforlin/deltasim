@@ -26,8 +26,9 @@ add_library(imgui STATIC
     ${imgui_SOURCE_DIR}/imgui_widgets.cpp
     ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl2.cpp
     ${imgui_SOURCE_DIR}/backends/imgui_impl_sdlrenderer2.cpp
+    ${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp  # InputText on std::string
 )
-target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
+target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends ${imgui_SOURCE_DIR}/misc/cpp)
 target_link_libraries(imgui PUBLIC SDL2::SDL2-static)
 # Not our code: keep its warnings out of the exporter's build output.
 target_compile_options(imgui PRIVATE -w)
@@ -36,6 +37,7 @@ add_executable(telemetry_exporter_gui WIN32
     main_gui.cpp
     log_buffer.cpp
     gui_app.cpp
+    file_dialog.cpp
 )
 
 set_target_properties(telemetry_exporter_gui PROPERTIES
@@ -51,6 +53,7 @@ target_link_libraries(telemetry_exporter_gui
     platform
     imgui
     SDL2::SDL2main
+    comdlg32  # the Save As dialog
 )
 
 # Fully static, MinGW runtime included, so the exe starts from Explorer on a

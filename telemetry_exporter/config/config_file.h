@@ -4,7 +4,8 @@
  *
  * The GUI keeps everything the user picked here: the ExporterConfig it starts
  * sessions with, plus what only the window needs (recent skins, autostart,
- * window placement). The CLI does not read it; flags stay its only input.
+ * window placement, whether to record). The CLI does not read it; flags stay
+ * its only input.
  *
  * Loading never fails. A field that is missing takes its default; one that is
  * there but unusable takes its default and adds a warning, so a hand-edited or
@@ -46,6 +47,7 @@ struct WindowPlacement {
 struct SavedConfig {
     ExporterConfig exporter;
     std::vector<std::string> recent_skins;  // newest first, at most kMaxRecentSkins
+    bool record_enabled = false;  // exporter.record_path is kept while off, so it is there to switch back on
     bool autostart_streaming = false;
     WindowPlacement window;
 };

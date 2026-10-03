@@ -1,10 +1,51 @@
 #include "gui_app.h"
 
+#include <algorithm>
+#include <cfloat>
+#include <cstdio>
 #include <ctime>
 
+#include "file_dialog.h"
 #include "imgui.h"
+#include "imgui_stdlib.h"
 
 namespace {
+
+constexpr ImVec4 kGreen{0.35f, 0.85f, 0.45f, 1.0f};
+constexpr ImVec4 kYellow{0.95f, 0.80f, 0.25f, 1.0f};
+constexpr ImVec4 kOrange{1.0f, 0.55f, 0.20f, 1.0f};
+constexpr ImVec4 kGrey{0.55f, 0.55f, 0.55f, 1.0f};
+constexpr ImVec4 kRed{0.95f, 0.30f, 0.30f, 1.0f};
+
+constexpr const char* kNoPortLabel = "None (record only)";
+
+struct GameItem {
+    GameChoice game;
+    const char* label;
+};
+constexpr GameItem kGames[] = {
+    {GameChoice::kAuto, "Auto-detect"},
+    {GameChoice::kAcc, "Assetto Corsa Competizione"},
+    {GameChoice::kIRacing, "iRacing"},
+};
+
+/* "\\.\COM3" → "COM3": the session reports the device path it opened. */
+std::string DisplayPort(const std::string& port) {
+    return port.rfind("\\\\.\\", 0) == 0 ? port.substr(4) : port;
+}
+
+/* A coloured dot and a label, for the status bar. */
+void StatusItem(const ImVec4& color, const std::string& text) {
+    const float line = ImGui::GetTextLineHeight();
+    const float radius = line * 0.3f;
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(at.x + radius, at.y + line * 0.5f), radius,
+                                                ImGui::GetColorU32(color));
+    ImGui::Dummy(ImVec2(radius * 2.0f, line));
+    ImGui::SameLine();
+    ImGui::TextUnformatted(text.c_str());
+    ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x * 4.0f);
+}
 
 /* Paths can hold any character the user name does; ImGui and the log want UTF-8. */
 std::string PathToUtf8(const std::filesystem::path& path) {
@@ -21,7 +62,6 @@ std::string Stamp(std::chrono::system_clock::time_point time) {
     return text;
 }
 
-constexpr ImVec4 kErrorColor{1.0f, 0.45f, 0.4f, 1.0f};
 
 }  // namespace
 
@@ -32,6 +72,38 @@ GuiApp::GuiApp() : m_config_path(DefaultConfigPath()), m_runner(m_log.Sink()) {
     for (const std::string& warning : load.warnings) {
         m_log.Add(LogLevel::kError, "Settings: " + warning);
     }
+    m_ports = ListComPorts();
+
+    if (m_config.autostart_streaming) {
+        StartStreaming();
+    }
+}
+
+void GuiApp::StartStreaming() {
+    ExporterConfig config = m_config.exporter;
+    if (!m_config.record_enabled) {
+        config.record_path.clear();
+    } else if (config.record_path.empty()) {
+        m_start_error = "Choose a file to record to, or untick Record.";
+        return;
+    }
+
+    // The session logs why it could not start; show the last of those next to the button.
+    const uint64_t before = m_log.LastSeq();
+    m_rate.Reset();
+    if (m_runner.Start(config)) {
+        m_start_error.clear();
+        return;
+    }
+    m_start_error = "Could not start; see the log.";
+    for (const LogLine& line : m_log.Since(before)) {
+        if (line.level == LogLevel::kError) m_start_error = line.text;
+    }
+}
+
+void GuiApp::StopStreaming() {
+    m_runner.Stop();
+    m_rate.Reset();
 }
 
 void GuiApp::Save() {
@@ -51,6 +123,11 @@ void GuiApp::Shutdown(const WindowPlacement& window) {
 
 void GuiApp::Draw() {
     PullLog();
+    m_status = m_runner.Status();
+    if (m_status.running) {
+        m_rate.Sample(ImGui::GetTime(), m_status.frames);
+    }
+    m_label_width = ImGui::CalcTextSize("Next button").x + ImGui::GetStyle().ItemSpacing.x * 2.0f;
 
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->WorkPos);
@@ -59,9 +136,164 @@ void GuiApp::Draw() {
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoBringToFrontOnFocus);
 
+    DrawStatusBar();
+    ImGui::Separator();
+
+    // The panels get what the log leaves: it keeps at least ~6 lines, or 30 % of the window.
+    const float log_height =
+        std::max(ImGui::GetContentRegionAvail().y * 0.3f, ImGui::GetTextLineHeightWithSpacing() * 7.0f);
+    ImGui::BeginChild("panels", ImVec2(0, std::max(ImGui::GetContentRegionAvail().y - log_height, 1.0f)));
+    if (ImGui::BeginTable("layout", 2, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_BordersInnerV)) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        DrawConnection();
+        ImGui::TableNextColumn();
+        ImGui::EndTable();
+    }
+    ImGui::EndChild();
+
     DrawLog(ImGui::GetContentRegionAvail().y);
 
     ImGui::End();
+}
+
+void GuiApp::Row(const char* label) const {
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(label);
+    ImGui::SameLine(m_label_width);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+}
+
+/* ── Status bar ────────────────────────────────────────────────────────────── */
+
+void GuiApp::DrawStatusBar() {
+    if (!m_status.running) {
+        StatusItem(kGrey, "Stopped");
+        ImGui::NewLine();
+        return;
+    }
+
+    switch (m_status.serial) {
+        case SerialState::kOff:
+            StatusItem(kGrey, "No serial port");
+            break;
+        case SerialState::kOpen:
+            StatusItem(kGreen, DisplayPort(m_status.port));
+            break;
+        case SerialState::kLost:
+            StatusItem(kOrange, DisplayPort(m_status.port) + " lost, retrying");
+            break;
+    }
+
+    if (m_status.telemetry_live) {
+        char rate[32];
+        std::snprintf(rate, sizeof(rate), " %.0f fps", m_rate.Rate());
+        StatusItem(kGreen, m_status.game + rate);
+    } else {
+        StatusItem(kYellow, "Waiting for " + m_status.game);
+    }
+
+    if (m_status.recording) {
+        StatusItem(kRed, "Recording");
+    }
+    ImGui::NewLine();
+}
+
+/* ── Connection ────────────────────────────────────────────────────────────── */
+
+std::string GuiApp::PortLabel(const std::string& port) const {
+    if (port.empty()) {
+        return kNoPortLabel;
+    }
+    for (const ComPortInfo& info : m_ports) {
+        if (info.port == port) return info.description;
+    }
+    return port + " (not found)";
+}
+
+void GuiApp::DrawConnection() {
+    ImGui::SeparatorText("Connection");
+    const bool running = m_runner.Running();
+
+    // What a session starts with can't change under it.
+    ImGui::BeginDisabled(running);
+
+    std::string& port = m_config.exporter.port;
+    Row("Port");
+    if (ImGui::BeginCombo("##port", PortLabel(port).c_str())) {
+        if (ImGui::IsWindowAppearing()) {
+            m_ports = ListComPorts();  // fresh each time the list opens: the dash may just have been plugged in
+        }
+        if (ImGui::Selectable(kNoPortLabel, port.empty())) {
+            port.clear();
+            Save();
+        }
+        for (const ComPortInfo& info : m_ports) {
+            if (ImGui::Selectable(info.description.c_str(), info.port == port)) {
+                port = info.port;
+                Save();
+            }
+        }
+        if (m_ports.empty()) {
+            ImGui::TextDisabled("No serial ports found");
+        }
+        ImGui::EndCombo();
+    }
+
+    GameChoice& game = m_config.exporter.game;
+    const char* game_label = kGames[0].label;
+    for (const GameItem& item : kGames) {
+        if (item.game == game) game_label = item.label;
+    }
+    Row("Game");
+    if (ImGui::BeginCombo("##game", game_label)) {
+        for (const GameItem& item : kGames) {
+            if (ImGui::Selectable(item.label, item.game == game)) {
+                game = item.game;
+                Save();
+            }
+        }
+        ImGui::EndCombo();
+    }
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Record");
+    ImGui::SameLine(m_label_width);
+    if (ImGui::Checkbox("##record", &m_config.record_enabled)) {
+        Save();
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!m_config.record_enabled);
+    const char* browse = "Browse...";
+    const float browse_width = ImGui::CalcTextSize(browse).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    ImGui::SetNextItemWidth(-(browse_width + ImGui::GetStyle().ItemSpacing.x));
+    ImGui::InputTextWithHint("##record_path", "file.trec", &m_config.exporter.record_path);
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        Save();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button(browse)) {
+        if (std::optional<std::string> path = AskRecordingPath(m_config.exporter.record_path)) {
+            m_config.exporter.record_path = *path;
+            Save();
+        }
+    }
+    ImGui::EndDisabled();
+
+    ImGui::EndDisabled();  // running
+
+    if (ImGui::Checkbox("Start streaming when the app opens", &m_config.autostart_streaming)) {
+        Save();
+    }
+
+    if (ImGui::Button(running ? "Stop" : "Start", ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.4f))) {
+        running ? StopStreaming() : StartStreaming();
+    }
+    if (!running && !m_start_error.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, kRed);
+        ImGui::TextWrapped("%s", m_start_error.c_str());
+        ImGui::PopStyleColor();
+    }
 }
 
 /* ── Log pane ──────────────────────────────────────────────────────────────── */
@@ -106,7 +338,7 @@ void GuiApp::DrawLog(float height) {
             const ViewLine& line = m_log_view[static_cast<size_t>(i)];
             ImGui::TextDisabled("%s", line.stamp.c_str());
             ImGui::SameLine();
-            if (line.error) ImGui::PushStyleColor(ImGuiCol_Text, kErrorColor);
+            if (line.error) ImGui::PushStyleColor(ImGuiCol_Text, kRed);
             ImGui::TextUnformatted(line.text.c_str());
             if (line.error) ImGui::PopStyleColor();
         }

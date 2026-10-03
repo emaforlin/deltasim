@@ -16,8 +16,12 @@
 #include <filesystem>
 #include <string>
 
+#include <vector>
+
 #include "config/config_file.h"
 #include "log_buffer.h"
+#include "platform/devices.h"
+#include "rate_meter.h"
 #include "session/session_runner.h"
 
 struct ImFont;
@@ -50,14 +54,30 @@ class GuiApp {
     };
 
     void Save();
+    void StartStreaming();
+    void StopStreaming();
+
+    /* Each draws one part of the window. */
+    void DrawStatusBar();
+    void DrawConnection();
     void PullLog();
     void DrawLog(float height);
+
+    /* A label in the left column of a panel; the widget after it fills the rest. */
+    void Row(const char* label) const;
+    std::string PortLabel(const std::string& port) const;
 
     std::filesystem::path m_config_path;
     SavedConfig m_config;
 
     LogBuffer m_log;         // before m_runner: the runner's sink writes into it
     SessionRunner m_runner;  // destroyed first, which stops its worker
+
+    SessionStatus m_status;  // this frame's copy
+    RateMeter m_rate;
+    std::string m_start_error;  // why the last Start failed, until the next one
+    std::vector<ComPortInfo> m_ports;
+    float m_label_width = 0.0f;
 
     std::deque<ViewLine> m_log_view;  // the GUI thread's copy, what the pane draws
     uint64_t m_log_seen = 0;

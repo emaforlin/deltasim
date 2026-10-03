@@ -188,6 +188,7 @@ std::string ConfigToJson(const SavedConfig& config) {
         cJSON_AddItemToArray(skins, cJSON_CreateString(name.c_str()));
     }
 
+    cJSON_AddBoolToObject(root.get(), "record_enabled", config.record_enabled);
     cJSON_AddBoolToObject(root.get(), "autostart_streaming", config.autostart_streaming);
 
     cJSON* window = cJSON_AddObjectToObject(root.get(), "window");
@@ -240,6 +241,8 @@ ConfigLoad ConfigFromJson(std::string_view json) {
                warnings);
     ReadBindings(cJSON_GetObjectItemCaseSensitive(object, "bindings"), &config.exporter.bindings, warnings);
     ReadRecentSkins(cJSON_GetObjectItemCaseSensitive(object, "recent_skins"), &config.recent_skins, warnings);
+    ReadBool(cJSON_GetObjectItemCaseSensitive(object, "record_enabled"), "record_enabled", &config.record_enabled,
+             warnings);
     ReadBool(cJSON_GetObjectItemCaseSensitive(object, "autostart_streaming"), "autostart_streaming",
              &config.autostart_streaming, warnings);
     ReadWindow(cJSON_GetObjectItemCaseSensitive(object, "window"), &config.window, warnings);
