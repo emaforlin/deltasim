@@ -60,6 +60,11 @@ class GuiApp {
     /* Each draws one part of the window. */
     void DrawStatusBar();
     void DrawConnection();
+    void DrawCommands();
+    void ApplySkin();
+
+    /** Queue a command for the dash; it goes out on the worker's next tick. */
+    void Send(PendingCommand command) { m_runner.Enqueue(std::move(command), "gui"); }
     void PullLog();
     void DrawLog(float height);
 
@@ -78,6 +83,10 @@ class GuiApp {
     std::string m_start_error;  // why the last Start failed, until the next one
     std::vector<ComPortInfo> m_ports;
     float m_label_width = 0.0f;
+
+    int m_screen_index = 0;     // the Screen # box
+    std::string m_skin;         // the skin box; starts at the most recent skin
+    bool m_ask_reboot = false;  // open the confirmation this frame
 
     std::deque<ViewLine> m_log_view;  // the GUI thread's copy, what the pane draws
     uint64_t m_log_seen = 0;

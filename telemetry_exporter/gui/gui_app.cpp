@@ -73,6 +73,9 @@ GuiApp::GuiApp() : m_config_path(DefaultConfigPath()), m_runner(m_log.Sink()) {
         m_log.Add(LogLevel::kError, "Settings: " + warning);
     }
     m_ports = ListComPorts();
+    if (!m_config.recent_skins.empty()) {
+        m_skin = m_config.recent_skins.front();
+    }
 
     if (m_config.autostart_streaming) {
         StartStreaming();
@@ -148,6 +151,7 @@ void GuiApp::Draw() {
         ImGui::TableNextColumn();
         DrawConnection();
         ImGui::TableNextColumn();
+        DrawCommands();
         ImGui::EndTable();
     }
     ImGui::EndChild();
@@ -293,6 +297,144 @@ void GuiApp::DrawConnection() {
         ImGui::PushStyleColor(ImGuiCol_Text, kRed);
         ImGui::TextWrapped("%s", m_start_error.c_str());
         ImGui::PopStyleColor();
+    }
+}
+
+/* ── Dash commands ─────────────────────────────────────────────────────────── */
+
+namespace {
+
+/* Width for each of `count` buttons sharing what is left of the line. */
+float ShareWidth(int count) {
+    const float spacing = ImGui::GetStyle().ItemSpacing.x;
+    return (ImGui::GetContentRegionAvail().x - spacing * static_cast<float>(count - 1)) / static_cast<float>(count);
+}
+
+float ButtonWidth(const char* label) {
+    return ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+}
+
+std::string Trimmed(const std::string& text) {
+    const size_t first = text.find_first_not_of(" \t");
+    if (first == std::string::npos) return {};
+    return text.substr(first, text.find_last_not_of(" \t") - first + 1);
+}
+
+}  // namespace
+
+void GuiApp::ApplySkin() {
+    const std::string name = Trimmed(m_skin);
+    if (name.empty() || name.size() > kConsoleSkinNameMax) {
+        return;
+    }
+    Send(MakeSetSkin(name));
+    AddRecentSkin(m_config, name);
+    Save();
+    m_skin = name;
+}
+
+void GuiApp::DrawCommands() {
+    ImGui::SeparatorText("Dash");
+    const bool running = m_runner.Running();
+    if (!running) {
+        ImGui::TextDisabled("Start streaming to send commands.");
+    }
+    ImGui::BeginDisabled(!running);
+    const float spacing = ImGui::GetStyle().ItemSpacing.x;
+
+    // Screens: the two big buttons are the ones used mid-session.
+    const float tall = ImGui::GetFrameHeight() * 1.6f;
+    if (ImGui::Button("< Prev", ImVec2(ShareWidth(2), tall))) Send(MakeCycleScreen(-1));
+    ImGui::SameLine();
+    if (ImGui::Button("Next >", ImVec2(-FLT_MIN, tall))) Send(MakeCycleScreen(+1));
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Screen");
+    ImGui::SameLine(m_label_width);
+    ImGui::SetNextItemWidth(-(ButtonWidth("Go") + spacing));
+    if (ImGui::InputInt("##screen", &m_screen_index)) {
+        m_screen_index = std::clamp(m_screen_index, 0, 255);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Go")) Send(MakeSetScreen(static_cast<uint8_t>(m_screen_index)));
+
+    // Skin: typed, or picked from the ones used before. The dash can't list
+    // its skins (there is no way back from it), so these are the only hints.
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Skin");
+    ImGui::SameLine(m_label_width);
+    const float arrow = ImGui::GetFrameHeight();
+    ImGui::SetNextItemWidth(-(arrow + ButtonWidth("Apply") + spacing * 2.0f));
+    if (ImGui::InputTextWithHint("##skin", "skin name", &m_skin, ImGuiInputTextFlags_EnterReturnsTrue)) {
+        ApplySkin();
+    }
+    ImGui::SameLine(0.0f, spacing);
+    if (ImGui::BeginCombo("##recent_skins", nullptr, ImGuiComboFlags_NoPreview | ImGuiComboFlags_PopupAlignLeft)) {
+        if (m_config.recent_skins.empty()) {
+            ImGui::TextDisabled("No skins used yet");
+        }
+        for (const std::string& name : m_config.recent_skins) {
+            if (ImGui::Selectable(name.c_str(), name == m_skin)) m_skin = name;
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::SameLine();
+    const std::string skin = Trimmed(m_skin);
+    const bool skin_ok = !skin.empty() && skin.size() <= kConsoleSkinNameMax;
+    ImGui::BeginDisabled(!skin_ok);
+    if (ImGui::Button("Apply")) ApplySkin();
+    ImGui::EndDisabled();
+    if (skin.size() > kConsoleSkinNameMax) {
+        ImGui::SameLine(m_label_width);
+        ImGui::PushStyleColor(ImGuiCol_Text, kRed);
+        ImGui::Text("At most %zu bytes.", kConsoleSkinNameMax);
+        ImGui::PopStyleColor();
+    }
+    ImGui::Dummy(ImVec2(m_label_width - spacing, 0.0f));
+    ImGui::SameLine();
+    if (ImGui::Button("Reload skin", ImVec2(-FLT_MIN, 0.0f))) Send(MakeReloadSkin());
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Backlight");
+    ImGui::SameLine(m_label_width);
+    if (ImGui::Button("On", ImVec2(ShareWidth(2), 0.0f))) Send(MakeSetBacklight(100));
+    ImGui::SameLine();
+    if (ImGui::Button("Off", ImVec2(-FLT_MIN, 0.0f))) Send(MakeSetBacklight(0));
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Overlay");
+    ImGui::SetItemTooltip("The render debug overlay. Only firmware built with\nCONFIG_RENDER_ENGINE_DEBUG has one.");
+    ImGui::SameLine(m_label_width);
+    const float third = ShareWidth(3);
+    if (ImGui::Button("Show", ImVec2(third, 0.0f))) Send(MakeDebugOverlay(OverlayMode::kShow));
+    ImGui::SameLine();
+    if (ImGui::Button("Hide", ImVec2(third, 0.0f))) Send(MakeDebugOverlay(OverlayMode::kHide));
+    ImGui::SameLine();
+    if (ImGui::Button("Toggle", ImVec2(-FLT_MIN, 0.0f))) Send(MakeDebugOverlay(OverlayMode::kToggle));
+
+    ImGui::Spacing();
+    if (ImGui::Button("Reboot dash...", ImVec2(-FLT_MIN, 0.0f))) m_ask_reboot = true;
+
+    ImGui::EndDisabled();
+
+    // Outside the disabled block, or the dialog's own buttons would be disabled too.
+    if (m_ask_reboot) {
+        ImGui::OpenPopup("Reboot the dash?");
+        m_ask_reboot = false;
+    }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (ImGui::BeginPopupModal("Reboot the dash?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted("The dash restarts and comes back with the skin it boots into.");
+        const float width = ButtonWidth("Cancel") * 1.5f;
+        if (ImGui::Button("Reboot", ImVec2(width, 0.0f))) {
+            Send(MakeReboot());
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(width, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
     }
 }
 
