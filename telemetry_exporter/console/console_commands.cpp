@@ -29,15 +29,45 @@ ConsoleLine Error(std::string message) {
     return line;
 }
 
-ConsoleLine Command(system_cmd_ops_t cmd, std::vector<uint8_t> args = {}) {
+ConsoleLine Command(PendingCommand command) {
     ConsoleLine line;
     line.kind = ConsoleLineKind::kCommand;
-    line.command.cmd = cmd;
-    line.command.args = std::move(args);
+    line.command = std::move(command);
     return line;
 }
 
+PendingCommand Make(system_cmd_ops_t cmd, std::vector<uint8_t> args = {}) {
+    PendingCommand command;
+    command.cmd = cmd;
+    command.args = std::move(args);
+    return command;
+}
+
+/* A whole-string unsigned decimal, no sign, no trailing junk. */
+bool ParseUnsigned(std::string_view text, unsigned int* value) {
+    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), *value);
+    return ec == std::errc() && end == text.data() + text.size();
+}
+
 }  // namespace
+
+PendingCommand MakeSetSkin(std::string_view name) {
+    return Make(SYS_CMD_SET_SKIN, std::vector<uint8_t>(name.begin(), name.end()));
+}
+
+PendingCommand MakeReloadSkin() { return Make(SYS_CMD_RELOAD_SKIN); }
+
+PendingCommand MakeSetScreen(uint8_t index) { return Make(SYS_CMD_SET_SCREEN, {index}); }
+
+PendingCommand MakeCycleScreen(int8_t delta) { return Make(SYS_CMD_CYCLE_SCREEN, {static_cast<uint8_t>(delta)}); }
+
+PendingCommand MakeSetBacklight(uint8_t percent) { return Make(SYS_CMD_SET_BACKLIGHT, {percent}); }
+
+PendingCommand MakeDebugOverlay(OverlayMode mode) {
+    return Make(SYS_CMD_DEBUG_OVERLAY, {static_cast<uint8_t>(mode)});
+}
+
+PendingCommand MakeReboot() { return Make(SYS_CMD_REBOOT); }
 
 ConsoleLine ParseConsoleLine(std::string_view line) {
     line = Trim(line);
@@ -64,7 +94,7 @@ ConsoleLine ParseConsoleLine(std::string_view line) {
             return Error("skin name is " + std::to_string(arg.size()) + " bytes; the most is " +
                          std::to_string(kConsoleSkinNameMax));
         }
-        return Command(SYS_CMD_SET_SKIN, std::vector<uint8_t>(arg.begin(), arg.end()));
+        return Command(MakeSetSkin(arg));
     }
 
     if (verb == "screen") {
@@ -72,22 +102,52 @@ ConsoleLine ParseConsoleLine(std::string_view line) {
             return Error("'screen' needs a 0-based index, e.g. 'screen 1'");
         }
         unsigned int index = 0;
-        const auto [end, ec] = std::from_chars(arg.data(), arg.data() + arg.size(), index);
-        if (ec != std::errc() || end != arg.data() + arg.size() || index > UINT8_MAX) {
+        if (!ParseUnsigned(arg, &index) || index > UINT8_MAX) {
             return Error("screen index must be a number from 0 to 255, got '" + std::string(arg) + "'");
         }
-        return Command(SYS_CMD_SET_SCREEN, {static_cast<uint8_t>(index)});
+        return Command(MakeSetScreen(static_cast<uint8_t>(index)));
     }
 
-    if (verb == "reload" || verb == "next" || verb == "prev") {
+    if (verb == "backlight") {
+        const std::string value = ToLower(arg);
+        if (value == "on") {
+            return Command(MakeSetBacklight(100));
+        }
+        if (value == "off") {
+            return Command(MakeSetBacklight(0));
+        }
+        unsigned int percent = 0;
+        if (value.empty() || !ParseUnsigned(value, &percent) || percent > 100) {
+            return Error("'backlight' takes on, off or a percentage from 0 to 100, got '" + std::string(arg) + "'");
+        }
+        return Command(MakeSetBacklight(static_cast<uint8_t>(percent)));
+    }
+
+    if (verb == "overlay") {
+        const std::string value = ToLower(arg);
+        if (value == "show") {
+            return Command(MakeDebugOverlay(OverlayMode::kShow));
+        }
+        if (value == "hide") {
+            return Command(MakeDebugOverlay(OverlayMode::kHide));
+        }
+        if (value == "toggle") {
+            return Command(MakeDebugOverlay(OverlayMode::kToggle));
+        }
+        return Error("'overlay' takes show, hide or toggle, got '" + std::string(arg) + "'");
+    }
+
+    if (verb == "reload" || verb == "next" || verb == "prev" || verb == "reboot") {
         if (!arg.empty()) {
             return Error("'" + verb + "' takes no argument");
         }
         if (verb == "reload") {
-            return Command(SYS_CMD_RELOAD_SKIN);
+            return Command(MakeReloadSkin());
         }
-        const int8_t delta = (verb == "next") ? 1 : -1;
-        return Command(SYS_CMD_CYCLE_SCREEN, {static_cast<uint8_t>(delta)});
+        if (verb == "reboot") {
+            return Command(MakeReboot());
+        }
+        return Command(MakeCycleScreen(verb == "next" ? 1 : -1));
     }
 
     return Error("unknown command '" + verb + "' (type 'help')");
@@ -105,6 +165,21 @@ std::string DescribeCommand(const PendingCommand& command) {
             const int delta = command.args.empty() ? 0 : static_cast<int8_t>(command.args[0]);
             return std::string("CYCLE_SCREEN ") + (delta >= 0 ? "+" : "") + std::to_string(delta);
         }
+        case SYS_CMD_SET_BACKLIGHT:
+            return "SET_BACKLIGHT " + std::to_string(command.args.empty() ? 0 : command.args[0]) + "%";
+        case SYS_CMD_DEBUG_OVERLAY:
+            switch (command.args.empty() ? 0xFF : command.args[0]) {
+                case static_cast<uint8_t>(OverlayMode::kHide):
+                    return "DEBUG_OVERLAY hide";
+                case static_cast<uint8_t>(OverlayMode::kShow):
+                    return "DEBUG_OVERLAY show";
+                case static_cast<uint8_t>(OverlayMode::kToggle):
+                    return "DEBUG_OVERLAY toggle";
+                default:
+                    return "DEBUG_OVERLAY ?";
+            }
+        case SYS_CMD_REBOOT:
+            return "REBOOT";
         default:
             return "command " + std::to_string(static_cast<int>(command.cmd));
     }
@@ -116,6 +191,11 @@ const char* ConsoleHelpText() {
            "  reload        rebuild the active skin from the SD card\n"
            "  screen <n>    show screen n of the active skin (0-based)\n"
            "  next | prev   show the next / previous screen\n"
+           "  backlight on | off | <0-100>\n"
+           "                switch the backlight (any level above 0 is on for now)\n"
+           "  overlay show | hide | toggle\n"
+           "                the render debug overlay (debug firmware builds only)\n"
+           "  reboot        restart the dash\n"
            "  help          this text\n";
 }
 
