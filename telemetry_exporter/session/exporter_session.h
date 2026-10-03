@@ -1,0 +1,117 @@
+/**
+ * @file exporter_session.h
+ * @brief One run of the exporter: game → packets → serial / recording, plus
+ *        the dash commands sent along the way.
+ *
+ * Everything main.cpp used to do between parsing flags and Ctrl-C, so the CLI
+ * and the GUI (#56) share it. Not thread-safe: the owner calls every method
+ * from one thread. The CLI does that from main(); SessionRunner does it from a
+ * worker thread for the GUI.
+ */
+
+#ifndef EXPORTER_SESSION_H
+#define EXPORTER_SESSION_H
+
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <string>
+
+#include "console/console_commands.h"
+#include "core/exporter_config.h"
+#include "core/log_sink.h"
+#include "core/normalized_telemetry.h"
+
+class IGameProvider;
+class InputBindings;
+class Recorder;
+class Serial;
+class TelemetryProvider;
+
+/* One Tick() per this, matching the ~60 Hz the sims publish at. */
+constexpr auto kSessionTickInterval = std::chrono::milliseconds(16);
+
+enum class SerialState {
+    kOff,   // no port configured
+    kOpen,  // streaming to it
+};
+
+/** What a status bar shows. A copy, so it can cross threads. */
+struct SessionStatus {
+    bool running = false;
+    std::string game;             // provider name; empty while stopped
+    bool telemetry_live = false;  // frames arriving; false until the first, and after ~1 s without one
+    uint64_t frames = 0;          // frames read from the sim since Start()
+    SerialState serial = SerialState::kOff;
+    std::string port;  // device path while open, e.g. \\.\COM3
+    bool recording = false;
+    NormalizedTelemetry latest{};
+};
+
+class ExporterSession {
+ public:
+    explicit ExporterSession(LogSink log = ConsoleLogSink());
+    ~ExporterSession();
+    ExporterSession(const ExporterSession&) = delete;
+    ExporterSession& operator=(const ExporterSession&) = delete;
+
+    /**
+     * @brief Pick the game, open the recording and the port, bind the keys.
+     *
+     * A game that isn't running yet is not an error: Tick() keeps polling.
+     * A recording that won't open is logged and skipped. A port that won't
+     * open fails the start: without it the run would produce nothing.
+     *
+     * @return false if the session could not start; the reason is logged.
+     */
+    bool Start(const ExporterConfig& config);
+
+    /** @brief Close everything Start() opened. Safe to call when stopped. */
+    void Stop();
+
+    bool Running() const { return m_telemetry != nullptr; }
+
+    /** @brief Replace the screen bindings, while running or not. */
+    void SetBindings(const ScreenBindings& bindings);
+
+    /**
+     * @brief Send one command to the dash, 3× with one seq, and record each copy.
+     *
+     * Call it between Tick()s, so a command frame never lands in the middle of
+     * a telemetry frame on the wire. `source` says what triggered it
+     * ("console", "key F9", ...) for the log line.
+     */
+    void Send(const PendingCommand& command, const std::string& source);
+
+    /**
+     * @brief Poll the key/button bindings (sending what they trigger), then
+     *        run one telemetry cycle: poll → pack → send.
+     * @return true if the sim published a frame this tick.
+     */
+    bool Tick();
+
+    SessionStatus Status() const;
+
+ private:
+    void Log(const std::string& message) const { m_log(LogLevel::kInfo, message); }
+    void LogError(const std::string& message) const { m_log(LogLevel::kError, message); }
+
+    std::unique_ptr<IGameProvider> SelectProvider(GameChoice game);
+
+    LogSink m_log;
+    ScreenBindings m_bindings;
+
+    std::unique_ptr<IGameProvider> m_game;
+    std::unique_ptr<Recorder> m_recorder;
+    std::unique_ptr<Serial> m_serial;
+    std::unique_ptr<TelemetryProvider> m_telemetry;
+    std::unique_ptr<InputBindings> m_input;
+    std::string m_port;
+
+    uint8_t m_command_seq = 0;
+    int m_consecutive_failures = 0;
+    bool m_reported_disconnect = false;
+    uint64_t m_frames = 0;
+};
+
+#endif /* EXPORTER_SESSION_H */

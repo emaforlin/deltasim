@@ -5,7 +5,7 @@
 #include <mmsystem.h>
 // clang-format on
 
-#include <iostream>
+#include <string>
 #include <utility>
 
 static_assert(vk::kTab == VK_TAB && vk::kSpace == VK_SPACE);
@@ -42,7 +42,8 @@ std::string JoystickName(int joystick) {
 
 }  // namespace
 
-InputBindings::InputBindings(int joystick_id) : m_requested_joystick(joystick_id) {}
+InputBindings::InputBindings(int joystick_id, LogSink log)
+    : m_log(std::move(log)), m_requested_joystick(joystick_id) {}
 
 void InputBindings::BindKey(int vk, const std::string& key_name, PendingCommand command) {
     m_keys.push_back({vk, "key " + key_name, std::move(command), {}});
@@ -85,10 +86,11 @@ void InputBindings::FindJoystick() {
     }
 
     if (m_joystick >= 0) {
-        std::cout << "input: using joystick " << m_joystick << " (" << JoystickName(m_joystick) << ")" << std::endl;
+        m_log(LogLevel::kInfo,
+              "input: using joystick " + std::to_string(m_joystick) + " (" + JoystickName(m_joystick) + ")");
         m_reported_missing = false;
     } else if (!m_reported_missing) {
-        std::cout << "input: no joystick/wheel connected yet; button bindings wait for one." << std::endl;
+        m_log(LogLevel::kInfo, "input: no joystick/wheel connected yet; button bindings wait for one.");
         m_reported_missing = true;
     }
 }
@@ -123,7 +125,7 @@ std::vector<TriggeredCommand> InputBindings::Poll() {
 
     DWORD buttons = 0;
     if (!ReadButtons(m_joystick, &buttons)) {
-        std::cout << "input: joystick " << m_joystick << " disconnected." << std::endl;
+        m_log(LogLevel::kInfo, "input: joystick " + std::to_string(m_joystick) + " disconnected.");
         m_joystick = -1;
         m_ticks_until_search = kJoystickSearchTicks;
         /* Re-prime, so a button held while it comes back does not fire. */
