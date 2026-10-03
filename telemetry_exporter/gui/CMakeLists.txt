@@ -34,6 +34,7 @@ target_compile_options(imgui PRIVATE -w)
 
 add_executable(telemetry_exporter_gui WIN32
     main_gui.cpp
+    log_buffer.cpp
 )
 
 set_target_properties(telemetry_exporter_gui PROPERTIES
