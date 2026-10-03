@@ -28,9 +28,13 @@ telemetry_exporter [--port <COMn>] [--game acc|iracing] [--record <path.trec>] [
 
 - `--port` — COM port the dashboard is on, e.g. `--port COM5`. The `\\.\` device
   prefix is added for you, so ports above COM9 work by name. Omit it to run
-  without a dashboard attached — only useful together with `--record`. The port
-  is opened at 115200 baud to match the firmware, and a port that won't open is
-  a fatal error.
+  without a dashboard attached — only useful together with `--record` (it then
+  prints speed, lap and ABS level as a quick check). The port is opened at
+  115200 baud to match the firmware, and a port that won't open at start is a
+  fatal error. If the port goes away later — the dash is unplugged, or a
+  reboot takes the port with it — the exporter logs it, keeps running and
+  reopens it about once a second; console commands typed meanwhile are
+  recorded but not sent.
 - `--game` — which simulator to read from. Omit it to autodetect whichever one is
   already running.
 - `--record` — capture every packet built to a file, replayable with
@@ -75,6 +79,14 @@ the sim doesn't use, or one you want to do both. A held key or button switches
 once. The wheel can be plugged in after the exporter starts; it is picked up
 within about a second, and a disconnect is logged and retried. Only the first
 32 buttons of a controller are visible to the exporter (winmm's limit).
+
+### Settings file
+
+The upcoming GUI (#56) saves its settings to
+`%APPDATA%\SimRacingDash\exporter.json`: port, game, recording path, screen
+bindings, recent skins, autostart and window placement. A field it can't use
+falls back to its default and the rest of the file still loads. The
+command-line exporter does not read this file; its flags are its only input.
 
 ## Code Conventions
 

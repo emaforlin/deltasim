@@ -51,6 +51,8 @@ it, so the CLI and the GUI (#56) stay the same program.
 
 - **`ExporterSession`** (`session/exporter_session.h`) — one run: picks the provider, opens the recorder and serial port, builds the screen bindings, and on each `Tick()` polls the bindings and runs `TelemetryProvider::Tick()`. `Send()` is the one path every dash command takes (3× with one seq). Not thread-safe. Status lines go through a `LogSink` (`core/log_sink.h`); the CLI's prints them.
 - **`SessionRunner`** (`session/session_runner.h`) — runs an `ExporterSession` on a worker thread every 16 ms, with a locked command queue and a `SessionStatus` snapshot, for the GUI.
+- **`SavedConfig`** (`config/config_file.h`) — the GUI's settings as JSON at `%APPDATA%\SimRacingDash\exporter.json`: an `ExporterConfig` plus recent skins, autostart and window placement. Loading never fails (bad fields fall back to defaults with a warning); saving is tmp + rename. The CLI does not read it. Platform-free except `DefaultConfigPath()`; tested in `tests/exporter/test_config_file.cpp`. Uses cJSON, fetched in `CMakeLists.txt` and built static.
+- **`platform/devices.h`** — the Windows calls behind the GUI's pickers: `ListComPorts()` (SetupAPI, with Device Manager's names), `ListJoysticks()`, and `KeyCapture` / `ButtonCapture` ("press the key / button you want"). Their platform-free half is `input/capture_detector.h`, tested in `tests/exporter/test_capture_detector.cpp`.
 - **`IGameProvider`** (`game_provider/game_provider.h`) — interface all game adapters implement: `Connect()`, `Poll(NormalizedTelemetry&)`, `Name()`.
 - **`NormalizedTelemetry`** (`core/normalized_telemetry.h`) — the canonical in-process telemetry struct shared between all layers.
 - **`TelemetryProvider`** (`telemetry_provider/`) — the main loop driver; calls `Tick()` at ~60 Hz.
@@ -67,7 +69,13 @@ telemetry_exporter [--port <COMn>] [--game acc|iracing] [--record <path.trec>] [
 `--port` names the COM port the dashboard is on (`--port COM5`); the session
 prepends the `\\.\` device prefix so ports above COM9 resolve, and opens it at
 115200 baud to match `fw/main/main.c`. Without it no `Serial` is constructed and
-nothing is transmitted.
+nothing is transmitted, and the CLI prints Speed/Lap/ABS every frame instead
+(`PrintDebugView()` in `main.cpp`; the core never prints it).
+A port that won't open at start fails `ExporterSession::Start()`. One that goes
+away later (a failed or short write closes it) is `SerialState::kLost`:
+`Tick()` calls `Serial::reopen()` about once a second, and `Send()` records
+commands but doesn't send them meanwhile. Writes time out after 500 ms so a
+stuck port can't freeze the tick.
 Without `--game`, whichever simulator is already running is autodetected.
 `--dump-vars` prints iRacing's telemetry variable table and exits — the set of
 variables depends on the car being driven, so this is how you find out what a
@@ -93,8 +101,10 @@ built on the `Make…()` command builders the GUI will use too; both are tested 
 `input/input_bindings.{h,cpp}` polls `GetAsyncKeyState()` and winmm's
 `joyGetPosEx()` from `ExporterSession::Tick()`, so bindings work while the sim has
 focus; commands go out through the same send path as the console. The
-platform-free half (`input/input_names.{h,cpp}`: key names → VK codes, button
-numbers, `PressDetector`) is tested in `tests/exporter/test_input_names.cpp`.
+platform-free half (`input/input_names.{h,cpp}`: key names ↔ VK codes via
+`ParseKeyName()` / `KeyName()`, button numbers, `PressDetector`) is tested in
+`tests/exporter/test_input_names.cpp`. The winmm reads themselves are in
+`platform/devices.cpp`, shared with the GUI's button capture.
 
 ### Adding a new game provider
 
@@ -110,4 +120,10 @@ numbers, `PressDetector`) is tested in `tests/exporter/test_input_names.cpp`.
 The exporter is Windows-only, but the parts of the iRacing provider that are just
 arithmetic over a byte buffer run on the host: `tests/stubs/windows.h` stands in
 for the Win32 mapping calls and `tests/exporter/` builds a synthetic irsdk region.
-Run them from the repo root with `make test` — no Windows, no game, no hardware.
+The same goes for the console parser, key names, the binding capture and the
+settings file. Run them from the repo root with `make test` — no Windows, no
+game, no hardware.
+
+Everything in the exporter links static. `CMakeLists.txt` sets
+`BUILD_SHARED_LIBS OFF` before fetching cJSON, whose own option would otherwise
+turn every library into a DLL.
