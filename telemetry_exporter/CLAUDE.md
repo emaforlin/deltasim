@@ -47,10 +47,6 @@ Game (shared memory)
 (`core/exporter_config.h`) and runs an `ExporterSession`. Keep behaviour out of
 it, so the CLI and the GUI (#56) stay the same program.
 
-`main.cpp` is only the CLI: it maps flags onto an `ExporterConfig`
-(`core/exporter_config.h`) and runs an `ExporterSession`. Keep behaviour out of
-it, so the CLI and the GUI (#56) stay the same program.
-
 ### Key abstractions
 
 - **`ExporterSession`** (`session/exporter_session.h`) — one run: picks the provider, opens the recorder and serial port, builds the screen bindings, and on each `Tick()` polls the bindings and runs `TelemetryProvider::Tick()`. `Send()` is the one path every dash command takes (3× with one seq). Not thread-safe. Status lines go through a `LogSink` (`core/log_sink.h`); the CLI's prints them.
@@ -72,16 +68,8 @@ telemetry_exporter [--port <COMn>] [--game acc|iracing] [--record <path.trec>] [
 ```
 
 `--port` names the COM port the dashboard is on (`--port COM5`); the session
-`--port` names the COM port the dashboard is on (`--port COM5`); the session
 prepends the `\\.\` device prefix so ports above COM9 resolve, and opens it at
 115200 baud to match `fw/main/main.c`. Without it no `Serial` is constructed and
-nothing is transmitted, and the CLI prints Speed/Lap/ABS every frame instead
-(`PrintDebugView()` in `main.cpp`; the core never prints it).
-A port that won't open at start fails `ExporterSession::Start()`. One that goes
-away later (a failed or short write closes it) is `SerialState::kLost`:
-`Tick()` calls `Serial::reopen()` about once a second, and `Send()` records
-commands but doesn't send them meanwhile. Writes time out after 500 ms so a
-stuck port can't freeze the tick.
 nothing is transmitted, and the CLI prints Speed/Lap/ABS every frame instead
 (`PrintDebugView()` in `main.cpp`; the core never prints it).
 A port that won't open at start fails `ExporterSession::Start()`. One that goes
@@ -105,14 +93,6 @@ into a queue; the main loop drains it into `ExporterSession::Send()` before each
 into the recording. The seq starts at a random value. Without `--port` or
 `--record` commands are parsed and logged only. `ParseConsoleLine()` is pure and
 built on the `Make…()` command builders the GUI will use too; both are tested in
-`skin <name>`, `reload`, `screen <n>`, `next`, `prev`, `backlight on|off|<0-100>`,
-`overlay show|hide|toggle`, `reboot`, `help`. The COM port is exclusive, so this
-is the only way to reach the dash while it streams. A reader thread parses lines
-into a queue; the main loop drains it into `ExporterSession::Send()` before each
-`Tick()`, which sends every command 3× with one seq (the dash dedupes), also
-into the recording. The seq starts at a random value. Without `--port` or
-`--record` commands are parsed and logged only. `ParseConsoleLine()` is pure and
-built on the `Make…()` command builders the GUI will use too; both are tested in
 `tests/exporter/test_console_commands.cpp`.
 
 ### Screen bindings
@@ -121,12 +101,7 @@ built on the `Make…()` command builders the GUI will use too; both are tested 
 `--joystick <id>`) bind `CYCLE_SCREEN ±1` to a key or a wheel/joystick button.
 `input/input_bindings.{h,cpp}` polls `GetAsyncKeyState()` and winmm's
 `joyGetPosEx()` from `ExporterSession::Tick()`, so bindings work while the sim has
-`joyGetPosEx()` from `ExporterSession::Tick()`, so bindings work while the sim has
 focus; commands go out through the same send path as the console. The
-platform-free half (`input/input_names.{h,cpp}`: key names ↔ VK codes via
-`ParseKeyName()` / `KeyName()`, button numbers, `PressDetector`) is tested in
-`tests/exporter/test_input_names.cpp`. The winmm reads themselves are in
-`platform/devices.cpp`, shared with the GUI's button capture.
 platform-free half (`input/input_names.{h,cpp}`: key names ↔ VK codes via
 `ParseKeyName()` / `KeyName()`, button numbers, `PressDetector`) is tested in
 `tests/exporter/test_input_names.cpp`. The winmm reads themselves are in
@@ -140,21 +115,12 @@ platform-free half (`input/input_names.{h,cpp}`: key names ↔ VK codes via
 2. Implement `IGameProvider` — `Connect()` opens the shared memory handle, `Poll()` maps raw structs into `NormalizedTelemetry`.
 3. Add `add_subdirectory(...)` in the exporter's `CMakeLists.txt` and link the new target to `session`.
 4. Add a `GameChoice` value, map a `--game` value onto it in `main.cpp`, and handle it in `ExporterSession::SelectProvider()`.
-3. Add `add_subdirectory(...)` in the exporter's `CMakeLists.txt` and link the new target to `session`.
-4. Add a `GameChoice` value, map a `--game` value onto it in `main.cpp`, and handle it in `ExporterSession::SelectProvider()`.
 
 ## Testing
 
 The exporter is Windows-only, but the parts of the iRacing provider that are just
 arithmetic over a byte buffer run on the host: `tests/stubs/windows.h` stands in
 for the Win32 mapping calls and `tests/exporter/` builds a synthetic irsdk region.
-The same goes for the console parser, key names, the binding capture and the
-settings file. Run them from the repo root with `make test` — no Windows, no
-game, no hardware.
-
-Everything in the exporter links static. `CMakeLists.txt` sets
-`BUILD_SHARED_LIBS OFF` before fetching cJSON, whose own option would otherwise
-turn every library into a DLL.
 The same goes for the console parser, key names, the binding capture and the
 settings file. Run them from the repo root with `make test` — no Windows, no
 game, no hardware.

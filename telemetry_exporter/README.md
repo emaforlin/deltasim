@@ -153,14 +153,6 @@ Known limit: a recording path with characters outside your system's code page
 (e.g. some accented or non-Latin folder names) can't be opened yet; the
 recorder opens files with the narrow C API.
 
-### Settings file
-
-The upcoming GUI (#56) saves its settings to
-`%APPDATA%\SimRacingDash\exporter.json`: port, game, recording path, screen
-bindings, recent skins, autostart and window placement. A field it can't use
-falls back to its default and the rest of the file still loads. The
-command-line exporter does not read this file; its flags are its only input.
-
 ## Code Conventions
 
 To keep the codebase consistent and readable, please adhere to [Google C++ Code Conventions](https://google.github.io/styleguide/cppguide.html).
