@@ -311,7 +311,7 @@ and the field mapping without Windows or the game (`make test`).
 
 ## Debugging without hardware
 
-Run the exporter without `--port`: the session then runs `TelemetryProvider` with `serial = nullptr`, which makes
-`Tick()` print `Speed`/`Lap`/`ABS` to the console every frame instead of writing to a
-COM port — a quick way to sanity-check a new provider's `Poll()` mapping before wiring
-up serial output or the physical dashboard at all.
+Run the CLI without `--port`: it then prints `Speed`/`Lap`/`ABS` to the console every
+frame (`PrintDebugView()` in `main.cpp`) instead of writing to a COM port — a quick
+way to sanity-check a new provider's `Poll()` mapping before wiring up serial output
+or the physical dashboard at all. The GUI never prints it.

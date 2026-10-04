@@ -1,7 +1,5 @@
 #include "telemetry_provider.h"
 
-#include <iostream>
-
 #include "serial/serial.h"
 #include "telemetry_packer/telemetry_packer.h"
 
@@ -59,15 +57,6 @@ bool TelemetryProvider::Tick() {
   }
 
   m_tick++;
-
-  if (!have_serial) {
-    // Just for debug when serial is not connected
-    system("cls");
-    std::cout << "Speed: " << m_telemetry.speed << " km/h" << std::endl
-              << "Lap: " << m_telemetry.current_lap << std::endl
-              << "ABS: " << m_telemetry.abs_level << std::endl;
-  }
-
   return true;
 }
 
