@@ -1,10 +1,13 @@
 #include "input_bindings.h"
 
+#include "platform/devices.h"
+
 // clang-format off
 #include <windows.h>
 #include <mmsystem.h>
 // clang-format on
 
+#include <cstdint>
 #include <string>
 #include <utility>
 
@@ -13,32 +16,18 @@ static_assert(vk::kPageUp == VK_PRIOR && vk::kPageDown == VK_NEXT);
 static_assert(vk::kEnd == VK_END && vk::kHome == VK_HOME);
 static_assert(vk::kLeft == VK_LEFT && vk::kUp == VK_UP && vk::kRight == VK_RIGHT && vk::kDown == VK_DOWN);
 static_assert(vk::kInsert == VK_INSERT && vk::kDelete == VK_DELETE);
-static_assert(vk::kNumpad0 == VK_NUMPAD0 && vk::kF1 == VK_F1 && vk::kF24 == VK_F24);
+static_assert(vk::kNumpad0 == VK_NUMPAD0 && vk::kNumpad9 == VK_NUMPAD9);
+static_assert(vk::kF1 == VK_F1 && vk::kF24 == VK_F24);
+static_assert(vk::kXButton2 == VK_XBUTTON2 && vk::kEscape == VK_ESCAPE);
+static_assert(vk::kShift == VK_SHIFT && VK_CONTROL == vk::kShift + 1 && vk::kMenu == VK_MENU);
+static_assert(vk::kLWin == VK_LWIN && vk::kRWin == VK_RWIN);
+static_assert(vk::kLShift == VK_LSHIFT && vk::kRMenu == VK_RMENU);
 
 namespace {
 
 /* How often a missing joystick is looked for, in poll ticks (~1 s at 60 Hz).
  * Probing every id is cheap but not free, and nothing needs it faster. */
 constexpr int kJoystickSearchTicks = 60;
-
-bool ReadButtons(int joystick, DWORD* buttons) {
-    JOYINFOEX info{};
-    info.dwSize = sizeof(info);
-    info.dwFlags = JOY_RETURNBUTTONS;
-    if (joyGetPosEx(static_cast<UINT>(joystick), &info) != JOYERR_NOERROR) {
-        return false;
-    }
-    *buttons = info.dwButtons;
-    return true;
-}
-
-std::string JoystickName(int joystick) {
-    JOYCAPSA caps{};
-    if (joyGetDevCapsA(static_cast<UINT_PTR>(joystick), &caps, sizeof(caps)) != JOYERR_NOERROR) {
-        return "unknown device";
-    }
-    return caps.szPname;
-}
 
 }  // namespace
 
@@ -70,15 +59,15 @@ std::string InputBindings::Describe() const {
 
 void InputBindings::FindJoystick() {
     if (m_requested_joystick >= 0) {
-        DWORD buttons = 0;
-        if (ReadButtons(m_requested_joystick, &buttons)) {
+        uint32_t buttons = 0;
+        if (ReadJoystickButtons(m_requested_joystick, &buttons)) {
             m_joystick = m_requested_joystick;
         }
     } else {
         const UINT count = joyGetNumDevs();
         for (UINT id = 0; id < count; id++) {
-            DWORD buttons = 0;
-            if (ReadButtons(static_cast<int>(id), &buttons)) {
+            uint32_t buttons = 0;
+            if (ReadJoystickButtons(static_cast<int>(id), &buttons)) {
                 m_joystick = static_cast<int>(id);
                 break;
             }
@@ -123,8 +112,8 @@ std::vector<TriggeredCommand> InputBindings::Poll() {
         }
     }
 
-    DWORD buttons = 0;
-    if (!ReadButtons(m_joystick, &buttons)) {
+    uint32_t buttons = 0;
+    if (!ReadJoystickButtons(m_joystick, &buttons)) {
         m_log(LogLevel::kInfo, "input: joystick " + std::to_string(m_joystick) + " disconnected.");
         m_joystick = -1;
         m_ticks_until_search = kJoystickSearchTicks;
