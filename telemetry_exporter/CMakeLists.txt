@@ -26,6 +26,7 @@ add_subdirectory(recorder)
 add_subdirectory(telemetry_packer)
 add_subdirectory(console)
 add_subdirectory(input)
+add_subdirectory(session)
 
 add_executable(telemetry_exporter
     main.cpp
@@ -37,16 +38,12 @@ set_target_properties(telemetry_exporter PROPERTIES
     CXX_EXTENSIONS OFF
 )
 
+# iracing_provider for --dump-vars; the rest comes through session.
 target_link_libraries(telemetry_exporter
     PRIVATE
-    game_provider
-    telemetry_provider
-    acc_provider
+    session
     iracing_provider
     core
-    telemetry_packer
-    serial
-    recorder
     console
     input
 )

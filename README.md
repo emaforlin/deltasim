@@ -99,6 +99,9 @@ it runs:
 | `reload` | `RELOAD_SKIN` | Rebuild the active skin from the SD card |
 | `screen <n>` | `SET_SCREEN` | Show screen `n` of the active skin (0-based) |
 | `next` / `prev` | `CYCLE_SCREEN ±1` | Show the next / previous screen |
+| `backlight on\|off\|<0-100>` | `SET_BACKLIGHT` | Switch the backlight (no dimming yet: any level above 0 is on) |
+| `overlay show\|hide\|toggle` | `DEBUG_OVERLAY` | The render debug overlay (debug firmware builds only) |
+| `reboot` | `REBOOT` | Restart the dash |
 | `help` | — | List the commands |
 
 The next / previous screen can also be bound to a key or a wheel button, which

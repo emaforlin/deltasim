@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "console/console_commands.h"
+#include "core/log_sink.h"
 #include "input_names.h"
 
 /** A command produced by a binding, with what triggered it, for the log. */
@@ -27,8 +28,11 @@ struct TriggeredCommand {
 
 class InputBindings {
  public:
-    /** @param joystick_id  winmm joystick id (0..15), or -1 for the first one connected. */
-    explicit InputBindings(int joystick_id = -1);
+    /**
+     * @param joystick_id  winmm joystick id (0..15), or -1 for the first one connected.
+     * @param log          where joystick found / lost messages go.
+     */
+    explicit InputBindings(int joystick_id = -1, LogSink log = ConsoleLogSink());
 
     /** @param vk  Windows virtual-key code, from ParseKeyName(). */
     void BindKey(int vk, const std::string& key_name, PendingCommand command);
@@ -62,6 +66,7 @@ class InputBindings {
     std::vector<Binding> m_keys;
     std::vector<Binding> m_buttons;
 
+    LogSink m_log;
     int m_requested_joystick;
     int m_joystick = -1;  // the one in use, -1 while none is connected
     int m_ticks_until_search = 0;

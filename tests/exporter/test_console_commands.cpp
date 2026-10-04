@@ -157,6 +157,81 @@ void test_screen_rejects_bad_indices(void) {
     assert_error("screen 99999999999999999999");
 }
 
+/* ── backlight ───────────────────────────────────────────────────────────── */
+
+void test_backlight_on_off_and_percent(void) {
+    PendingCommand on = parse_ok("backlight on");
+    TEST_ASSERT_EQUAL(SYS_CMD_SET_BACKLIGHT, on.cmd);
+    TEST_ASSERT_EQUAL_size_t(1, on.args.size());
+    TEST_ASSERT_EQUAL_UINT8(100, on.args[0]);
+
+    TEST_ASSERT_EQUAL_UINT8(0, parse_ok("Backlight OFF").args[0]);
+    TEST_ASSERT_EQUAL_UINT8(0, parse_ok("backlight 0").args[0]);
+    TEST_ASSERT_EQUAL_UINT8(40, parse_ok("backlight 40").args[0]);
+    TEST_ASSERT_EQUAL_UINT8(100, parse_ok("backlight 100").args[0]);
+}
+
+void test_backlight_rejects_bad_values(void) {
+    assert_error("backlight");
+    assert_error("backlight 101");
+    assert_error("backlight -1");
+    assert_error("backlight dim");
+    assert_error("backlight on off");
+}
+
+/* ── overlay ─────────────────────────────────────────────────────────────── */
+
+void test_overlay_modes(void) {
+    PendingCommand show = parse_ok("overlay show");
+    TEST_ASSERT_EQUAL(SYS_CMD_DEBUG_OVERLAY, show.cmd);
+    TEST_ASSERT_EQUAL_size_t(1, show.args.size());
+    TEST_ASSERT_EQUAL_UINT8(1, show.args[0]);
+
+    TEST_ASSERT_EQUAL_UINT8(0, parse_ok("overlay hide").args[0]);
+    TEST_ASSERT_EQUAL_UINT8(2, parse_ok("OVERLAY Toggle").args[0]);
+}
+
+void test_overlay_rejects_bad_modes(void) {
+    assert_error("overlay");
+    assert_error("overlay on");
+    assert_error("overlay 1");
+}
+
+/* ── reboot ──────────────────────────────────────────────────────────────── */
+
+void test_reboot_has_no_args(void) {
+    PendingCommand cmd = parse_ok("reboot");
+    TEST_ASSERT_EQUAL(SYS_CMD_REBOOT, cmd.cmd);
+    TEST_ASSERT_EQUAL_size_t(0, cmd.args.size());
+
+    assert_error("reboot now");
+}
+
+/* ── Builders ────────────────────────────────────────────────────────────── */
+
+/* The GUI calls the builders directly; they must lay out exactly what the
+ * matching console line does. */
+void test_builders_match_the_parser(void) {
+    const struct {
+        PendingCommand built;
+        const char* line;
+    } cases[] = {
+        {MakeSetSkin("dark"), "skin dark"},
+        {MakeReloadSkin(), "reload"},
+        {MakeSetScreen(3), "screen 3"},
+        {MakeCycleScreen(1), "next"},
+        {MakeCycleScreen(-1), "prev"},
+        {MakeSetBacklight(100), "backlight on"},
+        {MakeDebugOverlay(OverlayMode::kToggle), "overlay toggle"},
+        {MakeReboot(), "reboot"},
+    };
+    for (const auto& c : cases) {
+        PendingCommand parsed = parse_ok(c.line);
+        TEST_ASSERT_EQUAL_MESSAGE(parsed.cmd, c.built.cmd, c.line);
+        TEST_ASSERT_TRUE_MESSAGE(parsed.args == c.built.args, c.line);
+    }
+}
+
 /* ── DescribeCommand ─────────────────────────────────────────────────────── */
 
 void test_describe_command(void) {
@@ -165,6 +240,9 @@ void test_describe_command(void) {
     TEST_ASSERT_EQUAL_STRING("SET_SCREEN 2", DescribeCommand(parse_ok("screen 2")).c_str());
     TEST_ASSERT_EQUAL_STRING("CYCLE_SCREEN +1", DescribeCommand(parse_ok("next")).c_str());
     TEST_ASSERT_EQUAL_STRING("CYCLE_SCREEN -1", DescribeCommand(parse_ok("prev")).c_str());
+    TEST_ASSERT_EQUAL_STRING("SET_BACKLIGHT 0%", DescribeCommand(parse_ok("backlight off")).c_str());
+    TEST_ASSERT_EQUAL_STRING("DEBUG_OVERLAY show", DescribeCommand(parse_ok("overlay show")).c_str());
+    TEST_ASSERT_EQUAL_STRING("REBOOT", DescribeCommand(parse_ok("reboot")).c_str());
 }
 
 /* ── Round-trip to the dash's parser ─────────────────────────────────────── */
@@ -197,6 +275,26 @@ void test_reload_round_trips(void) {
     TEST_ASSERT_EQUAL_UINT8(0, out.arg_len);
 }
 
+void test_backlight_round_trips(void) {
+    telemetry_command_t out = send_to_dash(parse_ok("backlight off"), 17);
+    TEST_ASSERT_EQUAL_UINT8(SYS_CMD_SET_BACKLIGHT, out.command);
+    TEST_ASSERT_EQUAL_UINT8(1, out.arg_len);
+    TEST_ASSERT_EQUAL_UINT8(0, out.args[0]);
+}
+
+void test_overlay_round_trips(void) {
+    telemetry_command_t out = send_to_dash(parse_ok("overlay toggle"), 18);
+    TEST_ASSERT_EQUAL_UINT8(SYS_CMD_DEBUG_OVERLAY, out.command);
+    TEST_ASSERT_EQUAL_UINT8(1, out.arg_len);
+    TEST_ASSERT_EQUAL_UINT8(2, out.args[0]);
+}
+
+void test_reboot_round_trips(void) {
+    telemetry_command_t out = send_to_dash(parse_ok("reboot"), 19);
+    TEST_ASSERT_EQUAL_UINT8(SYS_CMD_REBOOT, out.command);
+    TEST_ASSERT_EQUAL_UINT8(0, out.arg_len);
+}
+
 /* Scenario S7 from the host side: "skin dark" then "screen 1" typed back to
  * back get consecutive seqs and reach the dash in order. */
 void test_skin_then_screen_arrive_in_order(void) {
@@ -222,11 +320,20 @@ int main(void) {
     RUN_TEST(test_argless_verbs_reject_an_argument);
     RUN_TEST(test_screen_index);
     RUN_TEST(test_screen_rejects_bad_indices);
+    RUN_TEST(test_backlight_on_off_and_percent);
+    RUN_TEST(test_backlight_rejects_bad_values);
+    RUN_TEST(test_overlay_modes);
+    RUN_TEST(test_overlay_rejects_bad_modes);
+    RUN_TEST(test_reboot_has_no_args);
+    RUN_TEST(test_builders_match_the_parser);
     RUN_TEST(test_describe_command);
     RUN_TEST(test_skin_round_trips);
     RUN_TEST(test_max_length_skin_round_trips);
     RUN_TEST(test_prev_round_trips_as_negative_delta);
     RUN_TEST(test_reload_round_trips);
+    RUN_TEST(test_backlight_round_trips);
+    RUN_TEST(test_overlay_round_trips);
+    RUN_TEST(test_reboot_round_trips);
     RUN_TEST(test_skin_then_screen_arrive_in_order);
     return UNITY_END();
 }

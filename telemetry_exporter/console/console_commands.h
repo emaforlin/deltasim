@@ -8,6 +8,8 @@
  *
  *   skin <name>   SET_SKIN       screen <n>    SET_SCREEN
  *   reload        RELOAD_SKIN    next / prev   CYCLE_SCREEN +1 / -1
+ *   backlight ... SET_BACKLIGHT  overlay ...   DEBUG_OVERLAY
+ *   reboot        REBOOT
  *
  * A reader thread parses lines into a queue; the main loop drains it and does
  * the sending, so command frames never interleave with telemetry frames.
@@ -36,6 +38,24 @@ struct PendingCommand {
     system_cmd_ops_t cmd = SYS_CMD_NOP;
     std::vector<uint8_t> args;
 };
+
+/* DEBUG_OVERLAY's argument, as fw/main/main.c reads it. */
+enum class OverlayMode : uint8_t {
+    kHide = 0,
+    kShow = 1,
+    kToggle = 2,
+};
+
+/* Builders for every command the dash acts on. They only lay out the bytes;
+ * range checks on user input (skin name length, screen index) are the
+ * parser's, and the GUI's. */
+PendingCommand MakeSetSkin(std::string_view name);
+PendingCommand MakeReloadSkin();
+PendingCommand MakeSetScreen(uint8_t index);
+PendingCommand MakeCycleScreen(int8_t delta);
+PendingCommand MakeSetBacklight(uint8_t percent);  // 0..100; the dash only does off / on for now
+PendingCommand MakeDebugOverlay(OverlayMode mode);
+PendingCommand MakeReboot();
 
 enum class ConsoleLineKind {
     kEmpty,    // blank line, nothing to do
