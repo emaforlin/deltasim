@@ -34,6 +34,7 @@ constexpr auto kSessionTickInterval = std::chrono::milliseconds(16);
 enum class SerialState {
     kOff,   // no port configured
     kOpen,  // streaming to it
+    kLost,  // it went away mid-session (unplugged, dash rebooted); reopened about once a second
 };
 
 /** What a status bar shows. A copy, so it can cross threads. */
@@ -60,7 +61,7 @@ class ExporterSession {
      *
      * A game that isn't running yet is not an error: Tick() keeps polling.
      * A recording that won't open is logged and skipped. A port that won't
-     * open fails the start: without it the run would produce nothing.
+     * open fails the start; one that goes away later is reopened by Tick().
      *
      * @return false if the session could not start; the reason is logged.
      */
@@ -79,13 +80,15 @@ class ExporterSession {
      *
      * Call it between Tick()s, so a command frame never lands in the middle of
      * a telemetry frame on the wire. `source` says what triggered it
-     * ("console", "key F9", ...) for the log line.
+     * ("console", "key F9", ...) for the log line. While the port is lost the
+     * command is only recorded, and the log says so.
      */
     void Send(const PendingCommand& command, const std::string& source);
 
     /**
-     * @brief Poll the key/button bindings (sending what they trigger), then
-     *        run one telemetry cycle: poll → pack → send.
+     * @brief Retry a lost port when it is due, poll the key/button bindings
+     *        (sending what they trigger), then run one telemetry cycle:
+     *        poll → pack → send.
      * @return true if the sim published a frame this tick.
      */
     bool Tick();
@@ -97,6 +100,11 @@ class ExporterSession {
     void LogError(const std::string& message) const { m_log(LogLevel::kError, message); }
 
     std::unique_ptr<IGameProvider> SelectProvider(GameChoice game);
+
+    /** A failed write closes the Serial; notice that once and start retrying. */
+    void CheckSerial();
+    /** Reopen a lost port every kSerialReopenTicks ticks. */
+    void RetrySerial();
 
     LogSink m_log;
     ScreenBindings m_bindings;
@@ -112,6 +120,8 @@ class ExporterSession {
     int m_consecutive_failures = 0;
     bool m_reported_disconnect = false;
     uint64_t m_frames = 0;
+    bool m_serial_lost = false;
+    int m_ticks_until_reopen = 0;
 };
 
 #endif /* EXPORTER_SESSION_H */

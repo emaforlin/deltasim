@@ -127,6 +127,15 @@ Options ParseArgs(int argc, char** argv) {
     return opts;
 }
 
+/* With no dashboard attached the CLI shows a few values instead, a quick check
+ * that a provider's mapping works (game_provider/README.md). */
+void PrintDebugView(const NormalizedTelemetry& telemetry) {
+    std::system("cls");
+    std::cout << "Speed: " << telemetry.speed << " km/h" << std::endl
+              << "Lap: " << telemetry.current_lap << std::endl
+              << "ABS: " << telemetry.abs_level << std::endl;
+}
+
 int RunDumpVars() {
     IRacingProvider iracing;
     if (!iracing.Connect()) {
@@ -182,7 +191,9 @@ int main(int argc, char** argv) {
         for (const PendingCommand& command : console.Drain()) {
             session.Send(command, "console");
         }
-        session.Tick();
+        if (session.Tick() && opts.config.port.empty()) {
+            PrintDebugView(session.Status().latest);
+        }
         std::this_thread::sleep_for(kSessionTickInterval);
     }
 

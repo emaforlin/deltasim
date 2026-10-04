@@ -74,6 +74,32 @@ std::optional<int> ParseKeyName(std::string_view name) {
     return std::nullopt;
 }
 
+std::optional<std::string> KeyName(int vk_code) {
+    if (vk_code >= 'A' && vk_code <= 'Z') {
+        return std::string(1, static_cast<char>(vk_code));
+    }
+    if (vk_code >= '0' && vk_code <= '9') {
+        return std::string(1, static_cast<char>(vk_code));
+    }
+    if (vk_code >= vk::kF1 && vk_code <= vk::kF24) {
+        return "F" + std::to_string(vk_code - vk::kF1 + 1);
+    }
+    if (vk_code >= vk::kNumpad0 && vk_code <= vk::kNumpad9) {
+        return "NUMPAD" + std::to_string(vk_code - vk::kNumpad0);
+    }
+    for (const NamedKey& named : kNamedKeys) {
+        if (vk_code == named.vk) {
+            return std::string(named.name);
+        }
+    }
+    if (vk_code >= 0x01 && vk_code <= 0xFE) {
+        // Two upper-case digits, the way the README and --help spell codes ("0x70").
+        constexpr char kHexDigits[] = "0123456789ABCDEF";
+        return std::string("0x") + kHexDigits[vk_code >> 4] + kHexDigits[vk_code & 0xF];
+    }
+    return std::nullopt;
+}
+
 std::optional<int> ParseButtonNumber(std::string_view text) {
     const std::optional<int> n = ParseInt(text, 10);
     if (n && *n >= 1 && *n <= kMaxJoystickButton) {

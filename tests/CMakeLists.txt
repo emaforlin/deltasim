@@ -42,6 +42,10 @@ FetchContent_Declare(
 # Disable cJSON tests and install to avoid polluting the build
 set(ENABLE_CJSON_TEST OFF CACHE BOOL "" FORCE)
 set(BUILD_SHARED_AND_STATIC_LIBS OFF CACHE BOOL "" FORCE)
+# Static: a shared cJSON leaves the test exes needing its DLL on PATH on
+# Windows (they fail with 0xc0000135 otherwise).
+set(CJSON_OVERRIDE_BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
+set(CJSON_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 FetchContent_MakeAvailable(cjson)
 unset(CMAKE_POLICY_VERSION_MINIMUM)
@@ -311,3 +315,54 @@ set_target_properties(test_input_names PROPERTIES
     CXX_EXTENSIONS OFF
 )
 add_test(NAME test_input_names COMMAND test_input_names)
+
+# ==============================================================================
+# telemetry_exporter — settings file
+# ==============================================================================
+# config_file.cpp is cJSON plus std::filesystem; only DefaultConfigPath() looks
+# at the platform, so the whole load/save path runs here, real files included.
+add_library(config_core STATIC
+    "${EXPORTER_DIR}/config/config_file.cpp"
+)
+target_include_directories(config_core
+    PUBLIC
+        "${EXPORTER_DIR}"
+        "${EXPORTER_DIR}/config"
+        "${TELEMETRY_DIR}"
+    PRIVATE
+        "${CJSON_SOURCE_DIR}"
+)
+target_link_libraries(config_core PUBLIC input_names_core cjson)
+set_target_properties(config_core PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+)
+
+add_executable(test_config_file
+    "${CMAKE_CURRENT_SOURCE_DIR}/exporter/test_config_file.cpp"
+)
+target_link_libraries(test_config_file PRIVATE config_core unity)
+set_target_properties(test_config_file PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+)
+add_test(NAME test_config_file COMMAND test_config_file)
+
+# ==============================================================================
+# telemetry_exporter — binding capture
+# ==============================================================================
+# capture_detector.h is header-only and platform-free; the GetAsyncKeyState /
+# joyGetPosEx sampling that feeds it lives in platform/devices.cpp.
+add_executable(test_capture_detector
+    "${CMAKE_CURRENT_SOURCE_DIR}/exporter/test_capture_detector.cpp"
+)
+target_include_directories(test_capture_detector PRIVATE "${EXPORTER_DIR}")
+target_link_libraries(test_capture_detector PRIVATE unity)
+set_target_properties(test_capture_detector PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+)
+add_test(NAME test_capture_detector COMMAND test_capture_detector)
