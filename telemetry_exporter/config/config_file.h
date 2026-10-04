@@ -47,6 +47,7 @@ struct WindowPlacement {
 struct SavedConfig {
     ExporterConfig exporter;
     std::vector<std::string> recent_skins;  // newest first, at most kMaxRecentSkins
+    bool record_enabled = false;  // exporter.record_path is kept while off, so it is there to switch back on
     bool autostart_streaming = false;
     WindowPlacement window;
 };
