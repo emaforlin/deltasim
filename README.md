@@ -89,7 +89,16 @@ make config-exporter    # cmake -S telemetry_exporter -B build-exporter
 make build-exporter     # cmake --build build-exporter
 ```
 
-While it streams, the exporter reads commands for the dash from its console.
+It comes in two forms that share the same code:
+- `telemetry_exporter`: a command-line program, described below.
+- `telemetry_exporter_gui`: a window with the same features as buttons, plus
+  device pickers and settings that are remembered between runs.
+
+The GUI needs static SDL2 from vcpkg:
+`make config-exporter SDL2_DIR=<vcpkg>/installed/x64-mingw-static/share/sdl2`,
+then `make run-exporter-gui`.
+
+While it streams, the command-line exporter reads commands for the dash from its console.
 The COM port is exclusive on Windows, so this is how you reach the dash while
 it runs:
 
@@ -108,7 +117,7 @@ The next / previous screen can also be bound to a key or a wheel button, which
 works while the sim has the focus: `--key-next F9 --key-prev F10` or
 `--button-next 5 --button-prev 6`.
 
-See [telemetry_exporter/README.md](telemetry_exporter/README.md) for the command-line options and for adding game providers.
+See [telemetry_exporter/README.md](telemetry_exporter/README.md) for the command-line options, the GUI and adding game providers.
 
 ### Host Unit Tests
 

@@ -80,6 +80,79 @@ once. The wheel can be plugged in after the exporter starts; it is picked up
 within about a second, and a disconnect is logged and retried. Only the first
 32 buttons of a controller are visible to the exporter (winmm's limit).
 
+## The GUI: telemetry_exporter_gui
+
+The same exporter in a window, for when you'd rather click than type. It runs
+without a console, and everything it does goes through the same session code
+as the command line.
+
+### Building it
+
+The GUI needs SDL2, the static build from vcpkg's `x64-mingw-static` triplet
+(the same one the desktop simulation uses). Point `SDL2_DIR` at it when
+configuring:
+
+```bash
+make config-exporter SDL2_DIR="<vcpkg>/installed/x64-mingw-static/share/sdl2"
+make build-exporter          # builds telemetry_exporter.exe and gui/telemetry_exporter_gui.exe
+make run-exporter-gui
+```
+
+Without SDL2, CMake prints a warning and builds the command line alone
+(`-DEXPORTER_BUILD_GUI=OFF` skips the GUI on purpose). Dear ImGui is fetched by
+CMake. The exe is linked fully static, so it can be copied anywhere and started
+from Explorer. Only one copy runs at a time: starting a second one brings the
+first to the front.
+
+### Using it
+
+- **Connection:**
+  - **Port** lists the serial ports present, by their Device Manager name.
+  - **Game** is Auto-detect, ACC or iRacing.
+  - **Record** saves every packet to a `.trec` file of your choice.
+  - **Start / Stop** runs the session. The settings above it are locked while
+    it streams.
+  - **Start streaming when the app opens** does just that.
+  - If Start fails, the reason shows under the button.
+- **Status bar:**
+  - the serial port: off, open, or lost and retrying;
+  - the game, with frames per second, or "waiting" when the sim isn't
+    publishing;
+  - whether it is recording.
+- **Dash:** one button for every command the console has.
+  - **< Prev** / **Next >**, and a screen number with **Go**.
+  - A skin name with **Apply**, the skins used before in its drop-down, and
+    **Reload skin**.
+  - Backlight on/off and the debug overlay.
+  - **Reboot dash...**, which asks first.
+  
+  These buttons are enabled only while streaming.
+- **Screen bindings:** **Change...** next to a key or button, then press the
+  one you want. Esc cancels a key; a wheel button also picks the wheel it came
+  from. Changes apply at once, even while streaming.
+- **Telemetry:** gear, RPM, speed, fuel, lap and position as the exporter reads
+  them, a quick check that data is flowing.
+- **Log:** what the command line would have printed. **Copy** puts it on the
+  clipboard.
+
+### Settings file
+
+The GUI saves everything you set to `%APPDATA%\SimRacingDash\exporter.json`
+as you change it:
+- port, game and recording;
+- screen bindings;
+- recent skins;
+- autostart;
+- where the window was.
+
+A field it can't use falls back to its default, and the rest of the file still
+loads. The command-line exporter does not read this file; its flags are its
+only input.
+
+Known limit: a recording path with characters outside your system's code page
+(e.g. some accented or non-Latin folder names) can't be opened yet; the
+recorder opens files with the narrow C API.
+
 ### Settings file
 
 The upcoming GUI (#56) saves its settings to

@@ -38,6 +38,7 @@ static SavedConfig a_full_config(void) {
     config.exporter.bindings.button_prev = 32;
     config.exporter.bindings.joystick = 2;
     config.recent_skins = {"test_skin", "mvp"};
+    config.record_enabled = true;
     config.autostart_streaming = true;
     config.window.has_position = true;
     config.window.x = -1200; /* a monitor left of the primary one */
@@ -62,6 +63,7 @@ static void assert_same(const SavedConfig& expected, const SavedConfig& actual) 
     for (size_t i = 0; i < expected.recent_skins.size(); i++) {
         TEST_ASSERT_EQUAL_STRING(expected.recent_skins[i].c_str(), actual.recent_skins[i].c_str());
     }
+    TEST_ASSERT_EQUAL(expected.record_enabled, actual.record_enabled);
     TEST_ASSERT_EQUAL(expected.autostart_streaming, actual.autostart_streaming);
     TEST_ASSERT_EQUAL(expected.window.has_position, actual.window.has_position);
     if (expected.window.has_position) {
@@ -189,6 +191,8 @@ void test_window(void) {
 void test_autostart(void) {
     TEST_ASSERT_TRUE(parse("{\"autostart_streaming\": true}", 0).autostart_streaming);
     TEST_ASSERT_FALSE(parse("{\"autostart_streaming\": 1}", 1).autostart_streaming);
+    TEST_ASSERT_TRUE(parse("{\"record_enabled\": true}", 0).record_enabled);
+    TEST_ASSERT_FALSE(parse("{\"record_enabled\": \"yes\"}", 1).record_enabled);
 }
 
 /* ── AddRecentSkin ───────────────────────────────────────────────────────── */

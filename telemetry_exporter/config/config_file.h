@@ -4,7 +4,8 @@
  *
  * The GUI keeps everything the user picked here: the ExporterConfig it starts
  * sessions with, plus what only the window needs (recent skins, autostart,
- * window placement). The CLI does not read it; flags stay its only input.
+ * window placement, whether to record). The CLI does not read it; flags stay
+ * its only input.
  *
  * Loading never fails. A field that is missing takes its default; one that is
  * there but unusable takes its default and adds a warning, so a hand-edited or
@@ -40,7 +41,7 @@ constexpr int kMinWindowHeight = 240;
 struct WindowPlacement {
     bool has_position = false;  // false: let the OS place the window
     int x = 0, y = 0;           // may be negative on a monitor left of the primary one
-    int width = 720, height = 560;
+    int width = 760, height = 640;
 };
 
 struct SavedConfig {

@@ -366,3 +366,24 @@ set_target_properties(test_capture_detector PROPERTIES
     CXX_EXTENSIONS OFF
 )
 add_test(NAME test_capture_detector COMMAND test_capture_detector)
+
+# ==============================================================================
+# telemetry_exporter — GUI helpers
+# ==============================================================================
+# The GUI itself needs SDL2 and Windows; these two pieces of it are plain C++:
+# the log hand-over between the session's thread and the GUI's, and the
+# frames-per-second meter.
+macro(add_gui_test name src)
+    add_executable(${name} "${CMAKE_CURRENT_SOURCE_DIR}/exporter/${src}" ${ARGN})
+    target_include_directories(${name} PRIVATE "${EXPORTER_DIR}")
+    target_link_libraries(${name} PRIVATE unity pthread)
+    set_target_properties(${name} PROPERTIES
+        CXX_STANDARD 20
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF
+    )
+    add_test(NAME ${name} COMMAND ${name})
+endmacro()
+
+add_gui_test(test_log_buffer test_log_buffer.cpp "${EXPORTER_DIR}/gui/log_buffer.cpp")
+add_gui_test(test_rate_meter test_rate_meter.cpp)

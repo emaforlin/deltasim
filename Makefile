@@ -1,5 +1,5 @@
 .PHONY: help config build rebuild clean run run-debug simulation install test all \
-       config-exporter build-exporter rebuild-exporter distclean-exporter
+       config-exporter build-exporter rebuild-exporter distclean-exporter run-exporter-gui
 
 # Configure CMake (default: Debug build)
 #   make config                       — default
@@ -68,9 +68,13 @@ test:
 
 # ── Telemetry Exporter (Windows-only, standalone build) ──
 
+# The GUI (telemetry_exporter_gui) needs static SDL2 from vcpkg:
+#   make config-exporter SDL2_DIR=<vcpkg>/installed/x64-mingw-static/share/sdl2
+# Without SDL2_DIR only the CLI is built (CMake warns).
 config-exporter:
 	@echo "Configuring telemetry exporter..."
-	cmake -S telemetry_exporter -B build-exporter -DCMAKE_BUILD_TYPE=Debug
+	cmake -S telemetry_exporter -B build-exporter -DCMAKE_BUILD_TYPE=Debug \
+		$(if $(SDL2_DIR),-DSDL2_DIR="$(SDL2_DIR)")
 
 build-exporter:
 	@echo "Building telemetry exporter..."
@@ -81,6 +85,9 @@ rebuild-exporter: distclean-exporter config-exporter build-exporter
 distclean-exporter:
 	@echo "Removing exporter build directory..."
 	rm -rf build-exporter
+
+run-exporter-gui: build-exporter
+	./build-exporter/gui/telemetry_exporter_gui.exe
 
 # Full workflow: configure and build
 all: config build

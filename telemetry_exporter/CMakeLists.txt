@@ -50,9 +50,8 @@ add_subdirectory(recorder)
 add_subdirectory(telemetry_packer)
 add_subdirectory(console)
 add_subdirectory(platform)
+add_subdirectory(platform)
 add_subdirectory(input)
-add_subdirectory(session)
-add_subdirectory(config)
 
 add_executable(telemetry_exporter
     main.cpp
