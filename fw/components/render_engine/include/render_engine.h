@@ -2,6 +2,12 @@
 #define RENDER_ENGINE_H
 
 #include "telemetry_protocol.h"
+#ifdef ESP_PLATFORM
+/* CONFIG_RENDER_ENGINE_DEBUG lives here. Without it the flag below depends on
+ * include order, and render_engine.c (which includes this header first) would
+ * compile the debug code out while its callers expect it. */
+#include "sdkconfig.h"
+#endif
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>

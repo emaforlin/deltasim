@@ -9,6 +9,7 @@
 #if RENDER_ENGINE_DEBUG
 #ifdef ESP_PLATFORM
 #include "esp_log.h"
+#include "esp_timer.h"
 #else
 #include "esp_compat.h"
 #endif
