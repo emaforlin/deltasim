@@ -29,7 +29,6 @@ idf.py monitor                  # serial monitor at 115200 baud
 ```
 
 ### Optional CMake flags
-- `-DUSE_FREERTOS=ON` — enable FreeRTOS in the simulation (POSIX port)
 - `-DENABLE_TESTING=ON` — enable test targets
 - `-DASAN=ON` — enable AddressSanitizer in Debug builds
 

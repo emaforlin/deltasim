@@ -11,11 +11,11 @@ config:
 
 config-bench:
 	@echo "Configuring CMake (Debug)..."
-	cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_SIMULATION=ON -DUSE_FREERTOS=OFF
+	cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_SIMULATION=ON
 
 config-fw:
 	@echo "Configuring CMake (Firmware)..."
-	cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_SIMULATION=OFF -DBUILD_FIRMWARE=ON -DUSE_FREERTOS=OFF
+	cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_SIMULATION=OFF -DBUILD_FIRMWARE=ON
 
 config-release:
 	@echo "Configuring CMake (Release)..."
