@@ -44,6 +44,9 @@ FetchContent_Declare(
 
 set(ENABLE_CJSON_TEST OFF CACHE BOOL "" FORCE)
 set(BUILD_SHARED_AND_STATIC_LIBS OFF CACHE BOOL "" FORCE)
+# cJSON's own flags include -Werror; newer toolchains (e.g. MinGW GCC 15) warn
+# inside its isnan/isinf calls and break the build. Third-party code, so skip them.
+set(ENABLE_CUSTOM_COMPILER_FLAGS OFF CACHE BOOL "" FORCE)
 
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 FetchContent_MakeAvailable(cjson)

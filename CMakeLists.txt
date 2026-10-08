@@ -60,7 +60,7 @@ include(ExternalDependencies)
 # ==============================================================================
 # Shared Libraries
 # ==============================================================================
-# Build shared libraries (telemetry, common_ui) sourced from fw/components/.
+# Build shared libraries (telemetry) sourced from fw/components/.
 # Libraries depend on external dependencies loaded above.
 include(SharedLibraries)
 

@@ -1,7 +1,7 @@
 # ==============================================================================
 # SharedLibraries.cmake
 # ==============================================================================
-# Configures the shared libraries (telemetry, common_ui) for desktop CMake
+# Configures the shared libraries (telemetry) for desktop CMake
 # builds (i.e. the simulation). These are the exact same source files used
 # by the firmware, so there is no duplication.
 #

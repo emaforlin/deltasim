@@ -52,9 +52,6 @@ UART (Core 0)  ──bytes──▸  telemetry_consumer  ──snapshot──▸
 ### Telemetry protocol
 Binary packet format over serial: `[0xAA 0x55] [TYPE] [LEN] [PAYLOAD] [CRC8]`. Packet types: powertrain (0x01), session (0x02), electronics (0x03), tyres (0x04), session_id (0x05), system command (0x10), heartbeat (0xFE). System commands (screen and skin switching, backlight, reboot) are queued by the consumer, deduped by (COMMAND, SEQ), and dispatched by the render loop; the exporter sends them from its stdin console. CRC-8/MAXIM over TYPE+LENGTH+PAYLOAD. Protocol structs in `fw/components/telemetry/telemetry_protocol.h` must stay in sync with the external Telemetry Exporter application.
 
-### UI layer
-`fw/common_ui/` is a git submodule (`emaforlin/simracing_dash_ui`) containing SquareLine Studio-generated LVGL code. The wrapper component in `fw/components/common_ui_wrapper/` provides the stable CMake integration so the submodule can be regenerated without breaking the build.
-
 ### Target hardware
 ESP32-S3 with octal SPIRAM, 16MB flash, RGB LCD (1024x600), GT911 touch controller, I2C IO expander. Config in `fw/sdkconfig.defaults`.
 
