@@ -19,7 +19,7 @@ message(STATUS "Configuring LVGL...")
 FetchContent_Declare(
     lvgl
     GIT_REPOSITORY https://github.com/lvgl/lvgl.git
-    GIT_TAG        release/v9.5  # Usar release branch para versión estable
+    GIT_TAG        v9.5.0        # Same version fw/dependencies.lock pins for the firmware
     GIT_SHALLOW    TRUE            # Solo descargar el commit específico
     GIT_PROGRESS   TRUE
 )

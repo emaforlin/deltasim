@@ -1,0 +1,183 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a PR supersedes the run already in flight; runs on main all finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ git hub.event_name == 'pull_request' }}
+
+jobs:
+  # ── Host unit tests: tests/ standalone, no SDL2 or LVGL ──
+  host-tests:
+    name: Host tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # FetchContent checkouts (Unity, cJSON). Only the sources and the
+      # populate sub-builds are cached, never compiled objects.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build-test/_deps/*-src
+            build-test/_deps/*-subbuild
+          key: fetchcontent-host-tests-${{ hashFiles('tests/CMakeLists.txt') }}
+          restore-keys: fetchcontent-host-tests-
+
+      - name: Build and run
+        run: make test
+
+  # ── Simulation: real LVGL, headless skin switch test ──
+  simulation:
+    name: Simulation${{ matrix.asan == 'ON' && ' (ASan)' || '' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        asan: [OFF, ON]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install SDL2
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsdl2-dev
+
+      # FetchContent checkouts (LVGL, cJSON, Unity)
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build/_deps/*-src
+            build/_deps/*-subbuild
+          key: fetchcontent-simulation-${{ hashFiles('cmake/ExternalDependencies.cmake', 'simulation/CMakeLists.txt') }}
+          restore-keys: fetchcontent-simulation-
+
+      - name: Configure
+        run: >
+          cmake -B build -DCMAKE_BUILD_TYPE=Debug
+          -DBUILD_SIMULATION=ON -DENABLE_TESTING=ON -DASAN=${{ matrix.asan }}
+          -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
+
+      - name: Build
+        run: cmake --build build --parallel --target simulation_main test_skin_switch
+
+      - name: test_skin_switch
+        run: ctest --test-dir build -R test_skin_switch --output-on-failure
+
+  # ── Firmware: idf.py build, same IDF as fw/dependencies.lock ──
+  firmware:
+    name: Firmware
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.3
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: fw/managed_components
+          key: idf-components-${{ hashFiles('fw/dependencies.lock') }}
+
+      - name: Build
+        shell: bash
+        working-directory: fw
+        run: |
+          # The container runs as root, the checkout belongs to the runner user;
+          # without this, git describe (the app version) refuses the repo.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          . "$IDF_PATH/export.sh"
+          idf.py build
+
+      # Everything flash_args names, so the PR build can be flashed as is:
+      #   esptool.py --chip esp32s3 -p <port> write_flash @flash_args
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fw-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            fw/build/fw.bin
+            fw/build/fw.elf
+            fw/build/bootloader/bootloader.bin
+            fw/build/partition_table/partition-table.bin
+            fw/build/flash_args
+            fw/build/flasher_args.json
+          if-no-files-found: error
+
+  # ── Telemetry exporter: CLI and GUI, MinGW + static SDL2 ──
+  exporter:
+    name: Exporter
+    runs-on: windows-latest
+    env:
+      # MinGW-Builds, the same GCC 15.2.0 msvcrt build the exporter is developed with.
+      MINGW_RELEASE: 15.2.0-rt_v13-rev1
+      MINGW_ASSET: x86_64-15.2.0-release-posix-seh-msvcrt-rt_v13-rev1.7z
+      # vcpkg tag 2026.07.29. Pinned, not the runner image's copy, so the SDL2
+      # cache key only changes when this line does.
+      VCPKG_COMMIT: 9e593bb18ea69cc5095e012465dcd675a822ed0d
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MinGW and Ninja
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $url = "https://github.com/niXman/mingw-builds-binaries/releases/download/$env:MINGW_RELEASE/$env:MINGW_ASSET"
+          Invoke-WebRequest $url -OutFile "$env:RUNNER_TEMP\mingw.7z"
+          7z x "$env:RUNNER_TEMP\mingw.7z" "-o$env:RUNNER_TEMP" -y | Out-Null
+          # Prepended, so it wins over the gcc copies already on the image's PATH.
+          "$env:RUNNER_TEMP\mingw64\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          choco install ninja -y --no-progress
+
+      - name: Cache SDL2 (vcpkg)
+        id: sdl2-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-installed
+          key: vcpkg-sdl2-x64-mingw-static-${{ env.VCPKG_COMMIT }}-${{ env.MINGW_RELEASE }}
+
+      - name: Build SDL2 (vcpkg)
+        if: steps.sdl2-cache.outputs.cache-hit != 'true'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $vcpkg = "$env:RUNNER_TEMP\vcpkg"
+          git init -q $vcpkg
+          git -C $vcpkg fetch -q --depth 1 https://github.com/microsoft/vcpkg.git $env:VCPKG_COMMIT
+          git -C $vcpkg checkout -q FETCH_HEAD
+          & "$vcpkg\bootstrap-vcpkg.bat" -disableMetrics
+          # --vcpkg-root: the image sets VCPKG_ROOT to its own copy.
+          & "$vcpkg\vcpkg.exe" install sdl2 --vcpkg-root $vcpkg `
+            --triplet x64-mingw-static --host-triplet x64-mingw-static `
+            --x-install-root "$env:RUNNER_TEMP\vcpkg-installed"
+
+      # FetchContent checkouts (cJSON, Dear ImGui)
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build-exporter/_deps/*-src
+            build-exporter/_deps/*-subbuild
+          key: fetchcontent-exporter-${{ hashFiles('telemetry_exporter/CMakeLists.txt', 'telemetry_exporter/gui/CMakeLists.txt') }}
+          restore-keys: fetchcontent-exporter-
+
+      - name: Configure
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cmake -S telemetry_exporter -B build-exporter -G Ninja -DCMAKE_BUILD_TYPE=Debug `
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ `
+            "-DSDL2_DIR=$env:RUNNER_TEMP/vcpkg-installed/x64-mingw-static/share/sdl2" `
+            -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
+
+      # Naming both targets makes a missing SDL2 a failure: without it the GUI
+      # target is skipped with only a configure warning.
+      - name: Build CLI and GUI
+        run: cmake --build build-exporter --parallel --target telemetry_exporter telemetry_exporter_gui
