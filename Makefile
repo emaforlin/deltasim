@@ -1,4 +1,4 @@
-.PHONY: help config build rebuild clean run run-debug simulation install test all \
+.PHONY: config build rebuild clean sim install test all \
        config-exporter build-exporter rebuild-exporter distclean-exporter run-exporter-gui
 
 # Configure CMake (default: Debug build)
@@ -11,11 +11,11 @@ config:
 
 config-bench:
 	@echo "Configuring CMake (Debug)..."
-	cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_SIMULATION=ON -DUSE_FREERTOS=OFF
+	cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_SIMULATION=ON
 
 config-fw:
 	@echo "Configuring CMake (Firmware)..."
-	cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_SIMULATION=OFF -DBUILD_FIRMWARE=ON -DUSE_FREERTOS=OFF
+	cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_SIMULATION=OFF -DBUILD_FIRMWARE=ON
 
 config-release:
 	@echo "Configuring CMake (Release)..."

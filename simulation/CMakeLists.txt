@@ -15,7 +15,6 @@ project(SimulationDashboard
 # ==============================================================================
 # Project Options
 # ==============================================================================
-option(USE_FREERTOS "Enable FreeRTOS for simulation" OFF)
 option(LV_USE_DRAW_SDL "Use SDL draw unit" OFF)
 option(LV_USE_LIBPNG "Use libpng to decode PNG" OFF)
 option(LV_USE_LIBJPEG_TURBO "Use libjpeg turbo to decode JPEG" OFF)
@@ -28,12 +27,6 @@ option(ASAN "Enable AddressSanitizer" OFF)
 # ==============================================================================
 set(EXECUTABLE_OUTPUT_PATH ${CMAKE_BINARY_DIR}/bin)
 set(WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-
-# FreeRTOS configuration
-if(USE_FREERTOS)
-    set(FREERTOS_PORT "GCC_POSIX" CACHE STRING "FreeRTOS port for POSIX")
-    message(STATUS "FreeRTOS enabled with port: ${FREERTOS_PORT}")
-endif()
 
 # ==============================================================================
 # External Dependencies
@@ -96,38 +89,18 @@ endif()
 # Source Files
 # ==============================================================================
 
-# HAL (Hardware Abstraction Layer) specific to simulation
-file(GLOB_RECURSE HAL_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/hal/*.c")
 
 # Main application sources
 set(MAIN_SOURCES
     src/mouse_cursor_icon.c
     src/hal/hal.c
-    ${HAL_SOURCES}
 )
 
-# Add FreeRTOS sources if enabled
-if(USE_FREERTOS)
-    list(APPEND MAIN_SOURCES
-        src/freertos_main.c
-        src/freertos/freertos_posix_port.c
-    )
-    
-    # FreeRTOS-specific include directories
-    target_include_directories(freertos_kernel PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/config
-    )
-    
-    # FreeRTOS configuration
-    add_library(freertos_config INTERFACE)
-    target_include_directories(freertos_config SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/config)
-    target_compile_definitions(freertos_config INTERFACE projCOVERAGE_TEST=0)
-else()
-    list(APPEND MAIN_SOURCES
-        src/main.c
-        src/telemetry_injector.c
-    )
-endif()
+
+list(APPEND MAIN_SOURCES
+    src/main.c
+    src/telemetry_injector.c
+)
 
 # ==============================================================================
 # Executable Target
@@ -147,7 +120,6 @@ target_compile_definitions(simulation_main PRIVATE
 target_include_directories(simulation_main PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/hal
     ${CMAKE_CURRENT_SOURCE_DIR}/config
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${SDL2_INCLUDE_DIRS}
@@ -158,7 +130,6 @@ target_include_directories(simulation_main PRIVATE
 # ==============================================================================
 set(MAIN_LIBS
     # Shared libraries from monorepo
-    # SimRacing::CommonUI
     SimRacing::Telemetry
     SimRacing::RenderEngine
     SimRacing::SkinEngine
@@ -192,10 +163,6 @@ endif()
 
 if(LV_USE_FREETYPE)
     list(APPEND MAIN_LIBS ${FREETYPE_LIBRARIES})
-endif()
-
-if(USE_FREERTOS)
-    list(APPEND MAIN_LIBS freertos_kernel freertos_config)
 endif()
 
 if(HAS_LVGL_PRO)

@@ -12,10 +12,12 @@ SimRacing dashboard monorepo: ESP32-S3 firmware for a physical sim racing displa
 ```bash
 make config          # cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_SIMULATION=ON
 make build           # cmake --build build -j$(nproc)
-make run             # builds then runs ./build/bin/simulation_main
+make sim             # builds then runs ./build/bin/simulation_main
 make rebuild         # clean + config + build
 make distclean       # rm -rf build
 ```
+
+
 
 ### ESP-IDF firmware (in fw/)
 ```bash
@@ -27,8 +29,7 @@ idf.py monitor                  # serial monitor at 115200 baud
 ```
 
 ### Optional CMake flags
-- `-DUSE_FREERTOS=ON` — enable FreeRTOS in the simulation (POSIX port)
-- `-DENABLE_TESTING=ON` — enable test targets (testing infra is scaffolded but not yet populated)
+- `-DENABLE_TESTING=ON` — enable test targets
 - `-DASAN=ON` — enable AddressSanitizer in Debug builds
 
 ## Architecture
@@ -38,7 +39,7 @@ The repo has two independent build systems:
 1. **Root CMake** — standard CMake for the desktop simulation. Fetches LVGL v9.5 and optionally FreeRTOS via `FetchContent`. Sources shared components directly from `fw/components/`.
 2. **ESP-IDF CMake** (`fw/CMakeLists.txt`) — uses `idf.py` / ESP-IDF's own CMake integration. Cannot be added as a subdirectory of the root build.
 
-Shared components (`telemetry`, `common_ui_wrapper`, `render_engine`) have dual-mode CMakeLists that detect `ESP_PLATFORM` to work under both systems.
+Shared components (`telemetry`, `render_engine`) have dual-mode CMakeLists that detect `ESP_PLATFORM` to work under both systems.
 
 ### Data flow (firmware)
 ```
@@ -50,9 +51,6 @@ UART (Core 0)  ──bytes──▸  telemetry_consumer  ──snapshot──▸
 
 ### Telemetry protocol
 Binary packet format over serial: `[0xAA 0x55] [TYPE] [LEN] [PAYLOAD] [CRC8]`. Packet types: powertrain (0x01), session (0x02), electronics (0x03), tyres (0x04), session_id (0x05), system command (0x10), heartbeat (0xFE). System commands (screen and skin switching, backlight, reboot) are queued by the consumer, deduped by (COMMAND, SEQ), and dispatched by the render loop; the exporter sends them from its stdin console. CRC-8/MAXIM over TYPE+LENGTH+PAYLOAD. Protocol structs in `fw/components/telemetry/telemetry_protocol.h` must stay in sync with the external Telemetry Exporter application.
-
-### UI layer
-`fw/common_ui/` is a git submodule (`emaforlin/simracing_dash_ui`) containing SquareLine Studio-generated LVGL code. The wrapper component in `fw/components/common_ui_wrapper/` provides the stable CMake integration so the submodule can be regenerated without breaking the build.
 
 ### Target hardware
 ESP32-S3 with octal SPIRAM, 16MB flash, RGB LCD (1024x600), GT911 touch controller, I2C IO expander. Config in `fw/sdkconfig.defaults`.

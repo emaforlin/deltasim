@@ -21,7 +21,6 @@ option(BUILD_FIRMWARE "Build firmware project" OFF)
 option(BUILD_SHARED_LIBS "Build shared libraries" OFF)
 option(ENABLE_TESTING "Enable testing" OFF)
 option(WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
-option(USE_FREERTOS "Enable FreeRTOS support" OFF)
 option(BUILD_TELEMETRY_EXPORTER "Build telemetry exporter (Windows only)" OFF)
 
 # Before any add_subdirectory(): tests registered by subprojects (the
@@ -61,7 +60,7 @@ include(ExternalDependencies)
 # ==============================================================================
 # Shared Libraries
 # ==============================================================================
-# Build shared libraries (telemetry, common_ui) sourced from fw/components/.
+# Build shared libraries (telemetry) sourced from fw/components/.
 # Libraries depend on external dependencies loaded above.
 include(SharedLibraries)
 
