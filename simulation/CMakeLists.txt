@@ -158,7 +158,6 @@ target_include_directories(simulation_main PRIVATE
 # ==============================================================================
 set(MAIN_LIBS
     # Shared libraries from monorepo
-    # SimRacing::CommonUI
     SimRacing::Telemetry
     SimRacing::RenderEngine
     SimRacing::SkinEngine

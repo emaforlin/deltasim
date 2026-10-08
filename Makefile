@@ -1,4 +1,4 @@
-.PHONY: help config build rebuild clean run run-debug simulation install test all \
+.PHONY: config build rebuild clean sim install test all \
        config-exporter build-exporter rebuild-exporter distclean-exporter run-exporter-gui
 
 # Configure CMake (default: Debug build)

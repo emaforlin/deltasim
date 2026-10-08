@@ -10,8 +10,6 @@ fw/                     ESP-IDF firmware for the ESP32-S3 hardware
     telemetry/          Telemetry consumer & protocol (shared with all targets)
     render_engine/      Binds telemetry fields to LVGL widgets
     skin_engine/        Loads dashboard layouts from JSON at runtime
-    common_ui_wrapper/  Stable CMake wrapper for the SquareLine Studio submodule
-  common_ui/            Git submodule — SquareLine Studio generated LVGL code
 simulation/             Desktop simulation (SDL2 + LVGL)
 telemetry_exporter/     Windows app — reads game telemetry via shared memory, sends over serial
 cmake/                  CMake modules (compiler warnings, dependencies, shared libs)
