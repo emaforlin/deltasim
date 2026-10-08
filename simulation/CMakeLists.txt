@@ -96,14 +96,11 @@ endif()
 # Source Files
 # ==============================================================================
 
-# HAL (Hardware Abstraction Layer) specific to simulation
-file(GLOB_RECURSE HAL_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/hal/*.c")
 
 # Main application sources
 set(MAIN_SOURCES
     src/mouse_cursor_icon.c
     src/hal/hal.c
-    ${HAL_SOURCES}
 )
 
 # Add FreeRTOS sources if enabled
@@ -147,7 +144,6 @@ target_compile_definitions(simulation_main PRIVATE
 target_include_directories(simulation_main PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/hal
     ${CMAKE_CURRENT_SOURCE_DIR}/config
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${SDL2_INCLUDE_DIRS}
