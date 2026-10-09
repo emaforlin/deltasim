@@ -72,14 +72,14 @@ Therefore, it is crucial to allocate sufficient heap memory to ensure smooth exe
 
 ### CMake
 
-This project uses CMake under the hood which can be used without Visula Studio Code too. Just type these in a Terminal when you are in the project's root folder:
+This project uses CMake under the hood which can be used without Visula Studio Code too. Just type these in a Terminal when you are in the repo's root folder:
 
 ```bash
-mkdir build
-cd build
-cmake ..
-make -j
+cmake --preset sim
+cmake --build --preset sim
 ```
+
+VS Code's CMake Tools picks the presets up from `CMakePresets.json` as well.
 
 ## Run demos and examples
 
@@ -152,13 +152,13 @@ This project supports integration with LVGL Pro projects for UI development.
 1. Configure CMake with your LVGL Pro project folder:
 
 ```bash
-cmake -B build -DLVGL_PRO_PROJECT_DIR=<path-to-lvgl-pro-project>
+cmake --preset sim -DLVGL_PRO_PROJECT_DIR=<path-to-lvgl-pro-project>
 ```
 
 Build your project:
 
 ```bash
-cmake --build build
+cmake --build --preset sim
 ```
 
 ### Usage in Code

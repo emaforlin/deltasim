@@ -1,22 +1,25 @@
-add_library(iracing_provider
-    iracing_provider.h
-    irsdk_client.h
-    irsdk_defines.h
-    iracing_yaml.h
-)
+# iracing_provider_add_library(<name>): the iRacing provider as a library called
+# <name>. irsdk_client.h maps the sim's shared memory through
+# utils/shmem_region.h, which includes <windows.h>, so the exporter builds it
+# (as iracing_provider) on Windows only. tests/ builds its own copy on any host,
+# against a tests/stubs/windows.h that hands out a synthetic region instead.
+function(iracing_provider_add_library name)
+    add_library(${name}
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/iracing_provider.h"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/irsdk_client.h"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/irsdk_defines.h"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/iracing_yaml.h"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/iracing_provider.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/irsdk_client.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/iracing_yaml.cpp"
+    )
+    target_include_directories(${name} PUBLIC "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
+    # game_provider brings core, which puts EXPORTER_ROOT on the include path
+    # for "utils/shmem_region.h".
+    target_link_libraries(${name} PUBLIC game_provider)
+    simracing_set_cxx20(${name})
+endfunction()
 
-target_sources(iracing_provider PRIVATE
-    iracing_provider.cpp
-    irsdk_client.cpp
-    iracing_yaml.cpp
-)
-
-target_include_directories(iracing_provider PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(iracing_provider PRIVATE game_provider utils)
-
-set_target_properties(iracing_provider PROPERTIES
-    LINKER_LANGUAGE CXX
-    CXX_STANDARD 20
-    CXX_STANDARD_REQUIRED ON
-    CXX_EXTENSIONS OFF
-)
+if(EXPORTER_BUILD_APPS)
+    iracing_provider_add_library(iracing_provider)
+endif()

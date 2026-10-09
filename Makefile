@@ -1,47 +1,41 @@
-.PHONY: config build rebuild clean sim install test all \
+# Thin wrapper over CMakePresets.json: every target is a `cmake --preset`,
+# `cmake --build --preset`, `ctest --preset` or `cmake --workflow --preset`
+# call, which works the same from PowerShell and bash without make. What the
+# presets can't express — arguments to the simulation — lives here.
+
+.PHONY: config config-release build rebuild clean distclean sim install test test-all all \
        config-exporter build-exporter rebuild-exporter distclean-exporter run-exporter-gui
 
 # WARNINGS_AS_ERRORS=ON adds -Werror to our own targets (not LVGL, cJSON, Unity)
-# in config, test and config-exporter. Unset keeps the cached value (off by default).
+# in config, test and config-exporter. Unset leaves the preset's value (the
+# WARNINGS_AS_ERRORS environment variable, off when that is unset too).
 WERROR_FLAG = $(if $(WARNINGS_AS_ERRORS),-DWARNINGS_AS_ERRORS=$(WARNINGS_AS_ERRORS))
 
-# Configure CMake (default: Debug build)
+# SDL2 for the simulation and the exporter GUI. CMake also reads an SDL2_DIR
+# environment variable, and caches what it found: pass it once per build tree.
+#   make config SDL2_DIR=<vcpkg>/installed/x64-mingw-static/share/sdl2
+SDL2_FLAG = $(if $(SDL2_DIR),-DSDL2_DIR="$(SDL2_DIR)")
+
+# Configure the simulation (preset sim, Debug, build/sim)
 #   make config                       — default
 #   make config DEBUG_RENDER=1        — with render engine binding instrumentation
 config:
-	@echo "Configuring CMake..."
-	cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_SIMULATION=ON \
-		$(if $(DEBUG_RENDER),-DRENDER_ENGINE_DEBUG=ON,-DRENDER_ENGINE_DEBUG=OFF) $(WERROR_FLAG)
-
-config-bench:
-	@echo "Configuring CMake (Debug)..."
-	cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_SIMULATION=ON
-
-config-fw:
-	@echo "Configuring CMake (Firmware)..."
-	cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_SIMULATION=OFF -DBUILD_FIRMWARE=ON
+	cmake --preset sim $(if $(DEBUG_RENDER),-DRENDER_ENGINE_DEBUG=ON,-DRENDER_ENGINE_DEBUG=OFF) $(SDL2_FLAG) $(WERROR_FLAG)
 
 config-release:
-	@echo "Configuring CMake (Release)..."
-	cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SIMULATION=ON -DBUILD_FIRMWARE=ON
+	cmake --preset sim -DCMAKE_BUILD_TYPE=Release $(SDL2_FLAG) $(WERROR_FLAG)
 
-# Build all targets
 build:
-	@echo "Building project..."
-	cmake --build build -j$(shell nproc)
+	cmake --build --preset sim
 
-# Clean and rebuild
 rebuild: clean config build
 
-# Clean build artifacts
 clean:
-	@echo "Cleaning build artifacts..."
-	@if [ -d build ]; then cmake --build build --target clean; fi
+	cmake --build --preset sim --target clean
 
-# Clean everything (including CMake cache)
+# Remove the simulation's build tree, cache included
 distclean:
-	@echo "Removing build directory..."
-	rm -rf build
+	cmake -E rm -rf build/sim
 
 # Run the simulation
 #   make sim                          — boot skin from simulation/assets (.active, else test_skin)
@@ -54,45 +48,43 @@ distclean:
 SKINS_ROOT ?= simulation/assets
 
 sim:
-	@echo "Running simulation..."
-	./build/bin/simulation_main $(if $(SKIN),--skin $(SKIN),--skins-root $(SKINS_ROOT)) \
+	./build/sim/bin/simulation_main $(if $(SKIN),--skin $(SKIN),--skins-root $(SKINS_ROOT)) \
 		$(if $(SERIAL),--serial $(SERIAL)) $(if $(TRACE),--trace) $(if $(OVERLAY),--overlay)
 
-# Install binaries
 install:
-	@echo "Installing..."
-	cmake --build build --target install
+	cmake --build --preset sim --target install
 
-# Run host unit tests (standalone build — does not require SDL2 or LVGL)
+# Host unit tests: configure, build and run (no SDL2 or LVGL needed)
 test:
-	@echo "Configuring and running host unit tests..."
-	cmake -B build-test -S tests -DCMAKE_BUILD_TYPE=Debug $(WERROR_FLAG)
-	cmake --build build-test --parallel
-	ctest --test-dir build-test --output-on-failure
+	cmake --preset host-tests $(WERROR_FLAG)
+	cmake --build --preset host-tests
+	ctest --preset host-tests
 
-# ── Telemetry Exporter (Windows-only, standalone build) ──
+# Every test: the host tests plus the simulation's LVGL test_skin_switch
+test-all:
+	cmake --preset sim-test $(SDL2_FLAG) $(WERROR_FLAG)
+	cmake --build --preset sim-test
+	ctest --preset sim-test
 
-# The GUI (telemetry_exporter_gui) needs static SDL2 from vcpkg:
+# ── Telemetry Exporter (CLI and GUI on Windows) ──
+
+# The GUI (telemetry_exporter_gui) needs static SDL2 from vcpkg, from the
+# SDL2_DIR environment variable or:
 #   make config-exporter SDL2_DIR=<vcpkg>/installed/x64-mingw-static/share/sdl2
-# Without SDL2_DIR only the CLI is built (CMake warns).
+# Without it only the CLI is built (CMake warns).
 config-exporter:
-	@echo "Configuring telemetry exporter..."
-	cmake -S telemetry_exporter -B build-exporter -DCMAKE_BUILD_TYPE=Debug \
-		$(if $(SDL2_DIR),-DSDL2_DIR="$(SDL2_DIR)") $(WERROR_FLAG)
+	cmake --preset exporter $(SDL2_FLAG) $(WERROR_FLAG)
 
 build-exporter:
-	@echo "Building telemetry exporter..."
-	cmake --build build-exporter -j$(shell nproc)
+	cmake --build --preset exporter
 
 rebuild-exporter: distclean-exporter config-exporter build-exporter
 
 distclean-exporter:
-	@echo "Removing exporter build directory..."
-	rm -rf build-exporter
+	cmake -E rm -rf build/exporter
 
 run-exporter-gui: build-exporter
-	./build-exporter/gui/telemetry_exporter_gui.exe
+	./build/exporter/bin/telemetry_exporter_gui.exe
 
 # Full workflow: configure and build
 all: config build
-

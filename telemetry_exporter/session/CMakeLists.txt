@@ -22,8 +22,4 @@ target_link_libraries(session
 )
 
 # std::jthread / std::stop_token.
-set_target_properties(session PROPERTIES
-    CXX_STANDARD 20
-    CXX_STANDARD_REQUIRED ON
-    CXX_EXTENSIONS OFF
-)
+simracing_set_cxx20(session)

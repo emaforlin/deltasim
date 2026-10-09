@@ -11,12 +11,17 @@ This project is a telemetry exporter for simracing games, capable of reading tel
 
 ## Installation
 
+From the root of the SimRacing_Dash repo, on Windows with MinGW GCC and Ninja:
+
 ```bash
-git clone https://github.com/emaforlin/simracing_telemetry_exporter.git
-cd simracing_telemetry_exporter
-cmake -S . -B build
-cmake --build build
+cmake --preset exporter            # or: make config-exporter
+cmake --build --preset exporter    # or: make build-exporter
 ```
+
+The executables land in `build/exporter/bin/`. This directory also configures
+on its own (`cmake -S telemetry_exporter -B build/exporter-standalone`). Off
+Windows only the portable libraries configure, the ones the host tests link
+(`telemetry_packer`, `console`, `config`, `input_names`, `log_buffer`, …).
 
 ## Usage
 
@@ -89,14 +94,19 @@ as the command line.
 ### Building it
 
 The GUI needs SDL2, the static build from vcpkg's `x64-mingw-static` triplet
-(the same one the desktop simulation uses). Point `SDL2_DIR` at it when
-configuring:
+(the same one the desktop simulation uses). CMake finds it through the
+`SDL2_DIR` environment variable:
 
 ```bash
-make config-exporter SDL2_DIR="<vcpkg>/installed/x64-mingw-static/share/sdl2"
-make build-exporter          # builds telemetry_exporter.exe and gui/telemetry_exporter_gui.exe
-make run-exporter-gui
+SDL2_DIR="<vcpkg>/installed/x64-mingw-static/share/sdl2"   # PowerShell: $env:SDL2_DIR = "…"
+cmake --preset exporter
+cmake --build --preset exporter   # builds bin/telemetry_exporter.exe and bin/telemetry_exporter_gui.exe
+make run-exporter-gui             # or start build/exporter/bin/telemetry_exporter_gui.exe
 ```
+
+`cmake --preset exporter -DSDL2_DIR=…` (or `make config-exporter SDL2_DIR=…`)
+passes it on the command line instead; CMake caches it, so once per build tree
+is enough.
 
 Without SDL2, CMake prints a warning and builds the command line alone
 (`-DEXPORTER_BUILD_GUI=OFF` skips the GUI on purpose). Dear ImGui is fetched by

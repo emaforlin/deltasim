@@ -1,2 +1,4 @@
 CompileFlags:
   Add: [--target=x86_64-w64-mingw32]
+  # The exporter preset's build tree (cmake --preset exporter).
+  CompilationDatabase: ../build/exporter

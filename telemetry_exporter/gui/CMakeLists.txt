@@ -2,7 +2,25 @@
 #
 # Optional: without SDL2 the CLI still builds, with a warning. SDL2 comes from
 # vcpkg's x64-mingw-static triplet, as for the simulation; point SDL2_DIR at
-# <vcpkg>/installed/x64-mingw-static/share/sdl2 (the Makefile passes it on).
+# <vcpkg>/installed/x64-mingw-static/share/sdl2, as a -D or an environment
+# variable (find_package reads both).
+
+# The log hand-over between the session's thread and the GUI's, plus the
+# header-only rate_meter.h: plain C++, so they build (and are tested) anywhere.
+add_library(log_buffer
+    log_buffer.h
+    log_buffer.cpp
+    rate_meter.h
+)
+target_include_directories(log_buffer PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+# core puts EXPORTER_ROOT on the include path for "core/log_sink.h".
+target_link_libraries(log_buffer PUBLIC core PRIVATE Threads::Threads)
+simracing_set_cxx20(log_buffer)
+
+option(EXPORTER_BUILD_GUI "Build telemetry_exporter_gui (needs SDL2)" ON)
+if(NOT EXPORTER_BUILD_APPS OR NOT EXPORTER_BUILD_GUI)
+    return()
+endif()
 
 find_package(SDL2 CONFIG QUIET)
 if(NOT TARGET SDL2::SDL2-static OR NOT TARGET SDL2::SDL2main)
@@ -11,13 +29,7 @@ if(NOT TARGET SDL2::SDL2-static OR NOT TARGET SDL2::SDL2main)
     return()
 endif()
 
-FetchContent_Declare(
-    imgui
-    GIT_REPOSITORY https://github.com/ocornut/imgui.git
-    GIT_TAG        v1.92.9b
-    GIT_SHALLOW    TRUE
-)
-FetchContent_MakeAvailable(imgui)  # no CMakeLists upstream: this only downloads
+simracing_fetch(imgui)  # no CMakeLists upstream: this only downloads
 
 add_library(imgui STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp
@@ -35,19 +47,15 @@ target_compile_options(imgui PRIVATE -w)
 
 add_executable(telemetry_exporter_gui WIN32
     main_gui.cpp
-    log_buffer.cpp
     gui_app.cpp
     file_dialog.cpp
 )
 
-set_target_properties(telemetry_exporter_gui PROPERTIES
-    CXX_STANDARD 20
-    CXX_STANDARD_REQUIRED ON
-    CXX_EXTENSIONS OFF
-)
+simracing_set_cxx20(telemetry_exporter_gui)
 
 target_link_libraries(telemetry_exporter_gui
     PRIVATE
+    log_buffer
     session
     config
     platform

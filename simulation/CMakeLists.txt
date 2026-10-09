@@ -36,11 +36,9 @@ set(WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 find_package(SDL2 REQUIRED)
 message(STATUS "SDL2 found: ${SDL2_INCLUDE_DIRS}")
 
-# Configure LVGL with project-specific lv_conf.h
-target_include_directories(lvgl PUBLIC 
-    ${CMAKE_CURRENT_SOURCE_DIR}
-    ${SDL2_INCLUDE_DIRS}
-)
+# LVGL's SDL driver needs the SDL2 headers. (lv_conf.h, next to this file,
+# reaches LVGL through LV_BUILD_CONF_DIR, set by the root CMakeLists.)
+target_include_directories(lvgl PUBLIC ${SDL2_INCLUDE_DIRS})
 
 # Conditional dependencies based on options
 if(LV_USE_DRAW_SDL)
@@ -170,7 +168,7 @@ if(HAS_LVGL_PRO)
     target_compile_definitions(lib-ui PUBLIC LV_LVGL_H_INCLUDE_SIMPLE)
     target_include_directories(lib-ui PUBLIC
         ${LVGL_PRO_PROJECT_DIR}
-        ${CMAKE_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}
     )
 endif()
 
@@ -243,16 +241,9 @@ add_custom_target(run_simulation
 # ==============================================================================
 # tests/ at the repo root stays LVGL-free by design, so anything that needs a
 # real LVGL — the skin switch builds and deletes actual screens — is tested
-# here instead. Run with: ctest --test-dir build -R test_skin_switch
+# here instead. Run with: ctest --preset sim-test -R test_skin_switch
 if(ENABLE_TESTING)
-    include(FetchContent)
-    FetchContent_Declare(
-        unity
-        GIT_REPOSITORY https://github.com/ThrowTheSwitch/Unity.git
-        GIT_TAG        v2.6.0
-        GIT_SHALLOW    TRUE
-    )
-    FetchContent_MakeAvailable(unity)
+    simracing_fetch(unity)
 
     add_executable(test_skin_switch tests/test_skin_switch.c)
     target_compile_definitions(test_skin_switch PRIVATE

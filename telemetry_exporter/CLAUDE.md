@@ -9,16 +9,19 @@ A Windows-only C++20 application that reads telemetry data from simracing games 
 ## Build
 
 ```bash
-# From repo root (Windows):
+# From repo root (Windows; for the GUI, SDL2_DIR in the environment or -DSDL2_DIR=… once):
+cmake --preset exporter
+cmake --build --preset exporter    # build/exporter/bin/
+
+# Or through the Makefile wrapper:
 make config-exporter
 make build-exporter
 
-# Or directly:
-cmake -S telemetry_exporter -B build-exporter
-cmake --build build-exporter
+# Or this directory on its own:
+cmake -S telemetry_exporter -B build/exporter-standalone
 ```
 
-> This project uses Windows shared memory APIs (`OpenFileMappingW`, `MapViewOfFile`) and will not compile on non-Windows platforms.
+> The CLI and GUI use Windows shared memory and device APIs (`OpenFileMappingW`, `MapViewOfFile`, winmm, setupapi) and only build on Windows (`EXPORTER_BUILD_APPS`, on by default there). The portable libraries (`core`, `game_provider`, `recorder`, `telemetry_packer`, `console`, `input_names`, `config`, `log_buffer`) configure on any host; the host tests link them. `iracing_provider` needs `<windows.h>`, so `iracing_provider_add_library()` lets tests/ build a copy against its stub.
 
 ## Shared Protocol
 
@@ -122,9 +125,12 @@ The exporter is Windows-only, but the parts of the iRacing provider that are jus
 arithmetic over a byte buffer run on the host: `tests/stubs/windows.h` stands in
 for the Win32 mapping calls and `tests/exporter/` builds a synthetic irsdk region.
 The same goes for the console parser, key names, the binding capture and the
-settings file. Run them from the repo root with `make test` — no Windows, no
-game, no hardware.
+settings file. Run them from the repo root with `cmake --workflow --preset
+host-tests` (or `make test`) — no Windows, no game, no hardware. The tests link
+this directory's own targets, so a portable library must stay free of
+`<windows.h>`, and a new source file in one reaches the tests without touching
+`tests/CMakeLists.txt`.
 
-Everything in the exporter links static. `CMakeLists.txt` sets
+Everything in the exporter links static. `cmake/Dependencies.cmake` sets
 `BUILD_SHARED_LIBS OFF` before fetching cJSON, whose own option would otherwise
 turn every library into a DLL.

@@ -20,27 +20,71 @@ tests/                  Host unit tests (standalone build, no LVGL/SDL2 required
 
 ## Quick Start
 
+### Desktop builds: CMake presets
+
+Every desktop build (the simulation, the host tests and the telemetry exporter) goes
+through [`CMakePresets.json`](CMakePresets.json) at the repo root. The same
+commands work from PowerShell, bash or zsh, from VS Code's CMake Tools, and in CI.
+Each preset configures the root project with Ninja and GCC (MinGW on Windows)
+into `build/<preset>/`.
+
+| Preset | Builds | Needs |
+| :--- | :--- | :--- |
+| `sim` | `simulation_main` | SDL2 |
+| `sim-test` | `simulation_main`, its LVGL test `test_skin_switch`, and every host test | SDL2 |
+| `sim-test-asan` | `sim-test` with AddressSanitizer | SDL2, libasan (Linux) |
+| `host-tests` | every test in `tests/` | a compiler, nothing else |
+| `exporter` | `telemetry_exporter` and `telemetry_exporter_gui` on Windows; elsewhere only the exporter's portable libraries | static SDL2 from vcpkg, for the GUI |
+
+```bash
+cmake --preset sim                    # configure
+cmake --build --preset sim            # build
+ctest --preset sim-test               # run the tests (sim-test, sim-test-asan, host-tests)
+cmake --workflow --preset host-tests  # configure, build and test in one go
+```
+
+Two settings come from outside the presets:
+- `SDL2_DIR` points the `sim*` and `exporter` builds at an SDL2 install. On
+  Windows that is vcpkg's static build,
+  `<vcpkg>/installed/x64-mingw-static/share/sdl2`. Set it as an environment
+  variable, or pass it once per build tree (`cmake --preset sim -DSDL2_DIR=…` or
+  `make config SDL2_DIR=…`); CMake caches it. Without it, CMake searches the
+  system (`libsdl2-dev` on Linux).
+- `WARNINGS_AS_ERRORS=ON` adds `-Werror` to our own targets (not LVGL, cJSON or
+  Unity).
+
+Every dependency (LVGL, cJSON, Unity, Dear ImGui) is declared once, pinned to a
+release tag, in [`cmake/Dependencies.cmake`](cmake/Dependencies.cmake). LVGL is
+the same version the firmware locks in `fw/dependencies.lock`.
+
+The `Makefile` is a thin wrapper over the presets (`make config`, `make build`,
+`make test`, `make config-exporter`, …) and adds `make sim`, which runs the
+simulation with arguments.
+
 ### Simulation (Linux / macOS)
 
 #### Prerequisites
 
 Install SDL2 and build tools:
 
-- **Debian/Ubuntu:** `sudo apt install build-essential cmake libsdl2-dev`
-- **Arch:** `sudo pacman -S base-devel cmake sdl2`
-- **Fedora:** `sudo dnf install @development-tools cmake SDL2-devel`
-- **macOS:** `brew install sdl2 cmake make`
+- **Debian/Ubuntu:** `sudo apt install build-essential cmake ninja-build libsdl2-dev`
+- **Arch:** `sudo pacman -S base-devel cmake ninja sdl2`
+- **Fedora:** `sudo dnf install @development-tools cmake ninja-build SDL2-devel`
+- **macOS:** `brew install sdl2 cmake ninja make`
 
 #### Build & Run
 
 ```bash
-make config          # cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_SIMULATION=ON
-make build           # cmake --build build -j$(nproc)
-make sim             # run ./build/bin/simulation_main
+cmake --preset sim           # or: make config
+cmake --build --preset sim   # or: make build
+make sim                     # run ./build/sim/bin/simulation_main
 make sim SKIN=path/to/skin   # run with a custom skin
 make sim SKINS_ROOT=path     # pick skins from another directory
 make sim SERIAL=/dev/pts/3   # serial telemetry mode
 ```
+
+`make config DEBUG_RENDER=1` (or `cmake --preset sim -DRENDER_ENGINE_DEBUG=ON`)
+builds the render engine's binding instrumentation in.
 
 Skins are the sub-directories of the skins root (`simulation/assets` by default).
 The simulation boots the skin named in `<root>/.active`, then `test_skin`, then
@@ -85,18 +129,20 @@ later `SET_SKIN` can still recover.
 The telemetry exporter reads game telemetry via Windows shared memory and sends it to the dashboard over a serial (COM) port.
 
 ```bash
-make config-exporter    # cmake -S telemetry_exporter -B build-exporter
-make build-exporter     # cmake --build build-exporter
+cmake --preset exporter            # or: make config-exporter
+cmake --build --preset exporter    # or: make build-exporter
 ```
+
+The executables land in `build/exporter/bin/`.
 
 It comes in two forms that share the same code:
 - `telemetry_exporter`: a command-line program, described below.
 - `telemetry_exporter_gui`: a window with the same features as buttons, plus
   device pickers and settings that are remembered between runs.
 
-The GUI needs static SDL2 from vcpkg:
-`make config-exporter SDL2_DIR=<vcpkg>/installed/x64-mingw-static/share/sdl2`,
-then `make run-exporter-gui`.
+The GUI needs static SDL2 from vcpkg: set the `SDL2_DIR` environment variable
+to `<vcpkg>/installed/x64-mingw-static/share/sdl2` (or pass
+`make config-exporter SDL2_DIR=…`), then `make run-exporter-gui`.
 
 While it streams, the command-line exporter reads commands for the dash from its console.
 The COM port is exclusive on Windows, so this is how you reach the dash while
@@ -122,12 +168,19 @@ See [telemetry_exporter/README.md](telemetry_exporter/README.md) for the command
 ### Host Unit Tests
 
 ```bash
-make test    # configures, builds, and runs host tests (no SDL2/LVGL needed)
+cmake --workflow --preset host-tests   # or: make test (no SDL2/LVGL needed)
+cmake --workflow --preset sim-test     # or: make test-all (adds test_skin_switch)
 ```
 
 Tests live in `tests/`, one directory per component (`tests/skin_engine/`,
 `tests/telemetry/`, `tests/exporter/`, ...), and are registered in
-`tests/CMakeLists.txt`. They build without LVGL, SDL2 or Windows.
+`tests/CMakeLists.txt`. They build without LVGL, SDL2 or Windows. Each one links
+a target its component owns: the LVGL-free cores of the firmware components
+(`skin_engine_core`, `render_engine_core`, `telemetry`) and the exporter's
+portable libraries (`telemetry_packer`, `console`, `config`, …), so a source file
+added to a component reaches its tests without touching `tests/`. The root
+project adds `tests/` when `ENABLE_TESTING` is on, and `tests/` still configures on
+its own (`cmake -S tests -B build/tests`).
 
 ## Continuous Integration
 
@@ -138,8 +191,8 @@ merged once both pass on a branch that is up to date with `main`.
 
 | Job | Runner | What it covers |
 | :--- | :--- | :--- |
-| Host tests | `ubuntu-latest` | `make test`: every test in `tests/`, including the exporter-to-firmware round trips (`test_telemetry_packer`, `test_console_commands`) that check both halves of `telemetry_protocol.h` against each other |
-| Simulation | `ubuntu-latest` | Builds `simulation_main` and runs `test_skin_switch` headless against real LVGL, once plain and once with ASan |
+| Host tests | `ubuntu-latest` | Workflow preset `host-tests`: every test in `tests/`, including the exporter-to-firmware round trips (`test_telemetry_packer`, `test_console_commands`) that check both halves of `telemetry_protocol.h` against each other |
+| Simulation | `ubuntu-latest` | Workflow presets `sim-test` and `sim-test-asan`: builds `simulation_main`, runs `test_skin_switch` headless against real LVGL and the host tests, once plain and once with ASan |
 | Firmware | `espressif/idf:v5.5.3` | `idf.py build` in `fw/`, with the IDF version from `fw/dependencies.lock`. Uploads the binaries as the `fw-<sha>` artifact |
 | Exporter | `windows-latest` | Builds the CLI and the GUI with MinGW GCC 15.2 and static SDL2 from vcpkg |
 
