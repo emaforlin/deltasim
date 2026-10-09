@@ -32,6 +32,13 @@ set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 FetchContent_MakeAvailable(cjson)
 unset(CMAKE_POLICY_VERSION_MINIMUM)
 
+# After cJSON, so -Werror reaches only the targets declared below. Dear ImGui
+# (gui/) is built with -w, so it has no warnings to promote.
+option(WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+if(WARNINGS_AS_ERRORS)
+    add_compile_options(-Werror)
+endif()
+
 # telemetry_protocol — header-only, shared with firmware.
 # The canonical header lives in fw/components/telemetry/; no local copy.
 add_library(telemetry_protocol INTERFACE)

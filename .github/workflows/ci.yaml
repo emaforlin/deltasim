@@ -15,7 +15,13 @@ permissions:
 # A new push to a PR supersedes the run already in flight; runs on main all finish.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ git hub.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # -Werror for our own targets in the host tests, simulation and exporter
+  # (never LVGL, cJSON or Unity). Off until the warnings are cleaned up; flip to
+  # ON here to gate on them. The firmware already builds with IDF's -Werror=all.
+  WARNINGS_AS_ERRORS: OFF
 
 jobs:
   # ── Host unit tests: tests/ standalone, no SDL2 or LVGL ──
@@ -36,7 +42,7 @@ jobs:
           restore-keys: fetchcontent-host-tests-
 
       - name: Build and run
-        run: make test
+        run: make test WARNINGS_AS_ERRORS=${{ env.WARNINGS_AS_ERRORS }}
 
   # ── Simulation: real LVGL, headless skin switch test ──
   simulation:
@@ -67,6 +73,7 @@ jobs:
         run: >
           cmake -B build -DCMAKE_BUILD_TYPE=Debug
           -DBUILD_SIMULATION=ON -DENABLE_TESTING=ON -DASAN=${{ matrix.asan }}
+          -DWARNINGS_AS_ERRORS=${{ env.WARNINGS_AS_ERRORS }}
           -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
 
       - name: Build
@@ -175,6 +182,7 @@ jobs:
           cmake -S telemetry_exporter -B build-exporter -G Ninja -DCMAKE_BUILD_TYPE=Debug `
             -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ `
             "-DSDL2_DIR=$env:RUNNER_TEMP/vcpkg-installed/x64-mingw-static/share/sdl2" `
+            "-DWARNINGS_AS_ERRORS=$env:WARNINGS_AS_ERRORS" `
             -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
 
       # Naming both targets makes a missing SDL2 a failure: without it the GUI

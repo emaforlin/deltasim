@@ -1,13 +1,17 @@
 .PHONY: config build rebuild clean sim install test all \
        config-exporter build-exporter rebuild-exporter distclean-exporter run-exporter-gui
 
+# WARNINGS_AS_ERRORS=ON adds -Werror to our own targets (not LVGL, cJSON, Unity)
+# in config, test and config-exporter. Unset keeps the cached value (off by default).
+WERROR_FLAG = $(if $(WARNINGS_AS_ERRORS),-DWARNINGS_AS_ERRORS=$(WARNINGS_AS_ERRORS))
+
 # Configure CMake (default: Debug build)
 #   make config                       — default
 #   make config DEBUG_RENDER=1        — with render engine binding instrumentation
 config:
 	@echo "Configuring CMake..."
 	cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_SIMULATION=ON \
-		$(if $(DEBUG_RENDER),-DRENDER_ENGINE_DEBUG=ON,-DRENDER_ENGINE_DEBUG=OFF)
+		$(if $(DEBUG_RENDER),-DRENDER_ENGINE_DEBUG=ON,-DRENDER_ENGINE_DEBUG=OFF) $(WERROR_FLAG)
 
 config-bench:
 	@echo "Configuring CMake (Debug)..."
@@ -62,7 +66,7 @@ install:
 # Run host unit tests (standalone build — does not require SDL2 or LVGL)
 test:
 	@echo "Configuring and running host unit tests..."
-	cmake -B build-test -S tests -DCMAKE_BUILD_TYPE=Debug
+	cmake -B build-test -S tests -DCMAKE_BUILD_TYPE=Debug $(WERROR_FLAG)
 	cmake --build build-test --parallel
 	ctest --test-dir build-test --output-on-failure
 
@@ -74,7 +78,7 @@ test:
 config-exporter:
 	@echo "Configuring telemetry exporter..."
 	cmake -S telemetry_exporter -B build-exporter -DCMAKE_BUILD_TYPE=Debug \
-		$(if $(SDL2_DIR),-DSDL2_DIR="$(SDL2_DIR)")
+		$(if $(SDL2_DIR),-DSDL2_DIR="$(SDL2_DIR)") $(WERROR_FLAG)
 
 build-exporter:
 	@echo "Building telemetry exporter..."

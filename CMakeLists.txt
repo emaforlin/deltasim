@@ -57,6 +57,11 @@ include(CompilerWarnings)
 # External dependencies (LVGL, FreeRTOS) via FetchContent
 include(ExternalDependencies)
 
+# After the dependencies, so -Werror reaches only targets declared from here on.
+if(WARNINGS_AS_ERRORS)
+    add_compile_options(-Werror)
+endif()
+
 # ==============================================================================
 # Shared Libraries
 # ==============================================================================

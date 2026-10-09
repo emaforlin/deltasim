@@ -50,6 +50,12 @@ set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 FetchContent_MakeAvailable(cjson)
 unset(CMAKE_POLICY_VERSION_MINIMUM)
 
+# After Unity and cJSON, so -Werror reaches only the targets declared below.
+option(WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+if(WARNINGS_AS_ERRORS)
+    add_compile_options(-Werror)
+endif()
+
 # ==============================================================================
 # skin_engine_core — the pure-C modules under test
 # ==============================================================================
