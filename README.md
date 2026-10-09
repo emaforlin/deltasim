@@ -1,5 +1,7 @@
 # SimRacing Dash
 
+[![CI](https://github.com/emaforlin/simracing_dash/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/emaforlin/simracing_dash/actions/workflows/ci.yaml)
+
 Monorepo for a physical sim-racing dashboard: ESP32-S3 firmware, a desktop simulation that shares the same UI and telemetry code, and the Windows telemetry exporter that bridges game data to the hardware over serial.
 
 ## Project Structure
@@ -126,6 +128,28 @@ make test    # configures, builds, and runs host tests (no SDL2/LVGL needed)
 Tests live in `tests/`, one directory per component (`tests/skin_engine/`,
 `tests/telemetry/`, `tests/exporter/`, ...), and are registered in
 `tests/CMakeLists.txt`. They build without LVGL, SDL2 or Windows.
+
+## Continuous Integration
+
+[`.github/workflows/ci.yaml`](.github/workflows/ci.yaml) runs on every pull
+request to `main` and every push to `main`, and can be started by hand from the
+Actions tab. *Host tests* and *Firmware* are required checks: a PR can only be
+merged once both pass on a branch that is up to date with `main`.
+
+| Job | Runner | What it covers |
+| :--- | :--- | :--- |
+| Host tests | `ubuntu-latest` | `make test`: every test in `tests/`, including the exporter-to-firmware round trips (`test_telemetry_packer`, `test_console_commands`) that check both halves of `telemetry_protocol.h` against each other |
+| Simulation | `ubuntu-latest` | Builds `simulation_main` and runs `test_skin_switch` headless against real LVGL, once plain and once with ASan |
+| Firmware | `espressif/idf:v5.5.3` | `idf.py build` in `fw/`, with the IDF version from `fw/dependencies.lock`. Uploads the binaries as the `fw-<sha>` artifact |
+| Exporter | `windows-latest` | Builds the CLI and the GUI with MinGW GCC 15.2 and static SDL2 from vcpkg |
+
+To flash a PR's firmware without building it, download its `fw-<sha>` artifact
+and run `esptool.py --chip esp32s3 -p <port> write_flash @flash_args` from the
+unpacked folder.
+
+Warnings don't fail the build yet: `WARNINGS_AS_ERRORS` at the top of the
+workflow is `OFF` until the existing warnings are cleaned up. The firmware
+already builds with IDF's `-Werror=all`.
 
 ## Telemetry Protocol
 
