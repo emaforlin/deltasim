@@ -4,6 +4,7 @@
  * calls. Without it the link fails with "undefined reference to SDL_main". */
 #include <SDL2/SDL.h>
 
+#include "dash_app.h"
 #include "hal/hal.h"
 #include "lvgl.h"
 #include "render_debug.h"
@@ -40,165 +41,12 @@ static uint64_t now_ms(void) {
 	return (uint64_t)tv.tv_sec * 1000 + (uint64_t)tv.tv_usec / 1000;
 }
 
-/* What dispatch needs beyond the command itself. */
-typedef struct {
-	skin_engine_t *skin;
-	render_engine_t *render;
-	const char *skins_root; /* SET_SKIN names resolve against this; .active lives here */
-} sim_ctx_t;
-
-/* Common tail of SET_SKIN / RELOAD_SKIN: log the outcome, repaint the new
- * bindings with the latest telemetry, and persist a successful SET_SKIN.
- *
- * @param persist_name  Skin name to write to .active on success, or NULL
- *                      (RELOAD never changes the boot skin). */
-static void finish_skin_switch(const sim_ctx_t *ctx, const char *what, skin_switch_result_t result, esp_err_t stage_err,
-							   uint64_t start_ms, const char *persist_name) {
-	uint64_t took = now_ms() - start_ms;
-	if (result == SKIN_SWITCH_REJECTED) {
-		SIM_LOGW("%s rejected (0x%x) — current skin kept", what, stage_err);
-		return;
-	}
-	SIM_LOGI("%s: %s in %llu ms (%s, %zu binding(s))", what, skin_switch_result_str(result), (unsigned long long)took,
-			 ctx->skin->skin_dir, ctx->render->count);
-
-	/* The new widgets start at their static text, and the poll only forwards
-	 * groups that changed since the last one — without this, rare groups
-	 * like session_id would stay blank until their next packet. */
-	if (result != SKIN_SWITCH_NOOP) {
-		render_engine_refresh_all(ctx->render);
-	}
-	if (result == SKIN_SWITCH_OK && persist_name) {
-		skin_catalog_write_active(ctx->skins_root, persist_name);
-	}
-}
-
-/* Execute one system command (TELEM_PKT_SYSTEM, 0x10).
- *
- * Mirrors fw/main/main.c, minus the two firmware-only actions — the divergent
- * action sets are why dispatch lives in each main rather than a shared
- * component. Called from the main loop, which is also LVGL's thread here, so
- * no lock is needed: the parser thread only touches the consumer's own mutex.
- * That also makes a skin switch simply synchronous: commands queued behind it
- * run afterwards, against the new skin.
- *
- * A missing argument is a malformed frame, not a default — the host is out of
- * sync with the opcode table, so warn and drop rather than guess. Unknown
- * opcodes are likewise non-fatal: a newer exporter may know commands this
- * build does not. */
-static void dispatch_system_command(const telemetry_command_t *cmd, const sim_ctx_t *ctx) {
-	skin_engine_t *skin = ctx->skin;
-#define REQUIRE_ARGS(n)                                                                                                \
-	if (cmd->arg_len < (n)) {                                                                                          \
-		SIM_LOGW("system cmd 0x%02X (seq %u): expected %d arg(s), got %u", cmd->command, cmd->seq, (int)(n),           \
-				 cmd->arg_len);                                                                                        \
-		return;                                                                                                        \
-	}
-
-	switch ((system_cmd_ops_t)cmd->command) {
-	case SYS_CMD_NOP:
-		break;
-
-	case SYS_CMD_SET_SCREEN:
-		REQUIRE_ARGS(1);
-		if (cmd->args[0] >= skin->screen_count) {
-			SIM_LOGW("SET_SCREEN %u out of range (skin has %u screen(s))", cmd->args[0], skin->screen_count);
-			break;
-		}
-		SIM_LOGI("SET_SCREEN %u", cmd->args[0]);
-		skin_engine_show_screen(skin, cmd->args[0]);
-		break;
-
-	case SYS_CMD_CYCLE_SCREEN: {
-		REQUIRE_ARGS(1);
-		if (skin->screen_count == 0) {
-			SIM_LOGW("CYCLE_SCREEN with no screens loaded");
-			break;
-		}
-		/* C's % keeps the sign of the dividend, so a negative delta needs the
-		 * extra wrap to land back inside [0, screen_count). */
-		int count = skin->screen_count;
-		int delta = (int8_t)cmd->args[0];
-		int next = ((int)skin->active_screen + delta) % count;
-		if (next < 0) {
-			next += count;
-		}
-		SIM_LOGI("CYCLE_SCREEN %+d: %u -> %d", delta, skin->active_screen, next);
-		skin_engine_show_screen(skin, (uint8_t)next);
-		break;
-	}
-
-	case SYS_CMD_SET_SKIN: {
-		REQUIRE_ARGS(1);
-		/* The name is wire input joined onto a path: skin_catalog is where
-		 * "../x", "a/b" and friends get turned away. */
-		char name[SKIN_CATALOG_NAME_MAX + 1];
-		char dir[SKIN_DIR_MAX];
-		if (skin_catalog_name_from_args(cmd->args, cmd->arg_len, name) != ESP_OK) {
-			SIM_LOGW("SET_SKIN (seq %u): invalid skin name", cmd->seq);
-			break;
-		}
-		if (skin_catalog_resolve(ctx->skins_root, name, dir, sizeof(dir)) != ESP_OK) {
-			SIM_LOGW("SET_SKIN '%s': path under %s too long", name, ctx->skins_root);
-			break;
-		}
-		SIM_LOGI("SET_SKIN '%s' (seq %u)", name, cmd->seq);
-		uint64_t start = now_ms();
-		esp_err_t stage_err = ESP_OK;
-		skin_switch_result_t result = skin_engine_switch(skin, dir, &stage_err);
-		finish_skin_switch(ctx, "SET_SKIN", result, stage_err, start, name);
-		break;
-	}
-
-	case SYS_CMD_RELOAD_SKIN: {
-		SIM_LOGI("RELOAD_SKIN %s (seq %u)", skin->skin_dir, cmd->seq);
-		uint64_t start = now_ms();
-		esp_err_t stage_err = ESP_OK;
-		skin_switch_result_t result = skin_engine_reload(skin, &stage_err);
-		finish_skin_switch(ctx, "RELOAD_SKIN", result, stage_err, start, NULL);
-		break;
-	}
-
-	case SYS_CMD_DEBUG_OVERLAY:
-		REQUIRE_ARGS(1);
-		/* No-op unless RENDER_ENGINE_DEBUG is set — render_debug.h stubs these
-		 * out, so no #if is needed here. */
-		switch (cmd->args[0]) {
-		case 0:
-			render_debug_overlay_set_visible(false);
-			break;
-		case 1:
-			render_debug_overlay_set_visible(true);
-			break;
-		case 2:
-			render_debug_overlay_toggle();
-			break;
-		default:
-			SIM_LOGW("DEBUG_OVERLAY: bad mode %u (0=hide 1=show 2=toggle)", cmd->args[0]);
-			break;
-		}
-		break;
-
-	case SYS_CMD_SET_BACKLIGHT:
-	case SYS_CMD_REBOOT:
-		/* Firmware-only: there is no panel backlight and no chip to restart. */
-		SIM_LOGI("system cmd 0x%02X is firmware-only — ignored in simulation", cmd->command);
-		break;
-
-	default:
-		SIM_LOGW("unknown system command 0x%02X (seq %u), ignored", cmd->command, cmd->seq);
-		break;
-	}
-
-#undef REQUIRE_ARGS
-}
-
 /* The on-screen "Next >" button is just a local source of CYCLE_SCREEN +1, so
  * it goes through the same dispatch path as a command off the wire. */
 static void next_screen_cb(lv_event_t *e) {
-	const sim_ctx_t *ctx = lv_event_get_user_data(e);
+	dash_app_t *app = lv_event_get_user_data(e);
 	telemetry_command_t cmd = {.command = SYS_CMD_CYCLE_SCREEN, .arg_len = 1, .args = {1}};
-	dispatch_system_command(&cmd, ctx);
+	dash_app_dispatch(app, &cmd);
 }
 
 /* F5 → RELOAD_SKIN: edit skin.json, press F5, see it.
@@ -346,9 +194,11 @@ int main(int argc, char **argv) {
 	static skin_engine_t skin;
 	/* No LVGL lock: LVGL runs on this thread. */
 	skin_engine_init(&skin, &render, boot_dir, NULL);
-	/* static: the "Next >" button keeps a pointer to it. */
-	static sim_ctx_t ctx;
-	ctx = (sim_ctx_t){.skin = &skin, .render = &render, .skins_root = skins_root};
+	/* System commands. No hooks: there is no backlight to blank or drive and no
+	 * chip to restart, so SET_SKIN / RELOAD_SKIN run the firmware's sequence
+	 * minus the panel handling. static: the "Next >" button keeps a pointer. */
+	static dash_app_t app;
+	dash_app_init(&app, &skin, &render, skins_root, NULL);
 
 	if (boot_error) {
 		char msg[SKIN_DIR_MAX + 64];
@@ -376,7 +226,7 @@ int main(int argc, char **argv) {
 	lv_label_set_text(label, "Next >");
 	lv_obj_center(label);
 
-	lv_obj_add_event_cb(btn, next_screen_cb, LV_EVENT_CLICKED, &ctx);
+	lv_obj_add_event_cb(btn, next_screen_cb, LV_EVENT_CLICKED, &app);
 
 	SDL_AddEventWatch(reload_hotkey_watch, NULL);
 
@@ -427,7 +277,7 @@ int main(int argc, char **argv) {
 		 * commands arriving inside one poll window both execute, in order. */
 		telemetry_command_t cmd;
 		while (telemetry_consumer_take_command(&cmd)) {
-			dispatch_system_command(&cmd, &ctx);
+			dash_app_dispatch(&app, &cmd);
 		}
 
 		/* F5, set by reload_hotkey_watch() during the previous
@@ -435,7 +285,7 @@ int main(int argc, char **argv) {
 		if (reload_requested) {
 			reload_requested = false;
 			telemetry_command_t reload = {.command = SYS_CMD_RELOAD_SKIN};
-			dispatch_system_command(&reload, &ctx);
+			dash_app_dispatch(&app, &reload);
 		}
 
 		render_updates += (uint32_t)render_engine_poll_telemetry(&render);

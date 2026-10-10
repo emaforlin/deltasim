@@ -1,8 +1,8 @@
 # ==============================================================================
 # tests/CMakeLists.txt
 # ==============================================================================
-# Host-side unit tests: the firmware's telemetry, render_engine and skin_engine
-# components, and the telemetry exporter's portable libraries. No SDL2, no
+# Host-side unit tests: the telemetry, render_engine, skin_engine and dash_app
+# libraries, and the telemetry exporter's portable libraries. No SDL2, no
 # LVGL, no Windows — tests/stubs stands in for ESP-IDF, LVGL and Win32.
 #
 # Every test links a target its component owns; nothing here lists a component
@@ -127,6 +127,12 @@ add_host_test(test_skin_catalog skin_engine/test_skin_catalog.c SimRacing::SkinE
 add_host_test(test_render_formatters       render_engine/test_render_formatters.c SimRacing::RenderEngineCore)
 add_host_test(test_render_bindings         render_engine/test_render_bindings.c   render_engine_debug)
 add_host_test(test_render_bindings_release render_engine/test_render_bindings.c   render_engine_release)
+
+# dash_app — system-command dispatch. Built from the library's own
+# dash_app_add_library(), against the engines' LVGL-free cores; the test file
+# defines the LVGL half of the engines as recording fakes.
+dash_app_add_library(dash_app_faked)
+add_host_test(test_dash_app dash_app/test_dash_app.c dash_app_faked)
 
 # telemetry
 add_host_test(test_telemetry_consumer telemetry/test_telemetry_consumer.c SimRacing::Telemetry)
