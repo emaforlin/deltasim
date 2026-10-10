@@ -131,7 +131,8 @@ set(MAIN_LIBS
     SimRacing::Telemetry
     SimRacing::RenderEngine
     SimRacing::SkinEngine
-    
+    SimRacing::DashApp
+
     # External dependencies
     lvgl
     # lvgl::examples
