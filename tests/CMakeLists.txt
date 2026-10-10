@@ -36,28 +36,26 @@ endif()
 # ==============================================================================
 # Stubs
 # ==============================================================================
-# esp_log.h and esp_compat.h for ESP-IDF, whose esp_timer_get_time() is frozen
-# at 0 so the render engine's cost counters keep timings out of the tests;
-# lvgl.h (with lvgl_stub.c) for LVGL; windows.h for the Win32 shared-memory
-# calls.
+# esp_log.h for ESP-IDF, plus libs/esp_compat with its esp_timer_get_time()
+# frozen at 0 so the render engine's cost counters keep timings out of the
+# tests; lvgl.h (with lvgl_stub.c) for LVGL; windows.h for the Win32
+# shared-memory calls.
 add_library(host_stubs INTERFACE)
 target_include_directories(host_stubs INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/stubs")
+# SimRacing::EspCompat is added below, with the libraries; link items resolve
+# at generate time.
+target_link_libraries(host_stubs INTERFACE SimRacing::EspCompat)
+target_compile_definitions(host_stubs INTERFACE ESP_COMPAT_FROZEN_CLOCK)
 
 # ==============================================================================
-# Firmware components
+# Portable libraries (libs/)
 # ==============================================================================
 # Under the root with the simulation on, these targets already exist, built
-# against the real LVGL and simulation/include. Otherwise they are added here,
+# against the real LVGL and the real clock. Otherwise they are added here,
 # without LVGL, which leaves only their LVGL-free core targets.
-if(NOT TARGET SimRacing::Telemetry)
-    add_subdirectory("${REPO_ROOT}/fw/components/telemetry" components/telemetry)
-endif()
-if(NOT TARGET SimRacing::RenderEngineCore)
-    add_subdirectory("${REPO_ROOT}/fw/components/render_engine" components/render_engine)
-endif()
 if(NOT TARGET SimRacing::SkinEngineCore)
-    add_subdirectory("${REPO_ROOT}/fw/components/skin_engine" components/skin_engine)
-    # Its headers include lvgl.h and esp_compat.h.
+    include(${REPO_ROOT}/cmake/SharedLibraries.cmake)
+    # Its headers include lvgl.h.
     target_link_libraries(skin_engine_core PUBLIC host_stubs)
 endif()
 

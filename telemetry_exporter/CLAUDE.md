@@ -25,7 +25,7 @@ cmake -S telemetry_exporter -B build/exporter-standalone
 
 ## Shared Protocol
 
-`telemetry_protocol.h` lives in `fw/components/telemetry/` and is shared with the firmware and simulation. The exporter references it via CMake — there is no local copy. Any protocol changes are a single commit.
+`telemetry_protocol.h` lives in `libs/protocol/` and is shared with the firmware and simulation. The exporter links it as the `SimRacing::Protocol` CMake target — there is no local copy. Any protocol changes are a single commit.
 
 ## Code Conventions
 

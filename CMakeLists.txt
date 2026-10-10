@@ -90,7 +90,8 @@ endif()
 # ==============================================================================
 
 if(BUILD_SIMULATION)
-    # telemetry, render_engine and skin_engine from fw/components/.
+    # The portable libraries from libs/: protocol, esp_compat, telemetry,
+    # render_engine and skin_engine.
     include(SharedLibraries)
 
     message(STATUS "Configuring simulation project...")

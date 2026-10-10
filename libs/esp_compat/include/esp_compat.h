@@ -1,7 +1,10 @@
 /**
  * @file esp_compat.h
- * @brief Stubs for ESP-IDF types and macros used by shared components
- *        (skin_engine, render_engine) in desktop / simulation builds.
+ * @brief Stubs for ESP-IDF types and macros used by the portable libraries
+ *        (skin_engine, render_engine) in desktop builds: the simulation and
+ *        the host tests. Empty under ESP_PLATFORM.
+ *
+ * Define ESP_COMPAT_FROZEN_CLOCK to freeze esp_timer_get_time() at 0.
  */
 
 #ifndef ESP_COMPAT_H
@@ -45,6 +48,13 @@ static inline void heap_caps_free(void *ptr) { free(ptr); }
 
 /* ── esp_timer stub ───────────────────────────────────────────────────────── */
 
+#ifdef ESP_COMPAT_FROZEN_CLOCK
+/* Always 0. The host tests define ESP_COMPAT_FROZEN_CLOCK: the render engine's
+ * cost counters accumulate deltas of this, so a frozen clock keeps timings out
+ * of the tests entirely — nothing to make them flaky on a loaded CI machine,
+ * while the event counters stay meaningful. */
+static inline int64_t esp_timer_get_time(void) { return 0; }
+#else
 /* Microseconds since an arbitrary origin. CLOCK_MONOTONIC, so it matches
  * esp_timer_get_time() semantics: never steps backwards, unaffected by
  * wall-clock changes. Used by the render engine's debug instrumentation. */
@@ -53,6 +63,7 @@ static inline int64_t esp_timer_get_time(void) {
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
 }
+#endif
 
 #endif /* !ESP_PLATFORM */
 #endif /* ESP_COMPAT_H */

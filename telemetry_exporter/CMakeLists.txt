@@ -30,12 +30,12 @@ if(WARNINGS_AS_ERRORS)
     add_compile_options(-Werror)
 endif()
 
-# telemetry_protocol — header-only, shared with firmware.
-# The canonical header lives in fw/components/telemetry/; no local copy.
-add_library(telemetry_protocol INTERFACE)
-target_include_directories(telemetry_protocol
-    INTERFACE "${EXPORTER_ROOT}/../fw/components/telemetry"
-)
+# SimRacing::Protocol — telemetry_protocol.h, header-only, the same one the
+# firmware builds against (libs/protocol/; no local copy). Under the root it
+# may already exist.
+if(NOT TARGET SimRacing::Protocol)
+    add_subdirectory("${EXPORTER_ROOT}/../libs/protocol" libs/protocol)
+endif()
 
 # Portable: any host.
 add_subdirectory(core)

@@ -159,7 +159,7 @@ void render_engine_update(render_engine_t *engine, telemetry_packet_type_t packe
  * Under RENDER_ENGINE_DEBUG this also clears the screen registry, the dropped
  * counter and the overlay's per-index state.  It never calls into LVGL — a
  * pure memset — so it is also safe on the load-failure rollback path, which
- * runs before lvgl_port_init().
+ * runs before LVGL is initialised.
  *
  * @c engine->stats is left untouched; use render_engine_reset_stats() for that.
  */

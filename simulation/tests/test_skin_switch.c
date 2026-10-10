@@ -232,7 +232,7 @@ static skin_engine_t engine;
 void setUp(void) {
 	make_fixtures();
 	render_engine_init(&render);
-	TEST_ASSERT_EQUAL(ESP_OK, skin_engine_init(&engine, &render, ""));
+	TEST_ASSERT_EQUAL(ESP_OK, skin_engine_init(&engine, &render, "", NULL));
 }
 
 void tearDown(void) {
@@ -439,6 +439,39 @@ void test_stage_then_discard_frees_everything(void) {
 /* NFR-2: 100 switches — including rollbacks and rejections — end where they
  * started. The first cycle is a warm-up: LVGL creates some state lazily on
  * first use (style caches, the placeholder), which is not a leak. */
+/* ── Injected LVGL lock ─────────────────────────────────────────────────── */
+
+static int lock_depth;
+static int lock_calls;
+
+static bool count_lock(int timeout_ms) {
+	TEST_ASSERT_LESS_THAN_INT(0, timeout_ms); /* waits forever */
+	lock_depth++;
+	lock_calls++;
+	return true;
+}
+
+static void count_unlock(void) { lock_depth--; }
+
+void test_init_rejects_half_a_lock(void) {
+	const skin_engine_lock_ops_t lock_only = {.lock = count_lock};
+	const skin_engine_lock_ops_t unlock_only = {.unlock = count_unlock};
+	TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, skin_engine_init(&engine, &render, DIR_A, &lock_only));
+	TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, skin_engine_init(&engine, &render, DIR_A, &unlock_only));
+}
+
+void test_load_takes_the_injected_lock_once(void) {
+	const skin_engine_lock_ops_t lock = {.lock = count_lock, .unlock = count_unlock};
+	lock_depth = 0;
+	lock_calls = 0;
+	TEST_ASSERT_EQUAL(ESP_OK, skin_engine_init(&engine, &render, DIR_A, &lock));
+
+	TEST_ASSERT_EQUAL(ESP_OK, skin_engine_load(&engine));
+	assert_skin_on_screen("/a", 1, A_BINDINGS);
+	TEST_ASSERT_EQUAL_INT(1, lock_calls);
+	TEST_ASSERT_EQUAL_INT(0, lock_depth);
+}
+
 void test_repeated_switching_does_not_leak(void) {
 	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
 	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_B));
@@ -488,6 +521,8 @@ int main(void) {
 	RUN_TEST(test_reload_without_a_skin_is_rejected);
 	RUN_TEST(test_stage_rejects_overlong_path);
 	RUN_TEST(test_stage_then_discard_frees_everything);
+	RUN_TEST(test_init_rejects_half_a_lock);
+	RUN_TEST(test_load_takes_the_injected_lock_once);
 	RUN_TEST(test_repeated_switching_does_not_leak);
 
 	return UNITY_END();

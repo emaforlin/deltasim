@@ -18,19 +18,26 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "lvgl_port.h"
 #else
 #include "esp_compat.h"
 #endif
 
 static const char *TAG = "SKIN_ENGINE";
 
-esp_err_t skin_engine_init(skin_engine_t *engine, render_engine_t *render, const char *skin_dir) {
+esp_err_t skin_engine_init(skin_engine_t *engine, render_engine_t *render, const char *skin_dir,
+						   const skin_engine_lock_ops_t *lock) {
 	if (!engine || !render || !skin_dir) {
+		return ESP_ERR_INVALID_ARG;
+	}
+	/* Half a lock would lock and never unlock, or the reverse. */
+	if (lock && (!lock->lock != !lock->unlock)) {
 		return ESP_ERR_INVALID_ARG;
 	}
 	memset(engine, 0, sizeof(*engine));
 	engine->render = render;
+	if (lock) {
+		engine->lock = *lock;
+	}
 	strncpy(engine->skin_dir, skin_dir, sizeof(engine->skin_dir) - 1);
 	return ESP_OK;
 }
@@ -39,7 +46,7 @@ esp_err_t skin_engine_init(skin_engine_t *engine, render_engine_t *render, const
  *
  * Split out of skin_engine_unload() because the asset-load rollback path needs
  * exactly this and nothing more: it runs before any UI exists -- and, in
- * firmware, before lvgl_port_init() -- so the binding reset and the widget
+ * firmware, before LVGL is initialised -- so the binding reset and the widget
  * deletion that bracket this step there would be both pointless and impossible
  * to take the LVGL lock for. No font has been built at that point either
  * (skin_engine_build_ui() creates them), so the lv_binfont_destroy() inside
@@ -69,7 +76,7 @@ void skin_engine_unload(skin_engine_t *engine) {
 	 * task runs on the other core. */
 
 	/* 1. Detach the consumers. Pure memset, no LVGL calls — which is what
-	 * keeps the pre-lvgl_port_init() rollback path (skin_engine_load_assets)
+	 * keeps the pre-LVGL-init rollback path (skin_engine_load_assets)
 	 * safe. Also clears the debug screen registry and the overlay's
 	 * per-binding-index state. */
 	render_engine_reset_bindings(engine->render);
@@ -297,18 +304,27 @@ esp_err_t skin_engine_build_ui(skin_engine_t *engine) {
 	return ESP_OK;
 }
 
+/* The caller's LVGL lock, if it gave one to skin_engine_init(). */
+static void engine_lock(skin_engine_t *engine) {
+	if (engine->lock.lock) {
+		engine->lock.lock(-1);
+	}
+}
+
+static void engine_unlock(skin_engine_t *engine) {
+	if (engine->lock.unlock) {
+		engine->lock.unlock();
+	}
+}
+
 esp_err_t skin_engine_load(skin_engine_t *engine) {
 	esp_err_t err = skin_engine_load_assets(engine);
 	if (err != ESP_OK) {
 		return err;
 	}
-#ifdef ESP_PLATFORM
-	lvgl_port_lock(-1);
-#endif
+	engine_lock(engine);
 	err = skin_engine_build_ui(engine);
-#ifdef ESP_PLATFORM
-	lvgl_port_unlock();
-#endif
+	engine_unlock(engine);
 	return err;
 }
 

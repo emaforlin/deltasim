@@ -9,7 +9,7 @@
 /* Override BEFORE including the shared config */
 #define LV_USE_SDL 1
 
-#include "../fw/lv_conf.h"
+#include "../libs/lv_conf/lv_conf.h"
 
 /* The shared config set LV_USE_SDL to 0 inside a #define, so the
    preprocessor kept that value.  Force-reset it here. */

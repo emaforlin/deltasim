@@ -7,6 +7,7 @@ if(DEFINED IDF_PATH)
     idf_component_register(
         SRCS "telemetry_consumer.c"
         INCLUDE_DIRS "."
+        REQUIRES protocol
     )
 else()
     # ── Desktop CMake mode (simulation) ────────────────────────────────────────
@@ -22,7 +23,7 @@ else()
             telemetry_consumer.c
         PUBLIC
             FILE_SET HEADERS
-            FILES telemetry_consumer.h telemetry_protocol.h
+            FILES telemetry_consumer.h
     )
 
     target_include_directories(telemetry
@@ -31,8 +32,9 @@ else()
             $<INSTALL_INTERFACE:include>
     )
 
-    # Link pthread for the POSIX mutex used in desktop/simulation builds.
-    target_link_libraries(telemetry PUBLIC pthread)
+    # PUBLIC: telemetry_consumer.h includes telemetry_protocol.h.
+    # pthread for the POSIX mutex used in desktop/simulation builds.
+    target_link_libraries(telemetry PUBLIC SimRacing::Protocol pthread)
 
     set_target_properties(telemetry PROPERTIES
         C_STANDARD 99

@@ -441,7 +441,10 @@ void app_main(void) {
 	/* skin_dir is seeded even when loading fails, so a RELOAD_SKIN from the
 	 * error screen retries the same skin. */
 	static skin_engine_t skin;
-	ESP_ERROR_CHECK(skin_engine_init(&skin, &render, boot_dir));
+	/* The board's LVGL port lock, for the library's own skin_engine_load(). This
+	 * file takes the same lock itself around the boot build and the render loop. */
+	static const skin_engine_lock_ops_t lvgl_lock = {.lock = lvgl_port_lock, .unlock = lvgl_port_unlock};
+	ESP_ERROR_CHECK(skin_engine_init(&skin, &render, boot_dir, &lvgl_lock));
 
 	if (boot_dir[0] != '\0') {
 		esp_err_t err = skin_engine_load_assets(&skin);

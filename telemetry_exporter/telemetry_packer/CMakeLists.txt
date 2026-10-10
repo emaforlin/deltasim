@@ -4,4 +4,4 @@ add_library(telemetry_packer
 )
 
 target_include_directories(telemetry_packer PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(telemetry_packer PUBLIC core telemetry_protocol)
+target_link_libraries(telemetry_packer PUBLIC core SimRacing::Protocol)
