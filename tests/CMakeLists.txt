@@ -44,19 +44,13 @@ add_library(host_stubs INTERFACE)
 target_include_directories(host_stubs INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/stubs")
 
 # ==============================================================================
-# Firmware components
+# Portable libraries (libs/)
 # ==============================================================================
 # Under the root with the simulation on, these targets already exist, built
 # against the real LVGL and simulation/include. Otherwise they are added here,
 # without LVGL, which leaves only their LVGL-free core targets.
-if(NOT TARGET SimRacing::Telemetry)
-    add_subdirectory("${REPO_ROOT}/libs/telemetry" libs/telemetry)
-endif()
-if(NOT TARGET SimRacing::RenderEngineCore)
-    add_subdirectory("${REPO_ROOT}/libs/render_engine" libs/render_engine)
-endif()
 if(NOT TARGET SimRacing::SkinEngineCore)
-    add_subdirectory("${REPO_ROOT}/libs/skin_engine" libs/skin_engine)
+    include(${REPO_ROOT}/cmake/SharedLibraries.cmake)
     # Its headers include lvgl.h and esp_compat.h.
     target_link_libraries(skin_engine_core PUBLIC host_stubs)
 endif()

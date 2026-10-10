@@ -6,7 +6,8 @@ if(DEFINED IDF_PATH)
     # ── ESP-IDF component mode ─────────────────────────────────────────────────
     idf_component_register(
         SRCS "telemetry_consumer.c"
-        INCLUDE_DIRS "." "../protocol"
+        INCLUDE_DIRS "."
+        REQUIRES protocol
     )
 else()
     # ── Desktop CMake mode (simulation) ────────────────────────────────────────
@@ -28,12 +29,12 @@ else()
     target_include_directories(telemetry
         PUBLIC
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
-            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../protocol>
             $<INSTALL_INTERFACE:include>
     )
 
-    # Link pthread for the POSIX mutex used in desktop/simulation builds.
-    target_link_libraries(telemetry PUBLIC pthread)
+    # PUBLIC: telemetry_consumer.h includes telemetry_protocol.h.
+    # pthread for the POSIX mutex used in desktop/simulation builds.
+    target_link_libraries(telemetry PUBLIC SimRacing::Protocol pthread)
 
     set_target_properties(telemetry PROPERTIES
         C_STANDARD 99
