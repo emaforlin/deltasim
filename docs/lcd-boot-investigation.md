@@ -117,5 +117,5 @@ Use `SDMMC_FREQ_DEFAULT` (20 MHz) instead of `SDMMC_FREQ_HIGHSPEED` (40 MHz) to 
 - Source: `fw/components/rgb_lcd_port/rgb_lcd_port.h` — pixel clock and bounce buffer config
 - Source: `fw/components/lvgl_port/lvgl_port.h` — LVGL task config, tear avoidance mode
 - Source: `fw/components/sd/sd.h` — SDMMC pin and frequency config
-- Source: `fw/components/skin_engine/src/skin_engine.c` — asset loading flow
+- Source: `libs/skin_engine/src/skin_engine.c` — asset loading flow
 - Source: `fw/sdkconfig` — current SPIRAM and LCD config

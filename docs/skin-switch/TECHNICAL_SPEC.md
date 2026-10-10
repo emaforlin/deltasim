@@ -13,7 +13,7 @@
 
 | Piece | Where | State |
 |---|---|---|
-| Wire opcodes | `fw/components/telemetry/telemetry_protocol.h:129-130` | Done. `SET_SKIN` args are `char[1..32]`, either NUL-padded or exact length (both round-trip, see `tests/exporter/test_telemetry_packer.cpp:124-160`). |
+| Wire opcodes | `libs/protocol/telemetry_protocol.h:129-130` | Done. `SET_SKIN` args are `char[1..32]`, either NUL-padded or exact length (both round-trip, see `tests/exporter/test_telemetry_packer.cpp:124-160`). |
 | Queue and dedupe | `telemetry_consumer.c` | Done. 8-deep FIFO, `(cmd, seq)` dedupe, drained by the UI thread. |
 | Teardown | `skin_engine_unload()` `skin_engine.c:54` | Done and safe (#48): bindings → widgets → assets. Needs the LVGL lock. |
 | Parse + asset load | `skin_engine_load_assets()` `skin_engine.c:147` | Parse and asset loading are **fused** in one function. There is no way to validate a skin without loading it. |
@@ -97,7 +97,7 @@ Key points:
 
 ### 3.1 New module: `skin_catalog` (pure C, host-testable)
 
-`fw/components/skin_engine/include/skin_catalog.h` and `src/skin_catalog.c`.
+`libs/skin_engine/include/skin_catalog.h` and `src/skin_catalog.c`.
 It has no LVGL and no FreeRTOS: it only uses stdio, dirent and stat, with
 `esp_compat.h` on the host. It must be added to `idf_component_register`, to
 `cmake/SharedLibraries.cmake` and to `tests/CMakeLists.txt` (`skin_engine_core`).
@@ -270,7 +270,7 @@ The new bindings start with an empty `cache`, so every widget is written once.
 
 ### 3.4 Firmware: `fw/main/main.c`
 
-- **Kconfig** (new `fw/components/skin_engine/Kconfig`):
+- **Kconfig** (new `libs/skin_engine/Kconfig`):
   - `SKIN_ENGINE_ROOT` (string, default `"/sdcard/skins"`)
   - `SKIN_ENGINE_DEFAULT_SKIN` (string, default `"test_skin"`)
 - **Dispatch context.** Replace the `skin_engine_t *` parameter with:
@@ -557,11 +557,11 @@ switch-and-rollback logic is tested in the **simulation build** instead.
 
 | File | Change |
 |---|---|
-| `fw/components/skin_engine/include/skin_catalog.h`, `src/skin_catalog.c` | **new** |
-| `fw/components/skin_engine/include/skin_engine.h`, `src/skin_engine.c` | stage/commit/switch/reload/show_error, placeholder, parse/load split |
-| `fw/components/skin_engine/CMakeLists.txt` | register `skin_catalog.c` |
-| `fw/components/skin_engine/Kconfig` | **new**: root + default skin |
-| `fw/components/render_engine/include/render_engine.h`, `render_engine.c` | `render_engine_refresh_all()` |
+| `libs/skin_engine/include/skin_catalog.h`, `src/skin_catalog.c` | **new** |
+| `libs/skin_engine/include/skin_engine.h`, `src/skin_engine.c` | stage/commit/switch/reload/show_error, placeholder, parse/load split |
+| `libs/skin_engine/CMakeLists.txt` | register `skin_catalog.c` |
+| `libs/skin_engine/Kconfig` | **new**: root + default skin |
+| `libs/render_engine/include/render_engine.h`, `render_engine.c` | `render_engine_refresh_all()` |
 | `fw/main/main.c` | `dash_ctx_t`, `SET_SKIN`/`RELOAD_SKIN`, backlight tracking, post-unlock resync, boot selection, error screen |
 | `simulation/src/main.c` | same dispatch, `--skins-root`, boot selection, F5, "Next >" always |
 | `cmake/SharedLibraries.cmake` | add `skin_catalog.c` |

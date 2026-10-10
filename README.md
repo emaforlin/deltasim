@@ -7,11 +7,16 @@ Monorepo for a physical sim-racing dashboard: ESP32-S3 firmware, a desktop simul
 ## Project Structure
 
 ```text
+libs/                   Portable C libraries, shared by the firmware, simulation, tests and exporter
+  protocol/             telemetry_protocol.h, the wire format (header-only)
+  esp_compat/           ESP-IDF shims for desktop builds (no-op on the target)
+  telemetry/            Telemetry consumer: the byte-by-byte packet parser
+  render_engine/        Binds telemetry fields to LVGL widgets
+  skin_engine/          Loads dashboard layouts from JSON at runtime
+  lv_conf/              lv_conf.h, the LVGL configuration
 fw/                     ESP-IDF firmware for the ESP32-S3 hardware
-  components/
-    telemetry/          Telemetry consumer & protocol (shared with all targets)
-    render_engine/      Binds telemetry fields to LVGL widgets
-    skin_engine/        Loads dashboard layouts from JSON at runtime
+  components/           Board drivers only (LCD, touch, SD, I2C, IO expander, LVGL port)
+  main/                 app_main: boot, render loop, system commands
 simulation/             Desktop simulation (SDL2 + LVGL)
 telemetry_exporter/     Windows app — reads game telemetry via shared memory, sends over serial
 cmake/                  CMake modules (compiler warnings, dependencies, shared libs)
@@ -206,7 +211,7 @@ already builds with IDF's `-Werror=all`.
 
 ## Telemetry Protocol
 
-All three targets (firmware, simulation, exporter) share a single `telemetry_protocol.h` in [`fw/components/telemetry/`](fw/components/telemetry/telemetry_protocol.h). Protocol changes are a single commit — no cross-repo synchronization needed.
+All three targets (firmware, simulation, exporter) share a single `telemetry_protocol.h` in [`libs/protocol/`](libs/protocol/telemetry_protocol.h). Protocol changes are a single commit — no cross-repo synchronization needed.
 
 Binary packet format over serial: `[0xAA 0x55] [TYPE] [LEN] [PAYLOAD] [CRC8]`
 
