@@ -16,16 +16,15 @@ project(SimRacingDash
 # ==============================================================================
 # Project Options
 # ==============================================================================
-option(BUILD_SIMULATION "Build simulation project" ON)
+option(BUILD_SIMULATION "Build simulation project (needs SDL2; fetches LVGL)" ON)
 option(BUILD_FIRMWARE "Build firmware project" OFF)
 option(BUILD_SHARED_LIBS "Build shared libraries" OFF)
-option(ENABLE_TESTING "Enable testing" OFF)
+option(ENABLE_TESTING "Build and register the tests: tests/, plus the simulation's LVGL test" OFF)
 option(WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
-option(BUILD_TELEMETRY_EXPORTER "Build telemetry exporter (Windows only)" OFF)
+option(BUILD_TELEMETRY_EXPORTER "Build telemetry exporter (CLI and GUI on Windows only)" OFF)
 
-# Before any add_subdirectory(): tests registered by subprojects (the
-# simulation's LVGL integration tests) only reach the root CTestTestfile when
-# testing is already enabled here.
+# Before any add_subdirectory(): tests registered by subprojects only reach the
+# root CTestTestfile when testing is already enabled here.
 if(ENABLE_TESTING)
     enable_testing()
 endif()
@@ -54,8 +53,32 @@ include(StandardProjectSettings)
 # Compiler warnings configuration
 include(CompilerWarnings)
 
-# External dependencies (LVGL, FreeRTOS) via FetchContent
-include(ExternalDependencies)
+# simracing_set_cxx20()
+include(ProjectHelpers)
+
+# Every FetchContent dependency, declared once; simracing_fetch() pulls them in.
+include(Dependencies)
+
+# Everything any enabled part needs, fetched here, before -Werror. The
+# subdirectories ask again for what they use, which is then a no-op.
+set(SIMRACING_DEPS "")
+if(BUILD_SIMULATION)
+    list(APPEND SIMRACING_DEPS lvgl cjson)
+    # lv_conf.h lives in simulation/. Without this LVGL looks for it in
+    # ${CMAKE_SOURCE_DIR}. FORCE: an older build tree caches it empty.
+    set(LV_BUILD_CONF_DIR "${CMAKE_SOURCE_DIR}/simulation" CACHE PATH
+        "Directory containing the simulation's lv_conf.h" FORCE)
+endif()
+if(ENABLE_TESTING)
+    list(APPEND SIMRACING_DEPS cjson unity)
+endif()
+if(BUILD_TELEMETRY_EXPORTER)
+    list(APPEND SIMRACING_DEPS cjson)
+endif()
+list(REMOVE_DUPLICATES SIMRACING_DEPS)
+if(SIMRACING_DEPS)
+    simracing_fetch(${SIMRACING_DEPS})
+endif()
 
 # After the dependencies, so -Werror reaches only targets declared from here on.
 if(WARNINGS_AS_ERRORS)
@@ -63,17 +86,13 @@ if(WARNINGS_AS_ERRORS)
 endif()
 
 # ==============================================================================
-# Shared Libraries
-# ==============================================================================
-# Build shared libraries (telemetry) sourced from fw/components/.
-# Libraries depend on external dependencies loaded above.
-include(SharedLibraries)
-
-# ==============================================================================
 # Projects / Applications
 # ==============================================================================
 
 if(BUILD_SIMULATION)
+    # telemetry, render_engine and skin_engine from fw/components/.
+    include(SharedLibraries)
+
     message(STATUS "Configuring simulation project...")
     add_subdirectory(simulation)
 endif()
@@ -89,13 +108,10 @@ if(BUILD_FIRMWARE)
 endif()
 
 if(BUILD_TELEMETRY_EXPORTER)
-    if(WIN32)
-        message(STATUS "Configuring telemetry exporter...")
-        add_subdirectory(telemetry_exporter)
-    else()
-        message(WARNING "Telemetry exporter is a Windows-only project")
-        message(STATUS "  Build standalone on Windows: cmake -S telemetry_exporter -B build-exporter")
-    endif()
+    # Off Windows only the portable libraries configure; the CLI and GUI need
+    # <windows.h>.
+    message(STATUS "Configuring telemetry exporter...")
+    add_subdirectory(telemetry_exporter)
 endif()
 
 if(UNIX)
@@ -106,13 +122,12 @@ endif()
 # Testing
 # ==============================================================================
 
+# Last, so tests/ can reuse the component and exporter targets declared above
+# instead of declaring its own. It needs neither SDL2 nor LVGL, and stays
+# configurable on its own (cmake -S tests).
 if(ENABLE_TESTING)
-    message(STATUS "Testing enabled")
-    # Unit tests are built as an independent project to avoid pulling in LVGL.
-    # Run: make test   (or: cmake -B build-test tests/ && cmake --build build-test)
-    message(STATUS "  Run 'make test' to configure and execute the host unit tests.")
-    # Tests that need a real LVGL are registered by the simulation instead.
-    message(STATUS "  Run 'ctest --test-dir build' for the LVGL integration tests.")
+    message(STATUS "Configuring tests...")
+    add_subdirectory(tests)
 endif()
 
 # ==============================================================================
@@ -134,6 +149,11 @@ message(STATUS "")
 message(STATUS "Options:")
 message(STATUS "  Testing:        ${ENABLE_TESTING}")
 message(STATUS "  Shared libs:    ${BUILD_SHARED_LIBS}")
-message(STATUS "  Warnings=Errors: ${WARNINGS_AS_ERRORS}")
+# The presets pass the environment's value, which is empty when it is unset.
+if(WARNINGS_AS_ERRORS)
+    message(STATUS "  Warnings=Errors: ON")
+else()
+    message(STATUS "  Warnings=Errors: OFF")
+endif()
 message(STATUS "===========================================")
 message(STATUS "")

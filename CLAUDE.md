@@ -8,15 +8,25 @@ SimRacing dashboard monorepo: ESP32-S3 firmware for a physical sim racing displa
 
 ## Build Commands
 
-### Desktop simulation (SDL2 + LVGL)
+### Desktop: CMake presets (primary)
+`CMakePresets.json` at the root; Ninja + GCC (MinGW on Windows), build trees in `build/<preset>/`. Same commands from PowerShell and bash.
 ```bash
-make config          # cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_SIMULATION=ON
-make build           # cmake --build build -j$(nproc)
-make sim             # builds then runs ./build/bin/simulation_main
-make rebuild         # clean + config + build
-make distclean       # rm -rf build
+cmake --preset sim && cmake --build --preset sim   # simulation_main
+cmake --workflow --preset host-tests               # tests/ only: no SDL2, no LVGL
+cmake --workflow --preset sim-test                 # simulation + test_skin_switch + every host test
+cmake --workflow --preset sim-test-asan            # same, with ASan (Linux)
+cmake --preset exporter && cmake --build --preset exporter   # exporter CLI + GUI (Windows)
 ```
+SDL2 for `sim*` and `exporter` (vcpkg `x64-mingw-static/share/sdl2` on Windows): `SDL2_DIR` environment variable, or `-DSDL2_DIR=…` / `make config SDL2_DIR=…` once per build tree (cached). `WARNINGS_AS_ERRORS=ON` in the environment for `-Werror`.
 
+The Makefile is a thin wrapper over the presets:
+```bash
+make config / make build / make rebuild / make distclean   # preset sim
+make sim SKIN=… SERIAL=…    # runs ./build/sim/bin/simulation_main
+make test                   # preset host-tests
+make test-all               # preset sim-test
+make config-exporter / make build-exporter
+```
 
 
 ### ESP-IDF firmware (in fw/)
@@ -28,18 +38,21 @@ idf.py -p /dev/ttyUSB0 flash
 idf.py monitor                  # serial monitor at 115200 baud
 ```
 
-### Optional CMake flags
-- `-DENABLE_TESTING=ON` — enable test targets
+### Optional CMake flags (the presets set the first three)
+- `-DBUILD_SIMULATION=ON|OFF` — the simulation; ON fetches LVGL and needs SDL2
+- `-DENABLE_TESTING=ON` — the root adds `tests/` (and the simulation's `test_skin_switch`)
+- `-DBUILD_TELEMETRY_EXPORTER=ON` — the exporter; CLI and GUI on Windows, portable libraries elsewhere
 - `-DASAN=ON` — enable AddressSanitizer in Debug builds
+- `-DRENDER_ENGINE_DEBUG=ON` — render engine binding instrumentation
 
 ## Architecture
 
 ### Dual build system
 The repo has two independent build systems:
-1. **Root CMake** — standard CMake for the desktop simulation. Fetches LVGL v9.5 and optionally FreeRTOS via `FetchContent`. Sources shared components directly from `fw/components/`.
+1. **Root CMake** — standard CMake for every desktop build: the simulation, `tests/` and `telemetry_exporter/` (the latter two also configure on their own). Every `FetchContent` dependency (LVGL, cJSON, Unity, Dear ImGui) is declared once in `cmake/Dependencies.cmake`, pinned to a release tag; LVGL matches `fw/dependencies.lock`. Sources shared components directly from `fw/components/`. The simulation's `lv_conf.h` is `simulation/lv_conf.h` (wraps `fw/lv_conf.h`).
 2. **ESP-IDF CMake** (`fw/CMakeLists.txt`) — uses `idf.py` / ESP-IDF's own CMake integration. Cannot be added as a subdirectory of the root build.
 
-Shared components (`telemetry`, `render_engine`) have dual-mode CMakeLists that detect `ESP_PLATFORM` to work under both systems.
+Shared components (`telemetry`, `render_engine`, `skin_engine`) have dual-mode CMakeLists that detect `IDF_PATH` to work under both systems. On the desktop each defines an LVGL-free core target (`render_engine_core`, `skin_engine_core`), plus the full target when an `lvgl` target exists. `tests/` links the cores and the exporter's portable libraries; it never lists component sources. Its stub builds (`render_engine` per debug configuration, `iracing_provider` against a fake `windows.h`) come from `render_engine_add_library()` and `iracing_provider_add_library()`, which the components define.
 
 ### Data flow (firmware)
 ```

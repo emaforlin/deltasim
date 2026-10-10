@@ -4,11 +4,11 @@
             "name": "Linux",
             "includePath": [
                 "fw/components/*/include",
-                "lv_conf.h"
+                "simulation"
             ],
             "defines": [],
             "compilerPath": "/usr/bin/gcc",
-            "compileCommands": "${workspaceFolder}/build/compile_commands.json",
+            "compileCommands": "${workspaceFolder}/build/sim/compile_commands.json",
             "cStandard": "c17",
             "cppStandard": "gnu++17",
             "intelliSenseMode": "linux-gcc-x64"

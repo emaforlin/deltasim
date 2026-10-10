@@ -1,0 +1,110 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "gcc",
+        "CMAKE_CXX_COMPILER": "g++",
+        "WARNINGS_AS_ERRORS": "$env{WARNINGS_AS_ERRORS}"
+      }
+    },
+    {
+      "name": "sim",
+      "displayName": "Simulation",
+      "description": "SDL2 + LVGL desktop simulation (simulation_main). Finds SDL2 through the SDL2_DIR environment variable or a cached -DSDL2_DIR, else the system.",
+      "inherits": "base",
+      "cacheVariables": {
+        "BUILD_SIMULATION": "ON",
+        "ENABLE_TESTING": "OFF"
+      }
+    },
+    {
+      "name": "sim-test",
+      "displayName": "Simulation + all tests",
+      "description": "The simulation, its LVGL integration test (test_skin_switch) and every host test in tests/.",
+      "inherits": "sim",
+      "cacheVariables": {
+        "ENABLE_TESTING": "ON"
+      }
+    },
+    {
+      "name": "sim-test-asan",
+      "displayName": "Simulation + all tests, AddressSanitizer",
+      "description": "sim-test with ASAN on simulation_main and test_skin_switch. Needs a toolchain with libasan (Linux).",
+      "inherits": "sim-test",
+      "cacheVariables": {
+        "ASAN": "ON"
+      }
+    },
+    {
+      "name": "host-tests",
+      "displayName": "Host tests",
+      "description": "tests/ only: the firmware components and the exporter's portable libraries. No SDL2, no LVGL.",
+      "inherits": "base",
+      "cacheVariables": {
+        "BUILD_SIMULATION": "OFF",
+        "ENABLE_TESTING": "ON"
+      }
+    },
+    {
+      "name": "exporter",
+      "displayName": "Telemetry exporter",
+      "description": "telemetry_exporter and telemetry_exporter_gui on Windows (MinGW; the GUI needs static SDL2 from vcpkg, through the SDL2_DIR environment variable or -DSDL2_DIR). Elsewhere only the portable libraries.",
+      "inherits": "base",
+      "cacheVariables": {
+        "BUILD_SIMULATION": "OFF",
+        "BUILD_TELEMETRY_EXPORTER": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "sim", "configurePreset": "sim" },
+    { "name": "sim-test", "configurePreset": "sim-test" },
+    { "name": "sim-test-asan", "configurePreset": "sim-test-asan" },
+    { "name": "host-tests", "configurePreset": "host-tests" },
+    { "name": "exporter", "configurePreset": "exporter" }
+  ],
+  "testPresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" }
+    },
+    { "name": "sim-test", "inherits": "base", "configurePreset": "sim-test" },
+    { "name": "sim-test-asan", "inherits": "base", "configurePreset": "sim-test-asan" },
+    { "name": "host-tests", "inherits": "base", "configurePreset": "host-tests" }
+  ],
+  "workflowPresets": [
+    {
+      "name": "sim-test",
+      "steps": [
+        { "type": "configure", "name": "sim-test" },
+        { "type": "build", "name": "sim-test" },
+        { "type": "test", "name": "sim-test" }
+      ]
+    },
+    {
+      "name": "sim-test-asan",
+      "steps": [
+        { "type": "configure", "name": "sim-test-asan" },
+        { "type": "build", "name": "sim-test-asan" },
+        { "type": "test", "name": "sim-test-asan" }
+      ]
+    },
+    {
+      "name": "host-tests",
+      "steps": [
+        { "type": "configure", "name": "host-tests" },
+        { "type": "build", "name": "host-tests" },
+        { "type": "test", "name": "host-tests" }
+      ]
+    }
+  ]
+}

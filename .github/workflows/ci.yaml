@@ -19,68 +19,65 @@ concurrency:
 
 env:
   # -Werror for our own targets in the host tests, simulation and exporter
-  # (never LVGL, cJSON or Unity). Off until the warnings are cleaned up; flip to
-  # ON here to gate on them. The firmware already builds with IDF's -Werror=all.
+  # (never LVGL, cJSON or Unity). The presets read it from the environment.
+  # Off until the warnings are cleaned up; flip to ON here to gate on them. The
+  # firmware already builds with IDF's -Werror=all.
   WARNINGS_AS_ERRORS: OFF
 
 jobs:
-  # ── Host unit tests: tests/ standalone, no SDL2 or LVGL ──
+  # ── Host unit tests: tests/ only, no SDL2 or LVGL ──
   host-tests:
     name: Host tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Ninja
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build
+
       # FetchContent checkouts (Unity, cJSON). Only the sources and the
       # populate sub-builds are cached, never compiled objects.
       - uses: actions/cache@v4
         with:
           path: |
-            build-test/_deps/*-src
-            build-test/_deps/*-subbuild
-          key: fetchcontent-host-tests-${{ hashFiles('tests/CMakeLists.txt') }}
+            build/host-tests/_deps/*-src
+            build/host-tests/_deps/*-subbuild
+          key: fetchcontent-host-tests-${{ hashFiles('cmake/Dependencies.cmake') }}
           restore-keys: fetchcontent-host-tests-
 
       - name: Build and run
-        run: make test WARNINGS_AS_ERRORS=${{ env.WARNINGS_AS_ERRORS }}
+        run: cmake --workflow --preset host-tests
 
-  # ── Simulation: real LVGL, headless skin switch test ──
+  # ── Simulation: real LVGL, headless skin switch test, plus the host tests ──
   simulation:
-    name: Simulation${{ matrix.asan == 'ON' && ' (ASan)' || '' }}
+    name: Simulation${{ matrix.preset == 'sim-test-asan' && ' (ASan)' || '' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        asan: [OFF, ON]
+        preset: [sim-test, sim-test-asan]
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install SDL2
+      - name: Install SDL2 and Ninja
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libsdl2-dev
+          sudo apt-get install -y --no-install-recommends libsdl2-dev ninja-build
 
       # FetchContent checkouts (LVGL, cJSON, Unity)
       - uses: actions/cache@v4
         with:
           path: |
-            build/_deps/*-src
-            build/_deps/*-subbuild
-          key: fetchcontent-simulation-${{ hashFiles('cmake/ExternalDependencies.cmake', 'simulation/CMakeLists.txt') }}
+            build/${{ matrix.preset }}/_deps/*-src
+            build/${{ matrix.preset }}/_deps/*-subbuild
+          key: fetchcontent-simulation-${{ hashFiles('cmake/Dependencies.cmake') }}
           restore-keys: fetchcontent-simulation-
 
-      - name: Configure
-        run: >
-          cmake -B build -DCMAKE_BUILD_TYPE=Debug
-          -DBUILD_SIMULATION=ON -DENABLE_TESTING=ON -DASAN=${{ matrix.asan }}
-          -DWARNINGS_AS_ERRORS=${{ env.WARNINGS_AS_ERRORS }}
-          -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
-
-      - name: Build
-        run: cmake --build build --parallel --target simulation_main test_skin_switch
-
-      - name: test_skin_switch
-        run: ctest --test-dir build -R test_skin_switch --output-on-failure
+      # simulation_main, test_skin_switch and every host test, then all of them run.
+      - name: Build and test
+        run: cmake --workflow --preset ${{ matrix.preset }}
 
   # ── Firmware: idf.py build, same IDF as fw/dependencies.lock ──
   firmware:
@@ -171,21 +168,21 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: |
-            build-exporter/_deps/*-src
-            build-exporter/_deps/*-subbuild
-          key: fetchcontent-exporter-${{ hashFiles('telemetry_exporter/CMakeLists.txt', 'telemetry_exporter/gui/CMakeLists.txt') }}
+            build/exporter/_deps/*-src
+            build/exporter/_deps/*-subbuild
+          key: fetchcontent-exporter-${{ hashFiles('cmake/Dependencies.cmake') }}
           restore-keys: fetchcontent-exporter-
 
+      # find_package(SDL2) reads SDL2_DIR from the environment; the preset reads
+      # WARNINGS_AS_ERRORS.
       - name: Configure
+        env:
+          SDL2_DIR: ${{ runner.temp }}/vcpkg-installed/x64-mingw-static/share/sdl2
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          cmake -S telemetry_exporter -B build-exporter -G Ninja -DCMAKE_BUILD_TYPE=Debug `
-            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ `
-            "-DSDL2_DIR=$env:RUNNER_TEMP/vcpkg-installed/x64-mingw-static/share/sdl2" `
-            "-DWARNINGS_AS_ERRORS=$env:WARNINGS_AS_ERRORS" `
-            -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
+          cmake --preset exporter
 
       # Naming both targets makes a missing SDL2 a failure: without it the GUI
       # target is skipped with only a configure warning.
       - name: Build CLI and GUI
-        run: cmake --build build-exporter --parallel --target telemetry_exporter telemetry_exporter_gui
+        run: cmake --build --preset exporter --target telemetry_exporter telemetry_exporter_gui
