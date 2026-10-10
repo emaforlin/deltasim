@@ -31,10 +31,10 @@ if(WARNINGS_AS_ERRORS)
 endif()
 
 # telemetry_protocol — header-only, shared with firmware.
-# The canonical header lives in fw/components/telemetry/; no local copy.
+# The canonical header lives in libs/protocol/; no local copy.
 add_library(telemetry_protocol INTERFACE)
 target_include_directories(telemetry_protocol
-    INTERFACE "${EXPORTER_ROOT}/../fw/components/telemetry"
+    INTERFACE "${EXPORTER_ROOT}/../libs/protocol"
 )
 
 # Portable: any host.

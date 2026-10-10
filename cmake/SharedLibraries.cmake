@@ -13,12 +13,12 @@
 message(STATUS "Configuring shared libraries from fw/components/...")
 
 add_subdirectory(
-    "${CMAKE_SOURCE_DIR}/fw/components/telemetry"
+    "${CMAKE_SOURCE_DIR}/libs/telemetry"
     "${CMAKE_BINARY_DIR}/telemetry"
 )
 
 add_subdirectory(
-    "${CMAKE_SOURCE_DIR}/fw/components/render_engine"
+    "${CMAKE_SOURCE_DIR}/libs/render_engine"
     "${CMAKE_BINARY_DIR}/render_engine"
 )
 target_include_directories(render_engine PRIVATE "${CMAKE_SOURCE_DIR}/simulation/include")
@@ -33,7 +33,7 @@ if(RENDER_ENGINE_DEBUG)
 endif()
 
 add_subdirectory(
-    "${CMAKE_SOURCE_DIR}/fw/components/skin_engine"
+    "${CMAKE_SOURCE_DIR}/libs/skin_engine"
     "${CMAKE_BINARY_DIR}/skin_engine"
 )
 # PUBLIC: the skin_engine headers include esp_compat.h, and skin_engine gets it

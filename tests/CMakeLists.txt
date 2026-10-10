@@ -50,13 +50,13 @@ target_include_directories(host_stubs INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/stu
 # against the real LVGL and simulation/include. Otherwise they are added here,
 # without LVGL, which leaves only their LVGL-free core targets.
 if(NOT TARGET SimRacing::Telemetry)
-    add_subdirectory("${REPO_ROOT}/fw/components/telemetry" components/telemetry)
+    add_subdirectory("${REPO_ROOT}/libs/telemetry" libs/telemetry)
 endif()
 if(NOT TARGET SimRacing::RenderEngineCore)
-    add_subdirectory("${REPO_ROOT}/fw/components/render_engine" components/render_engine)
+    add_subdirectory("${REPO_ROOT}/libs/render_engine" libs/render_engine)
 endif()
 if(NOT TARGET SimRacing::SkinEngineCore)
-    add_subdirectory("${REPO_ROOT}/fw/components/skin_engine" components/skin_engine)
+    add_subdirectory("${REPO_ROOT}/libs/skin_engine" libs/skin_engine)
     # Its headers include lvgl.h and esp_compat.h.
     target_link_libraries(skin_engine_core PUBLIC host_stubs)
 endif()

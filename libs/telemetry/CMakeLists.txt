@@ -6,7 +6,7 @@ if(DEFINED IDF_PATH)
     # ── ESP-IDF component mode ─────────────────────────────────────────────────
     idf_component_register(
         SRCS "telemetry_consumer.c"
-        INCLUDE_DIRS "."
+        INCLUDE_DIRS "." "../protocol"
     )
 else()
     # ── Desktop CMake mode (simulation) ────────────────────────────────────────
@@ -22,12 +22,13 @@ else()
             telemetry_consumer.c
         PUBLIC
             FILE_SET HEADERS
-            FILES telemetry_consumer.h telemetry_protocol.h
+            FILES telemetry_consumer.h
     )
 
     target_include_directories(telemetry
         PUBLIC
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../protocol>
             $<INSTALL_INTERFACE:include>
     )
 
