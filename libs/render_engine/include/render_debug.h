@@ -17,7 +17,7 @@
  *
  * All entry points are no-ops unless RENDER_ENGINE_DEBUG is enabled, so call
  * sites need no #ifdef.  Must be called from the UI thread — on firmware that
- * means while holding lvgl_port_lock(); the refresh itself runs in an LVGL
+ * means while holding the LVGL lock; the refresh itself runs in an LVGL
  * timer, i.e. in LVGL's own context, and needs no extra locking.
  */
 

@@ -48,10 +48,28 @@ typedef struct {
 	};
 } skin_asset_runtime_t;
 
+/* ── LVGL lock ─────────────────────────────────────────────────────────────
+ *
+ * The lock is the caller's: which LVGL port the board runs, and whether it
+ * needs a lock at all, is not this library's business. The firmware passes
+ * its port's lock/unlock; a caller that runs LVGL on its own thread (the
+ * simulation, the tests) passes none. The signatures match the usual LVGL
+ * port shape (bool lock(int timeout_ms), void unlock(void)), so a port's own
+ * functions go in as they are.
+ *
+ * Only skin_engine_load() takes it. Every other LVGL entry point documents
+ * that its caller holds the lock already.
+ */
+typedef struct {
+	bool (*lock)(int timeout_ms); /**< timeout_ms < 0 waits forever */
+	void (*unlock)(void);
+} skin_engine_lock_ops_t;
+
 /* ── Engine context ────────────────────────────────────────────────────── */
 
 typedef struct {
 	render_engine_t *render;	/**< Borrowed; not owned           */
+	skin_engine_lock_ops_t lock; /**< Copied at init; empty = no lock */
 	char skin_dir[SKIN_DIR_MAX]; /**< e.g. /sdcard/skins/default    */
 	lv_obj_t *screens[SKIN_MAX_SCREENS];
 	uint8_t screen_count;
@@ -106,20 +124,23 @@ typedef enum {
  * @brief Initialise the engine context.
  *
  * Does not read any files or create LVGL objects.  Safe to call before
- * lvgl_port_init() has returned.
+ * LVGL is initialised.
  *
  * @param engine    Pre-allocated context struct.
  * @param render    Pointer to the caller's render_engine_t (not copied).
  * @param skin_dir  Absolute path to the skin directory on the SD card,
  *                  e.g. "/sdcard/skins/default".
- * @return ESP_OK always (argument validation only).
+ * @param lock      LVGL lock for skin_engine_load(), copied; NULL for none.
+ * @return ESP_OK, or ESP_ERR_INVALID_ARG for a NULL engine, render or
+ *         skin_dir, or a lock with only one of lock/unlock set.
  */
-esp_err_t skin_engine_init(skin_engine_t *engine, render_engine_t *render, const char *skin_dir);
+esp_err_t skin_engine_init(skin_engine_t *engine, render_engine_t *render, const char *skin_dir,
+						   const skin_engine_lock_ops_t *lock);
 
 /**
  * @brief Parse skin.json and load assets from SD into PSRAM.
  *
- * No LVGL dependency — safe to call before lvgl_port_init().
+ * No LVGL dependency — safe to call before LVGL is initialised.
  * Stores the parsed descriptor in engine->desc for the build phase.
  *
  * @return ESP_OK on success.
@@ -129,7 +150,7 @@ esp_err_t skin_engine_load_assets(skin_engine_t *engine);
 /**
  * @brief Build LVGL widgets from previously loaded assets and load the screen.
  *
- * Must be called after lvgl_port_init() and a successful
+ * Must be called after LVGL is initialised and a successful
  * skin_engine_load_assets(). Caller must hold the LVGL lock.
  *
  * @return ESP_OK on success.
@@ -138,6 +159,9 @@ esp_err_t skin_engine_build_ui(skin_engine_t *engine);
 
 /**
  * @brief Convenience wrapper: calls load_assets + build_ui in sequence.
+ *
+ * Takes the lock given to skin_engine_init() around build_ui, so the caller
+ * must not hold a non-recursive one.
  *
  * @return ESP_OK on success.
  */
@@ -156,7 +180,7 @@ esp_err_t skin_engine_load(skin_engine_t *engine);
  * @note The caller must always hold the LVGL lock: this resets the render
  *       bindings, deletes the screens, and destroys the fonts built from the
  *       assets. The one caller that cannot take the lock — the rollback in
- *       skin_engine_load_assets(), which runs before lvgl_port_init() — does
+ *       skin_engine_load_assets(), which runs before LVGL is initialised — does
  *       not call this at all; it releases the asset buffers directly, which is
  *       why the contract here needs no exception.
  *

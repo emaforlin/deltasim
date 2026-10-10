@@ -344,7 +344,8 @@ int main(int argc, char **argv) {
 	 * the error screen up instead of exiting, and F5 retries it. skin_dir is
 	 * seeded first so that retry works even when staging rejected the skin. */
 	static skin_engine_t skin;
-	skin_engine_init(&skin, &render, boot_dir);
+	/* No LVGL lock: LVGL runs on this thread. */
+	skin_engine_init(&skin, &render, boot_dir, NULL);
 	/* static: the "Next >" button keeps a pointer to it. */
 	static sim_ctx_t ctx;
 	ctx = (sim_ctx_t){.skin = &skin, .render = &render, .skins_root = skins_root};

@@ -6,7 +6,6 @@ if(DEFINED IDF_PATH)
             esp_common
             json
             lvgl
-            lvgl_port
     )
 else()
     # What the host tests reach: skin.json parsing, colours, asset checks and the
