@@ -29,6 +29,7 @@ function(simracing_add_lib dir target)
 endfunction()
 
 simracing_add_lib(protocol      SimRacing::Protocol)
+simracing_add_lib(esp_compat    SimRacing::EspCompat)
 simracing_add_lib(telemetry     SimRacing::Telemetry)
 simracing_add_lib(render_engine SimRacing::RenderEngineCore)
 simracing_add_lib(skin_engine   SimRacing::SkinEngineCore)
@@ -43,15 +44,4 @@ if(RENDER_ENGINE_DEBUG AND TARGET render_engine)
     message(STATUS "  ✓ Render engine debug instrumentation ENABLED")
 endif()
 
-# simulation/include provides esp_compat.h, the ESP-IDF error, heap and timer
-# shims the libraries use off-target.
-if(TARGET render_engine)
-    target_include_directories(render_engine PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../simulation/include")
-endif()
-# PUBLIC: the skin_engine headers include esp_compat.h, and skin_engine gets it
-# through the core.
-if(TARGET skin_engine)
-    target_include_directories(skin_engine_core PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../simulation/include")
-endif()
-
-message(STATUS "  ✓ protocol, telemetry, render_engine, skin_engine configured")
+message(STATUS "  ✓ protocol, esp_compat, telemetry, render_engine, skin_engine configured")

@@ -12,8 +12,9 @@ else()
     # What the host tests reach: skin.json parsing, colours, asset checks and the
     # skin catalog. It builds without an LVGL target, but not without lvgl.h:
     # skin_assets.h pulls it in through skin_engine.h, and skin_assets.c frees
-    # fonts with lv_binfont_destroy(). The includer supplies lvgl.h and
-    # esp_compat.h — the real LVGL in the simulation, tests/stubs in tests/.
+    # fonts with lv_binfont_destroy(). The includer supplies lvgl.h — the real
+    # LVGL in the simulation, tests/stubs in tests/. esp_compat is PUBLIC: the
+    # headers include esp_compat.h.
     add_library(skin_engine_core
         src/skin_parser.c
         src/skin_color.c
@@ -22,7 +23,7 @@ else()
     )
     add_library(SimRacing::SkinEngineCore ALIAS skin_engine_core)
     target_include_directories(skin_engine_core PUBLIC include)
-    target_link_libraries(skin_engine_core PUBLIC SimRacing::RenderEngineCore PRIVATE cjson)
+    target_link_libraries(skin_engine_core PUBLIC SimRacing::RenderEngineCore SimRacing::EspCompat PRIVATE cjson)
     set_target_properties(skin_engine_core PROPERTIES C_STANDARD 99)
 
     # Skin loading and widget building: LVGL proper.
