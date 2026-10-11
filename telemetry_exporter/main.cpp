@@ -128,7 +128,7 @@ Options ParseArgs(int argc, char** argv) {
 }
 
 /* With no dashboard attached the CLI shows a few values instead, a quick check
- * that a provider's mapping works (game_provider/README.md). */
+ * that a provider's mapping works (providers/README.md). */
 void PrintDebugView(const NormalizedTelemetry& telemetry) {
     std::system("cls");
     std::cout << "Speed: " << telemetry.speed << " km/h" << std::endl

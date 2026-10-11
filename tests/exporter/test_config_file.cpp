@@ -1,5 +1,5 @@
 /**
- * Host tests for the exporter's settings file (config/config_file.cpp).
+ * Host tests for the exporter's settings file (app/config/config_file.cpp).
  *
  * The parser is pure, so most cases feed it JSON text directly. The file
  * cases write real files under the system temp directory, including the

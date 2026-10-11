@@ -1,6 +1,6 @@
 /**
  * Host tests for the binding capture's platform-free half
- * (input/capture_detector.h): which press a "press the key / button you want"
+ * (app/input/capture_detector.h): which press a "press the key / button you want"
  * prompt takes.
  */
 

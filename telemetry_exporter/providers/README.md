@@ -157,19 +157,19 @@ table.
 
 Using `providers/acc/` as the reference implementation:
 
-1. **Create a directory** next to `providers/acc/`, e.g. `telemetry_exporter/providers/iracing/`.
+1. **Create a directory** next to `providers/acc/`, e.g. `telemetry_exporter/providers/rf2/`.
 
 2. **Write the header.** Subclass `IGameProvider`, hold whatever connection state you
    need as private members (a shared-memory reader, a socket, a file handle, ...):
 
    ```cpp
-   // iracing_provider.h
+   // rf2_provider.h
    #pragma once
    #include "providers/common/game_provider.h"
 
-   class IRacingProvider : public IGameProvider {
+   class RF2Provider : public IGameProvider {
     public:
-     IRacingProvider();
+     RF2Provider();
      bool Connect();
      bool Poll(NormalizedTelemetry& out);
      const char* Name() const;
@@ -187,12 +187,12 @@ Using `providers/acc/` as the reference implementation:
 4. **Add `CMakeLists.txt`**, mirroring `providers/acc/CMakeLists.txt`:
 
    ```cmake
-   add_library(iracing_provider
-       iracing_provider.h
-       iracing_provider.cpp
+   add_library(rf2_provider
+       rf2_provider.h
+       rf2_provider.cpp
    )
-   target_include_directories(iracing_provider PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-   target_link_libraries(iracing_provider PRIVATE game_provider)
+   target_include_directories(rf2_provider PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+   target_link_libraries(rf2_provider PRIVATE game_provider)
    ```
 
    Linking `game_provider` is all you need: it pulls in `common` for
@@ -203,7 +203,7 @@ Using `providers/acc/` as the reference implementation:
 5. **Register the subdirectory** in `telemetry_exporter/CMakeLists.txt`:
 
    ```cmake
-   add_subdirectory(providers/iracing)
+   add_subdirectory(providers/rf2)
    ```
 
    Put it in the Windows-only half of that file if the provider includes
@@ -220,7 +220,7 @@ Using `providers/acc/` as the reference implementation:
        game_provider
        telemetry_pump
        acc_provider
-       iracing_provider   # add this
+       rf2_provider   # add this
        ...
    )
    ```
@@ -240,7 +240,7 @@ Using `providers/acc/` as the reference implementation:
    The session holds the provider as a `std::unique_ptr<IGameProvider>`; nothing else
    downstream knows which game is running.
 
-7. **Build and run** (`make build-exporter` from repo root, or `cmake --build build-exporter`
+7. **Build and run** (`make build-exporter` from repo root, or `cmake --build --preset exporter`
    directly — see `telemetry_exporter/CLAUDE.md`) with the game running to verify
    `Connect()`/`Poll()` behave, then with the game closed to verify graceful `false`
    returns.

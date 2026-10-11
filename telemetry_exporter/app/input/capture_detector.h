@@ -7,7 +7,7 @@
  * the first sample only primes the detector, so whatever is already held when
  * the capture starts (the mouse button that clicked "Change…", a wheel button
  * resting down) is never captured; only a fresh press is. The sampling itself
- * (GetAsyncKeyState, joyGetPosEx) is in platform/devices.cpp.
+ * (GetAsyncKeyState, joyGetPosEx) is in app/platform/devices.cpp.
  *
  * Tested on the host in tests/exporter/test_capture_detector.cpp.
  */

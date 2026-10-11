@@ -57,7 +57,7 @@ struct IRacingVarIds {
  * IGameProvider for iRacing, reading the SDK's shared-memory region.
  *
  * See iracing_provider.cpp for the field-by-field mapping and its unit
- * conversions, and game_provider/README.md for the NormalizedTelemetry contract
+ * conversions, and providers/README.md for the NormalizedTelemetry contract
  * those conversions target.
  */
 class IRacingProvider : public IGameProvider {
