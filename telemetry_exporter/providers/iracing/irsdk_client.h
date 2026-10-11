@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "irsdk_defines.h"
-#include "utils/shmem_region.h"
+#include "providers/common/shmem_region.h"
 
 /**
  * @file irsdk_client.h

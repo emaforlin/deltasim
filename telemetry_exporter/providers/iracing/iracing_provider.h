@@ -3,7 +3,7 @@
 #include <chrono>
 #include <iosfwd>
 
-#include "game_provider/game_provider.h"
+#include "providers/common/game_provider.h"
 #include "irsdk_client.h"
 
 /**

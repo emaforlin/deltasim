@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-#include "game_provider/game_provider.h"
+#include "providers/common/game_provider.h"
 #include "recorder/recorder.h"
 #include "serial/serial.h"
 

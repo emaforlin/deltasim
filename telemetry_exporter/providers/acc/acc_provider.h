@@ -3,8 +3,8 @@
 #include <windows.h>
 
 #include "acc_shmem.h"
-#include "game_provider/game_provider.h"
-#include "utils/shmem_reader.cpp"
+#include "providers/common/game_provider.h"
+#include "providers/common/shmem_reader.h"
 
 class ACCProvider : public IGameProvider {
    public:

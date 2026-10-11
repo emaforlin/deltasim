@@ -8,7 +8,7 @@ include(${EXPORTER_ROOT}/../cmake/Dependencies.cmake)
 include(${EXPORTER_ROOT}/../cmake/ProjectHelpers.cmake)
 
 # The CLI, the GUI and everything under them that needs <windows.h>: serial/,
-# platform/, utils/, acc_provider/, iracing_provider/, input_bindings.cpp,
+# platform/, providers/acc/, providers/iracing/, input_bindings.cpp,
 # telemetry_provider/ and session/. Off, only the portable libraries configure —
 # what tests/ links, on any host.
 option(EXPORTER_BUILD_APPS "Build telemetry_exporter and telemetry_exporter_gui (Windows only)" ${WIN32})
@@ -39,8 +39,8 @@ endif()
 
 # Portable: any host.
 add_subdirectory(core)
-add_subdirectory(game_provider)
-add_subdirectory(iracing_provider)
+add_subdirectory(providers/common)
+add_subdirectory(providers/iracing)
 add_subdirectory(recorder)
 add_subdirectory(telemetry_packer)
 add_subdirectory(console)
@@ -53,8 +53,7 @@ if(NOT EXPORTER_BUILD_APPS)
 endif()
 
 # Windows only.
-add_subdirectory(utils)
-add_subdirectory(acc_provider)
+add_subdirectory(providers/acc)
 add_subdirectory(serial)
 add_subdirectory(platform)
 add_subdirectory(telemetry_provider)
