@@ -1,7 +1,7 @@
-#include "telemetry_provider.h"
+#include "telemetry_pump.h"
 
-#include "serial/serial.h"
-#include "telemetry_packer/telemetry_packer.h"
+#include "io/serial/serial.h"
+#include "io/packer/telemetry_packer.h"
 
 namespace {
 /* Session identity (track, car, session type) is 49 bytes of essentially static
@@ -11,12 +11,12 @@ namespace {
 constexpr uint32_t kSessionIdEveryNTicks = 60;
 }  // namespace
 
-TelemetryProvider::TelemetryProvider(IGameProvider* game_provider,
-                                     Serial* serial, Recorder* recorder)
+TelemetryPump::TelemetryPump(IGameProvider* game_provider, Serial* serial,
+                             Recorder* recorder)
     : m_provider(game_provider), m_serial(serial), m_recorder(recorder),
       m_tick(0) {}
 
-bool TelemetryProvider::Tick() {
+bool TelemetryPump::Tick() {
   if (!m_provider->Poll(m_telemetry)) {
     return false;
   }
@@ -60,6 +60,6 @@ bool TelemetryProvider::Tick() {
   return true;
 }
 
-const NormalizedTelemetry TelemetryProvider::Latest() const {
+const NormalizedTelemetry TelemetryPump::Latest() const {
   return m_telemetry;
 }

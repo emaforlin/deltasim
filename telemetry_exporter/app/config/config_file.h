@@ -24,7 +24,7 @@
 #include <string_view>
 #include <vector>
 
-#include "core/exporter_config.h"
+#include "common/exporter_config.h"
 
 /* How many skins the GUI's skin box remembers. */
 constexpr size_t kMaxRecentSkins = 8;

@@ -6,13 +6,13 @@
 #include <utility>
 
 #include "acc_provider.h"
-#include "input/input_bindings.h"
-#include "input/input_names.h"
+#include "app/input/input_bindings.h"
+#include "app/input/input_names.h"
 #include "iracing_provider.h"
-#include "recorder/recorder.h"
-#include "serial/serial.h"
-#include "telemetry_packer/telemetry_packer.h"
-#include "telemetry_provider/telemetry_provider.h"
+#include "io/recorder/recorder.h"
+#include "io/serial/serial.h"
+#include "io/packer/telemetry_packer.h"
+#include "pipeline/telemetry_pump.h"
 
 namespace {
 
@@ -143,7 +143,7 @@ bool ExporterSession::Start(const ExporterConfig& config) {
         Log("No --port given: telemetry will be read but not sent anywhere.");
     }
 
-    m_telemetry = std::make_unique<TelemetryProvider>(m_game.get(), m_serial.get(), m_recorder.get());
+    m_telemetry = std::make_unique<TelemetryPump>(m_game.get(), m_serial.get(), m_recorder.get());
 
     /* Seeded randomly, not from 0: the dash remembers recent (COMMAND, SEQ)
      * pairs across an exporter restart and would drop a fresh run's first
@@ -160,7 +160,7 @@ bool ExporterSession::Start(const ExporterConfig& config) {
 }
 
 void ExporterSession::Stop() {
-    // TelemetryProvider holds raw pointers to the others, so it goes first.
+    // TelemetryPump holds raw pointers to the others, so it goes first.
     m_telemetry.reset();
     m_input.reset();
     m_serial.reset();
@@ -276,7 +276,7 @@ bool ExporterSession::Tick() {
      * pausing, or sitting in the menus all make Poll() return false
      * legitimately, and stopping there would end a recording mid-session. */
     const bool got_frame = m_telemetry->Tick();
-    CheckSerial();  // TelemetryProvider stops writing once the port has closed
+    CheckSerial();  // TelemetryPump stops writing once the port has closed
     if (got_frame) {
         m_frames++;
         if (m_reported_disconnect) {

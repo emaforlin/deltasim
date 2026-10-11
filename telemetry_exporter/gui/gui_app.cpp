@@ -9,7 +9,7 @@
 #include "file_dialog.h"
 #include "imgui.h"
 #include "imgui_stdlib.h"
-#include "input/input_names.h"
+#include "app/input/input_names.h"
 
 namespace {
 

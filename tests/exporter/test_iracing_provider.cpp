@@ -230,7 +230,7 @@ void WriteNominalFrame(FakeSim& sim) {
 }
 
 /* Fills the struct with a non-zero pattern so a field the provider forgets to
- * write shows up as garbage instead of passing by accident. TelemetryProvider
+ * write shows up as garbage instead of passing by accident. TelemetryPump
  * reuses one NormalizedTelemetry and never clears it, so this mirrors reality. */
 NormalizedTelemetry PoisonedTelemetry() {
     NormalizedTelemetry t;

@@ -1,6 +1,6 @@
 #include "input_bindings.h"
 
-#include "platform/devices.h"
+#include "app/platform/devices.h"
 
 // clang-format off
 #include <windows.h>

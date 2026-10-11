@@ -6,11 +6,11 @@
 #include <string>
 #include <thread>
 
-#include "console/console_commands.h"
-#include "core/exporter_config.h"
-#include "input/input_names.h"
+#include "app/console/console_commands.h"
+#include "common/exporter_config.h"
+#include "app/input/input_names.h"
 #include "iracing_provider.h"
-#include "session/exporter_session.h"
+#include "app/session/exporter_session.h"
 
 namespace {
 

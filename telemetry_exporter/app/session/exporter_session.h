@@ -17,16 +17,16 @@
 #include <memory>
 #include <string>
 
-#include "console/console_commands.h"
-#include "core/exporter_config.h"
-#include "core/log_sink.h"
-#include "core/normalized_telemetry.h"
+#include "app/console/console_commands.h"
+#include "common/exporter_config.h"
+#include "common/log_sink.h"
+#include "common/normalized_telemetry.h"
 
 class IGameProvider;
 class InputBindings;
 class Recorder;
 class Serial;
-class TelemetryProvider;
+class TelemetryPump;
 
 /* One Tick() per this, matching the ~60 Hz the sims publish at. */
 constexpr auto kSessionTickInterval = std::chrono::milliseconds(16);
@@ -112,7 +112,7 @@ class ExporterSession {
     std::unique_ptr<IGameProvider> m_game;
     std::unique_ptr<Recorder> m_recorder;
     std::unique_ptr<Serial> m_serial;
-    std::unique_ptr<TelemetryProvider> m_telemetry;
+    std::unique_ptr<TelemetryPump> m_telemetry;
     std::unique_ptr<InputBindings> m_input;
     std::string m_port;
 

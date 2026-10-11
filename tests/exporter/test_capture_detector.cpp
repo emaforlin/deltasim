@@ -9,7 +9,7 @@
 #include <bitset>
 #include <initializer_list>
 
-#include "input/capture_detector.h"
+#include "app/input/capture_detector.h"
 
 void setUp(void) {}
 void tearDown(void) {}

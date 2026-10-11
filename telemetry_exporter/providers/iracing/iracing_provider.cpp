@@ -254,7 +254,7 @@ bool IRacingProvider::Poll(NormalizedTelemetry& out) {
     }
 
     /* Update() returns false in the menus, in the garage and on a torn read.
-     * Nothing is written to `out` in that case: TelemetryProvider reuses a single
+     * Nothing is written to `out` in that case: TelemetryPump reuses a single
      * NormalizedTelemetry, and half-written state would be shipped as if it were
      * a real sample. */
     if (!m_client.Update()) {
@@ -291,7 +291,7 @@ bool IRacingProvider::Poll(NormalizedTelemetry& out) {
     out.engine_map = m_client.GetInt(m_ids.engine_map);
 
     /* Fields with no iRacing equivalent are written explicitly rather than left
-     * alone: `out` is not cleared between polls and TelemetryProvider's member is
+     * alone: `out` is not cleared between polls and TelemetryPump's member is
      * default-initialised, so anything unassigned would go out on the wire as
      * whatever happened to be on the stack. */
     out.starter_engaged = false;

@@ -1,5 +1,5 @@
 #pragma once
-#include "core/normalized_telemetry.h"
+#include "common/normalized_telemetry.h"
 
 class IGameProvider {
  public:

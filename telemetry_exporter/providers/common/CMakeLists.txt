@@ -6,4 +6,4 @@
 # to the portable game_provider.h without making this target Windows-only.
 add_library(game_provider INTERFACE)
 target_include_directories(game_provider INTERFACE ${EXPORTER_ROOT})
-target_link_libraries(game_provider INTERFACE core)
+target_link_libraries(game_provider INTERFACE common)

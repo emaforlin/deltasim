@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-#include "input/capture_detector.h"
+#include "app/input/capture_detector.h"
 
 /* winmm numbers joysticks 0..15. */
 constexpr int kMaxJoysticks = 16;

@@ -10,8 +10,8 @@
 #include <system_error>
 
 #include "cJSON.h"
-#include "console/console_commands.h"
-#include "input/input_names.h"
+#include "app/console/console_commands.h"
+#include "app/input/input_names.h"
 
 namespace fs = std::filesystem;
 

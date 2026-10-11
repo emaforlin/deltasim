@@ -16,8 +16,8 @@
 #include <string>
 #include <vector>
 
-#include "console/console_commands.h"
-#include "core/log_sink.h"
+#include "app/console/console_commands.h"
+#include "common/log_sink.h"
 #include "input_names.h"
 
 /** A command produced by a binding, with what triggered it, for the log. */

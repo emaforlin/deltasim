@@ -3,13 +3,13 @@
 #include <cstdint>
 
 #include "providers/common/game_provider.h"
-#include "recorder/recorder.h"
-#include "serial/serial.h"
+#include "io/recorder/recorder.h"
+#include "io/serial/serial.h"
 
-class TelemetryProvider {
+class TelemetryPump {
  public:
-  TelemetryProvider(IGameProvider* game_provider, Serial* serial = nullptr,
-                    Recorder* recorder = nullptr);
+  TelemetryPump(IGameProvider* game_provider, Serial* serial = nullptr,
+                Recorder* recorder = nullptr);
 
   // Runs a ciycle: poll -> normalize -> pack -> send
   bool Tick();

@@ -1,14 +1,14 @@
 # Implementing `IGameProvider`
 
 `IGameProvider` (`game_provider.h`) is the abstraction that lets `telemetry_exporter`
-support multiple simracing titles without the rest of the pipeline (`TelemetryProvider`,
+support multiple simracing titles without the rest of the pipeline (`TelemetryPump`,
 `TelemetryPacker`, `Serial`) knowing anything game-specific. If you're adding support for
 a new game (iRacing, rFactor 2, Le Mans Ultimate, ...), this is the interface you implement.
 
 ```
 Game (shared memory / UDP / file / ...)
   └─▶ YourProvider::Poll()  — reads raw game data, writes NormalizedTelemetry
-        └─▶ TelemetryProvider::Tick()  — poll → curate → pack → send
+        └─▶ TelemetryPump::Tick()  — poll → curate → pack → send
 ```
 
 ## The contract
@@ -27,7 +27,7 @@ class IGameProvider {
 ### `Connect()`
 
 Establishes whatever handle/socket/mapping is needed to read the game's telemetry.
-Called once by `ExporterSession::Start()` (`session/exporter_session.cpp`) before the
+Called once by `ExporterSession::Start()` (`app/session/exporter_session.cpp`) before the
 poll loop begins.
 
 - Return `true` only if the datasource is actually readable (e.g. `MapViewOfFile`
@@ -42,18 +42,18 @@ poll loop begins.
 
 ### `Poll(NormalizedTelemetry& out)`
 
-Called every tick (`TelemetryProvider::Tick()`, driven by `ExporterSession::Tick()` at a
+Called every tick (`TelemetryPump::Tick()`, driven by `ExporterSession::Tick()` at a
 ~16 ms / ~60 Hz cadence). Reads the latest snapshot from the game and writes it into
 `out`, overwriting only the fields your game actually supports.
 
-- Return `true` if a valid sample was written to `out`. `TelemetryProvider::Tick()`
+- Return `true` if a valid sample was written to `out`. `TelemetryPump::Tick()`
   short-circuits (packs and sends nothing this tick) when you return `false`, so a
   transient "no data yet" is cheap — just don't write partial garbage into `out` in
   that case.
 - Return `false` if the datasource has gone away (game closed, shared memory
   unmapped, socket dropped, mapped pointer is null), or if there is simply nothing
   new this tick — the sim is paused, the driver is in the garage or the menus, or
-  the frame counter hasn't advanced. This is the only signal `TelemetryProvider`
+  the frame counter hasn't advanced. This is the only signal `TelemetryPump`
   gets that there's no usable sample; there is no separate `IsConnected()` query,
   so don't swallow a disconnect and silently write stale data.
 - A `false` return is **not** fatal and does not end the run. The session keeps
@@ -65,7 +65,7 @@ Called every tick (`TelemetryProvider::Tick()`, driven by `ExporterSession::Tick
   the exporter be started before the game and survive the game being restarted.
   `ACCProvider` doesn't do this yet: it only opens its mappings in `Connect()`.
 - `out` arrives holding whatever was written on the previous successful poll —
-  it is **not** zeroed between calls (`TelemetryProvider` keeps a single
+  it is **not** zeroed between calls (`TelemetryPump` keeps a single
   `NormalizedTelemetry m_telemetry` member and reuses it). If your game's raw struct
   doesn't carry a field this tick (e.g. it's optional/telemetry-off), decide explicitly
   whether to leave the stale value, clear it, or return `false` for the whole poll —
@@ -76,12 +76,12 @@ Called every tick (`TelemetryProvider::Tick()`, driven by `ExporterSession::Tick
 ### `Name() const`
 
 Returns a short human-readable identifier ("ACC", "iRacing", ...) used only for
-logging/console output (see `session/exporter_session.cpp`). No parsing is done on it — pick anything
+logging/console output (see `app/session/exporter_session.cpp`). No parsing is done on it — pick anything
 readable.
 
 ## `NormalizedTelemetry` — the field contract
 
-`core/normalized_telemetry.h` is the canonical in-process struct every provider must
+`common/normalized_telemetry.h` is the canonical in-process struct every provider must
 populate. It's intentionally game-agnostic: translate your title's native units/enums
 into these conventions rather than passing raw values through. The struct is grouped by
 the protocol packet each block maps to (`PKT_SESSION_ID`, `PKT_SESSION`, `PKT_TYRES`,
@@ -143,7 +143,7 @@ No sim publishes all of this, and the two providers differ in what they leave ou
 | `abs_level` / `tc_level` / `engine_map` | always present | **car-dependent** — `0` when the car has no such control |
 
 Write every field, including the ones your game doesn't have. `out` is not zeroed
-between polls and `TelemetryProvider`'s `NormalizedTelemetry` member is
+between polls and `TelemetryPump`'s `NormalizedTelemetry` member is
 default-initialised, so a field you never assign is shipped down the wire as
 whatever happened to be in memory — which is exactly what makes `headlights_on`
 above a bug rather than a documentation note.
@@ -155,9 +155,9 @@ table.
 
 ## Step-by-step: adding a new provider
 
-Using `acc_provider/` as the reference implementation:
+Using `providers/acc/` as the reference implementation:
 
-1. **Create a directory** next to `acc_provider/`, e.g. `telemetry_exporter/iracing_provider/`.
+1. **Create a directory** next to `providers/acc/`, e.g. `telemetry_exporter/providers/iracing/`.
 
 2. **Write the header.** Subclass `IGameProvider`, hold whatever connection state you
    need as private members (a shared-memory reader, a socket, a file handle, ...):
@@ -165,7 +165,7 @@ Using `acc_provider/` as the reference implementation:
    ```cpp
    // iracing_provider.h
    #pragma once
-   #include "game_provider/game_provider.h"
+   #include "providers/common/game_provider.h"
 
    class IRacingProvider : public IGameProvider {
     public:
@@ -184,29 +184,33 @@ Using `acc_provider/` as the reference implementation:
    `acc_provider.cpp` documents the gear-index shift) — the *why* of a conversion is
    easy to lose otherwise.
 
-4. **Add `CMakeLists.txt`**, mirroring `acc_provider/CMakeLists.txt`:
+4. **Add `CMakeLists.txt`**, mirroring `providers/acc/CMakeLists.txt`:
 
    ```cmake
    add_library(iracing_provider
        iracing_provider.h
+       iracing_provider.cpp
    )
-   target_sources(iracing_provider PRIVATE iracing_provider.cpp)
    target_include_directories(iracing_provider PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-   target_link_libraries(iracing_provider PRIVATE game_provider utils)
-
-   set_target_properties(iracing_provider PROPERTIES LINKER_LANGUAGE CXX)
+   target_link_libraries(iracing_provider PRIVATE game_provider)
    ```
 
-   Link `game_provider` (pulls in `core` for `NormalizedTelemetry`) and `utils` if you
-   reuse `SharedMemReader<T>` or add a new reader helper there.
+   Linking `game_provider` is all you need: it pulls in `common` for
+   `NormalizedTelemetry` and puts `EXPORTER_ROOT` on the include path, which is how
+   you reach `SharedMemReader<T>` and `SharedMemRegion` — both header-only, so there
+   is no second library to link.
 
 5. **Register the subdirectory** in `telemetry_exporter/CMakeLists.txt`:
 
    ```cmake
-   add_subdirectory(iracing_provider)
+   add_subdirectory(providers/iracing)
    ```
 
-   and link the new target into the `session` library (`session/CMakeLists.txt`),
+   Put it in the Windows-only half of that file if the provider includes
+   `<windows.h>`, as the shared-memory providers do, and in the portable half
+   otherwise.
+
+   and link the new target into the `session` library (`app/session/CMakeLists.txt`),
    which is what picks the provider for both the CLI and the GUI:
 
    ```cmake
@@ -214,16 +218,16 @@ Using `acc_provider/` as the reference implementation:
        ...
        PRIVATE
        game_provider
-       telemetry_provider
+       telemetry_pump
        acc_provider
        iracing_provider   # add this
        ...
    )
    ```
 
-6. **Wire it into the session**: add a `GameChoice` value (`core/exporter_config.h`),
+6. **Wire it into the session**: add a `GameChoice` value (`common/exporter_config.h`),
    map a `--game` value onto it in `main.cpp`'s `ParseArgs()`, and handle it in
-   `ExporterSession::SelectProvider()` (`session/exporter_session.cpp`) — plus, if the
+   `ExporterSession::SelectProvider()` (`app/session/exporter_session.cpp`) — plus, if the
    game can be detected cheaply, a probe in the autodetect chain there. Link the new
    target to `session` rather than to `telemetry_exporter`:
 
@@ -243,11 +247,11 @@ Using `acc_provider/` as the reference implementation:
 
 ## Reading raw game memory safely
 
-Two readers live in `utils/`; pick by whether your game's block has a size known at
+Two readers live in `providers/common/`; pick by whether your game's block has a size known at
 compile time.
 
 **Fixed-size blocks** (ACC and most titles): `SharedMemReader<T>`
-(`utils/shmem_reader.cpp`) maps exactly `sizeof(T)`:
+(`providers/common/shmem_reader.h`) maps exactly `sizeof(T)`:
 
 ```cpp
 SharedMemReader<SPageFilePhysics> physics_reader(ACC_PHYSICS);
@@ -273,9 +277,9 @@ Notes specific to this helper:
 - `init()` is idempotent, so `Connect()` can be safely retried or called twice
   (autodetection in `ExporterSession::SelectProvider()` probes a provider before adopting it).
 
-**Variable-size regions** (iRacing): `SharedMemRegion` (`utils/shmem_region.h`) maps the
+**Variable-size regions** (iRacing): `SharedMemRegion` (`providers/common/shmem_region.h`) maps the
 whole section instead, because its real length is only discoverable by reading the header
-at its start. `iracing_provider/irsdk_client.{h,cpp}` is the worked example, and it shows
+at its start. `providers/iracing/irsdk_client.{h,cpp}` is the worked example, and it shows
 the two problems that come with this shape of shared memory:
 
 - **The field set isn't fixed.** iRacing publishes a variable table mapping names to
@@ -303,9 +307,9 @@ and the field mapping without Windows or the game (`make test`).
   the ESP-IDF firmware side of the repo, not this Windows-only exporter).
 - Keep provider-specific raw structs/enums (the `SPageFilePhysics`-equivalent for your
   game) in their own header inside your provider's directory, mirroring
-  `acc_provider/acc_shmem.h` — don't leak them into `core/normalized_telemetry.h` or
-  `game_provider/game_provider.h`.
-- Don't add game-specific branching to `TelemetryProvider`, `TelemetryPacker`, or
+  `providers/acc/acc_shmem.h` — don't leak them into `common/normalized_telemetry.h` or
+  `providers/common/game_provider.h`.
+- Don't add game-specific branching to `TelemetryPump`, `TelemetryPacker`, or
   `Serial` — if you need new behavior there, it belongs behind a `NormalizedTelemetry`
   field or a new provider-side conversion, not an `if (Name() == "iRacing")` check.
 

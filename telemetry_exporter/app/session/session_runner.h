@@ -22,7 +22,7 @@
 #include <thread>
 
 #include "exporter_session.h"
-#include "input/input_bindings.h"
+#include "app/input/input_bindings.h"
 
 class SessionRunner {
  public:

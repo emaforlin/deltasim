@@ -343,7 +343,7 @@ The new bindings start with an empty `cache`, so every widget is written once.
 
 ### 3.6 Exporter: stdin console (FR-17)
 
-- **`ConsoleCommands` class** (`telemetry_exporter/console/console_commands.{h,cpp}`):
+- **`ConsoleCommands` class** (`telemetry_exporter/app/console/console_commands.{h,cpp}`):
   - A `std::thread` loops on `std::getline(std::cin, line)`.
   - It parses:
     - `skin <name>` → `SET_SKIN`; the name is checked for ≤ 32 bytes, and the
@@ -567,6 +567,6 @@ switch-and-rollback logic is tested in the **simulation build** instead.
 | `cmake/SharedLibraries.cmake` | add `skin_catalog.c` |
 | `tests/CMakeLists.txt`, `tests/skin_engine/test_skin_catalog.c`, `tests/render_engine/test_render_bindings.c` | host tests |
 | `simulation/CMakeLists.txt`, `simulation/tests/test_skin_switch.c`, `simulation/tests/fixtures/skins/*` | integration test |
-| `telemetry_exporter/console/*`, `telemetry_exporter/main.cpp`, `telemetry_exporter/CMakeLists.txt`, `tests/exporter/test_console_commands.cpp` | host trigger |
+| `telemetry_exporter/app/console/*`, `telemetry_exporter/main.cpp`, `telemetry_exporter/CMakeLists.txt`, `tests/exporter/test_console_commands.cpp` | host trigger |
 | `.gitignore` | `simulation/assets/.active` |
 | `README.md`, `CLAUDE.md` | skins root, `.active`, console commands; drop "skin_engine (WIP)" wording where no longer true |

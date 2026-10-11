@@ -11,7 +11,7 @@
 
 #include <cstddef>
 
-#include "core/normalized_telemetry.h"
+#include "common/normalized_telemetry.h"
 #include "telemetry_protocol.h"
 
 /* Maximum size of a fully framed packet:

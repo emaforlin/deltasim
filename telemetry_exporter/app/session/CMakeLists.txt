@@ -8,12 +8,12 @@ add_library(session
 target_include_directories(session PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(session
     PUBLIC
-    core
+    common
     console
     input
     PRIVATE
     game_provider
-    telemetry_provider
+    telemetry_pump
     acc_provider
     iracing_provider
     telemetry_packer

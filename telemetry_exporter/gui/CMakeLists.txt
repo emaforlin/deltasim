@@ -13,8 +13,8 @@ add_library(log_buffer
     rate_meter.h
 )
 target_include_directories(log_buffer PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-# core puts EXPORTER_ROOT on the include path for "core/log_sink.h".
-target_link_libraries(log_buffer PUBLIC core PRIVATE Threads::Threads)
+# common puts EXPORTER_ROOT on the include path for "common/log_sink.h".
+target_link_libraries(log_buffer PUBLIC common PRIVATE Threads::Threads)
 simracing_set_cxx20(log_buffer)
 
 option(EXPORTER_BUILD_GUI "Build telemetry_exporter_gui (needs SDL2)" ON)

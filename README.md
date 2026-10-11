@@ -168,7 +168,7 @@ The next / previous screen can also be bound to a key or a wheel button, which
 works while the sim has the focus: `--key-next F9 --key-prev F10` or
 `--button-next 5 --button-prev 6`.
 
-See [telemetry_exporter/README.md](telemetry_exporter/README.md) for the command-line options, the GUI and adding game providers.
+See [telemetry_exporter/README.md](telemetry_exporter/README.md) for the command-line options and the GUI, and [telemetry_exporter/providers/README.md](telemetry_exporter/providers/README.md) for adding a game provider.
 
 ### Host Unit Tests
 

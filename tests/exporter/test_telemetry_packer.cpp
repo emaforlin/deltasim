@@ -13,7 +13,7 @@
 #include <unity.h>
 
 #include "telemetry_consumer.h"
-#include "telemetry_packer/telemetry_packer.h"
+#include "io/packer/telemetry_packer.h"
 
 void setUp(void) { telemetry_consumer_init(); }
 void tearDown(void) {}

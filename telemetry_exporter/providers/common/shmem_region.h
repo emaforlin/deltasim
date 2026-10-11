@@ -9,7 +9,7 @@
  * Read-only view over a shared-memory region whose size is not known at compile
  * time.
  *
- * This is the counterpart of SharedMemReader<T> (shmem_reader.cpp): that one maps
+ * This is the counterpart of SharedMemReader<T> (shmem_reader.h): that one maps
  * exactly sizeof(T) bytes, which is all a game like ACC needs because its blocks
  * are fixed structs. iRacing instead publishes a single region whose real length
  * is only discoverable by reading the header that lives at its start, so the view

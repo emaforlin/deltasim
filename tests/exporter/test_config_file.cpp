@@ -12,8 +12,8 @@
 #include <fstream>
 #include <string>
 
-#include "config/config_file.h"
-#include "console/console_commands.h"
+#include "app/config/config_file.h"
+#include "app/console/console_commands.h"
 
 namespace fs = std::filesystem;
 
