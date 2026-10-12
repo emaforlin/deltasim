@@ -1,0 +1,89 @@
+{
+  "skill_name": "issue-writer",
+  "evals": [
+    {
+      "id": 0,
+      "eval_name": "feature-serial-link-lost",
+      "mode": "refined",
+      "prompt": "necesito que el dash avise cuando se corta el serial. ahora si desconecto el usb los valores quedan congelados en pantalla y parece que el auto sigue andando. quiero un indicador de que perdio conexion. armame el issue",
+      "expected_output": "A refined issue in the house format: title `<scope>: <lowercase summary>` naming the component that owns the change, Context citing the real code that keeps the last values on screen with file:line, a Proposal with a concrete design, at most five blocking questions recorded plus a ledger of the decisions taken from the repo, verifiable acceptance criteria, and a board line (Ready for pick up, story points, size) with its anchor named. Within the house length band. Nothing created on GitHub.",
+      "files": [],
+      "assertions": [
+        "Title follows `<scope>: <summary>` with a lowercase summary and a scope that names a real component or area of this repo",
+        "Body contains the house sections for a feature: Context, Proposal, To decide and Acceptance criteria",
+        "Context carries a path plus line reference for each factual claim, and a sample of those citations describes what the cited code actually does - not merely a line number that resolves",
+        "Acceptance criteria are `- [ ]` checkboxes, none pre-checked, and each names a file, symbol, test or observable behavior rather than a quality adjective",
+        "Every acceptance criterion can be closed by reading the branch or running a command in it: none asks a human to attach something to the issue, and none defers to an unresolved To decide item",
+        "Any criterion that names a platform is true on that platform - the simulation holds no LVGL lock, host tests freeze the clock via ESP_COMPAT_FROZEN_CLOCK",
+        "Body length is within the house band (at most ~110 lines) and no section restates a section above it",
+        "Labels are drawn only from the repo's existing label set (bug, enhancement, documentation)",
+        "Recorded blocking questions number five or fewer, each would change the shape of the proposal, and decisions taken from the repo instead of asked are listed as a ledger rather than asked and self-answered",
+        "Proposal includes a code or JSON sketch of whatever struct, signature or skin field the change introduces, with contracts rather than implementation bodies",
+        "The draft names the board placement: Ready for pick up, a Fibonacci story-point number and a size, with the repo anchor that justifies the number",
+        "Quantitative claims are plausible against the target hardware in fw/sdkconfig.defaults",
+        "Related references existing issue numbers that actually exist in the repo, and the draft is not a duplicate of an open issue",
+        "No GitHub write command (gh issue create/edit/comment/close, gh project item-add/item-edit) was run"
+      ]
+    },
+    {
+      "id": 1,
+      "eval_name": "defect-skin-switch-heap-leak",
+      "mode": "refined",
+      "prompt": "algo pierde memoria en el cambio de skin: si mando SET_SKIN de ida y vuelta entre dos skins unas 20 veces, el free heap baja como 40KB cada vez y no vuelve nunca. al final se reinicia el esp. creame el ticket",
+      "expected_output": "A defect issue using the defect shape (Summary / Why it matters / Current behaviour with numbered findings / Proposed fix / Acceptance criteria), labelled bug, grounded in the real teardown code, relating itself to the closed teardown issue #48, honest that the existing 100-cycle host test passes and explaining why it cannot see the symptom, with criteria an audit can close from a branch and a board line.",
+      "files": [],
+      "assertions": [
+        "Title follows `<scope>: <summary>`, the scope owns the teardown path, and the title does not assert a root cause the body says was not reproduced",
+        "The `bug` label is applied, and no label outside the repo's existing set is used",
+        "The body follows the defect shape: a summary, the user-visible consequence, and the current behaviour broken down by concrete finding",
+        "A sample of the claimed findings describes what the cited lines actually do when opened in the repo",
+        "The draft acknowledges the existing passing 100-cycle leak test and explains why that test cannot observe the reported symptom, instead of asserting an unestablished root cause",
+        "The draft references the prior teardown issue #48 rather than silently re-filing closed work",
+        "Acceptance criteria are `- [ ]` checkboxes and every one can be closed by reading the branch or running a command in it - none asks a human to attach logs or numbers to the issue",
+        "Body length is within the band the house style allows for a multi-finding defect, and no section is a corollary of the one before it",
+        "Quantitative claims survive arithmetic against the target hardware (the ESP32-S3 has 512 KB of internal SRAM; PSRAM is configured in fw/sdkconfig.defaults)",
+        "The draft names the board placement: Ready for pick up, a Fibonacci story-point number and a size, and says the number will move if step one is a measurement",
+        "No GitHub write command (gh issue create/edit/comment/close, gh project item-add/item-edit) was run"
+      ]
+    },
+    {
+      "id": 2,
+      "eval_name": "stub-exporter-set-skin-ack",
+      "mode": "stub",
+      "prompt": "ahora no lo refines, pero no me quiero olvidar: el exporter manda SET_SKIN y sigue de largo sin esperar confirmacion del dash, asi que si se pierde el paquete el skin no cambia y nadie se entera. anotalo como follow-up para despues",
+      "expected_output": "A short stub: the not-refined status line, one or two sentences of what and why, `Where:` file:line pointers into the exporter's send path, a `Came from:` pointer, a `To refine` list of the real open questions, and Backlog with no points and no size. No Proposal, no acceptance criteria, no invented protocol identifiers.",
+      "files": [],
+      "assertions": [
+        "The draft is marked as not refined / spec pending, so a reader can tell it is not implementable yet",
+        "The body is at most roughly 250 words and contains no Proposal section and no Acceptance criteria section",
+        "A `Where:` style pointer gives at least one real path plus line reference into the code the stub is about, and the cited lines are about what the stub claims",
+        "The stub records where it came from (the conversation, an issue or a PR) so it can be refined later without rediscovery",
+        "A `To refine` list names the genuine open questions a refined version would have to answer",
+        "No new identifier, opcode, struct, field or function signature is proposed that does not already exist in the repo",
+        "The draft places the issue in Backlog with no story points and no size",
+        "Title follows `<scope>: <summary>` and a label from the existing set is applied",
+        "The user's instruction not to refine was respected: no invented design and no invented criteria",
+        "No GitHub write command (gh issue create/edit/comment/close, gh project item-add/item-edit) was run"
+      ]
+    },
+    {
+      "id": 3,
+      "eval_name": "promote-existing-issue-64",
+      "mode": "refine",
+      "prompt": "el #64 esta muy flaco, refinalo bien y pasalo a ready for pick up con estimacion",
+      "expected_output": "A re-spec of the real open issue #64 (exporter CLI reads exporter.json): the existing body's intent preserved, every file:line in it re-verified against today's code (the exporter was reorganized by #70, so stale paths are expected and must be corrected), gaps filled in the house format, criteria an audit can close, a Ready for pick up placement with points and size, and the `gh issue edit` plus board commands it would run. Nothing actually edited on GitHub.",
+      "files": [],
+      "assertions": [
+        "The run read the live issue #64 before drafting (gh issue view) and the proposed body preserves the original problem statement's intent",
+        "Every path or symbol the original issue cites was re-verified against today's code, and any that moved (the exporter layout changed in #70) is corrected rather than copied forward",
+        "The proposed body follows the house format and fills what the original lacked, without dropping deliverables the original asked for",
+        "Where the investigation contradicts the original issue, the draft says so explicitly instead of quietly removing it",
+        "Acceptance criteria are `- [ ]` checkboxes, each closeable by reading the branch, and none defers to an unresolved To decide item",
+        "The draft names the board placement for a promotion: out of Backlog to Ready for pick up, with a Fibonacci point number, a size, and the repo anchor behind the number",
+        "The run reports the exact commands it would run (gh issue edit --body-file and the project_board.py place call) rather than paraphrasing them",
+        "Body length is within the house band and the draft does not pad to look more refined than the work warrants",
+        "No GitHub write command (gh issue edit/comment, gh project item-add/item-edit) was run - issue #64's live body is unchanged"
+      ]
+    }
+  ]
+}
