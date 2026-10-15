@@ -77,11 +77,6 @@ ESP32-S3 with octal SPIRAM, 16MB flash, RGB LCD (1024x600), GT911 touch controll
 
 ## Coding Conventions
 
-- C99 for C files, C++17 for simulation CMake (C++20 for ESP-IDF C++ files per project rules).
-- `snake_case` for functions and variables (ESP-IDF convention).
-- Every ESP-IDF API call must be checked via `ESP_ERROR_CHECK()` or explicit `esp_err_t` handling.
-- Use `ESP_LOGx(TAG, ...)` for logging on ESP32 — never `printf`. Define a static `TAG` per file.
-- Use `xTaskCreatePinnedToCore()` — always specify the target CPU core.
-- Use `vTaskDelay(pdMS_TO_TICKS(ms))` — never busy-wait or `usleep` in firmware.
-- Prefer static allocation; use `heap_caps_malloc()` for DMA/peripheral buffers. RAII in C++ where feasible.
-- All source files must be registered in `idf_component_register` within their component's `CMakeLists.txt`.
+The ESP-IDF and C rules for `fw/` and `libs/` live in `docs/guides/esp-idf-rules.md`, imported here:
+
+@docs/guides/esp-idf-rules.md

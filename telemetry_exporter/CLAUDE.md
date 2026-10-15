@@ -32,6 +32,7 @@ cmake -S telemetry_exporter -B build/exporter-standalone
 - Follows [Google C++ Style Guide](https://google.github.io/styleguide/cppguide.html)
 - `.clang-format` is configured with `BasedOnStyle: Google`, `IndentWidth: 4`, `ColumnLimit: 120`
 - C++20 standard
+- These rules are the exporter's own. The C code in `libs/` (the protocol headers it links) follows `docs/guides/esp-idf-rules.md`.
 
 ## Architecture
 
