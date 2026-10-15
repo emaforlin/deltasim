@@ -53,7 +53,7 @@ The repo has two independent build systems:
 2. **ESP-IDF CMake** (`fw/CMakeLists.txt`) — uses `idf.py` / ESP-IDF's own CMake integration. Cannot be added as a subdirectory of the root build. Picks up `libs/` through `EXTRA_COMPONENT_DIRS` and `libs/lv_conf/` as an include directory. `fw/components/` holds the board drivers only.
 
 `libs/` holds the portable libraries: no board dependency, and ESP-IDF APIs only through `esp_compat`. `libs/` itself must not get a `CMakeLists.txt`: ESP-IDF would then treat the whole directory as one component.
-- `protocol` — `telemetry_protocol.h`, header-only (`SimRacing::Protocol`). Linked by `telemetry` and the exporter.
+- `protocol` — header-only (`SimRacing::Protocol`): `telemetry_protocol.h`, the wire packets, linked by `telemetry` and the exporter; `trec_format.h`, the `.trec` recording format, written by the exporter's recorder and read by `tools/telemetry_replay`.
 - `esp_compat` — the single `esp_compat.h`: ESP-IDF error, log, heap and timer shims for desktop builds, empty under `ESP_PLATFORM`. `ESP_COMPAT_FROZEN_CLOCK` freezes `esp_timer_get_time()` at 0; `tests/` defines it.
 - `telemetry`, `render_engine`, `skin_engine`, `dash_app` — see the data flow below. `skin_engine` does not know the board's LVGL port: `skin_engine_init()` takes a `skin_engine_lock_ops_t` (the firmware passes `lvgl_port_lock`/`lvgl_port_unlock`, the simulation `NULL`).
 
