@@ -31,6 +31,8 @@ extern "C" {
 #define TELEMETRY_MAX_PAYLOAD 64 /* largest struct (session id, 49B) + growth margin */
 #define TELEMETRY_HEADER_SIZE 4	 /* START(2) + TYPE(1) + LENGTH(1)  */
 #define TELEMETRY_CRC_SIZE 1
+/* A whole framed packet, largest case: HEADER(4) + MAX_PAYLOAD(64) + CRC(1) = 69 */
+#define TELEMETRY_MAX_FRAME_SIZE (TELEMETRY_HEADER_SIZE + TELEMETRY_MAX_PAYLOAD + TELEMETRY_CRC_SIZE)
 
 /* ── Packet types ─────────────────────────────────────────────────────── */
 
