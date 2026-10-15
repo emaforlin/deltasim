@@ -1,3 +1,6 @@
+# Firmware: fw/build/compile_commands.json comes from idf.py and the Xtensa GCC.
+# clang rejects several of GCC's -m*/-f* codegen flags (-mlongcalls, ...), so they are dropped.
+# The repo-wide notes are in the root .clangd.
 CompileFlags:
   Remove: [-m*, -f*]
   CompilationDatabase: build
