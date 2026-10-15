@@ -1,6 +1,6 @@
 /**
  * Host tests for the binding capture's platform-free half
- * (input/capture_detector.h): which press a "press the key / button you want"
+ * (app/input/capture_detector.h): which press a "press the key / button you want"
  * prompt takes.
  */
 
@@ -9,7 +9,7 @@
 #include <bitset>
 #include <initializer_list>
 
-#include "input/capture_detector.h"
+#include "app/input/capture_detector.h"
 
 void setUp(void) {}
 void tearDown(void) {}

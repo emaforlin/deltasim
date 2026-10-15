@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-#include "core/log_sink.h"
+#include "common/log_sink.h"
 
 /* Lines kept for the pane. Older ones are dropped. */
 constexpr size_t kLogBufferLines = 500;

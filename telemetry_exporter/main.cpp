@@ -6,11 +6,11 @@
 #include <string>
 #include <thread>
 
-#include "console/console_commands.h"
-#include "core/exporter_config.h"
-#include "input/input_names.h"
+#include "app/console/console_commands.h"
+#include "common/exporter_config.h"
+#include "app/input/input_names.h"
 #include "iracing_provider.h"
-#include "session/exporter_session.h"
+#include "app/session/exporter_session.h"
 
 namespace {
 
@@ -128,7 +128,7 @@ Options ParseArgs(int argc, char** argv) {
 }
 
 /* With no dashboard attached the CLI shows a few values instead, a quick check
- * that a provider's mapping works (game_provider/README.md). */
+ * that a provider's mapping works (providers/README.md). */
 void PrintDebugView(const NormalizedTelemetry& telemetry) {
     std::system("cls");
     std::cout << "Speed: " << telemetry.speed << " km/h" << std::endl

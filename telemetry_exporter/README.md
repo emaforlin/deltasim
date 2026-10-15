@@ -163,6 +163,26 @@ Known limit: a recording path with characters outside your system's code page
 (e.g. some accented or non-Latin folder names) can't be opened yet; the
 recorder opens files with the narrow C API.
 
+## Layout
+
+The directories follow the path a sample takes, from the game to the COM port:
+
+```text
+main.cpp        the CLI, nothing but flag parsing
+common/         NormalizedTelemetry, ExporterConfig, LogSink — shared by every group
+providers/      one directory per game  (common/ holds IGameProvider, then acc/, iracing/)
+pipeline/       TelemetryPump — poll → normalize → pack → send
+io/             serial/, recorder/, packer/ — everything a packet leaves through
+app/            session/, config/, console/, input/, platform/
+gui/            telemetry_exporter_gui, plus the portable log_buffer
+```
+
+Each leaf directory is its own CMake target. The portable ones build on any host and
+are what the tests in `tests/exporter/` link; the rest need `<windows.h>` and are
+listed separately in `CMakeLists.txt`.
+
+To add support for another game, see [providers/README.md](providers/README.md).
+
 ## Code Conventions
 
 To keep the codebase consistent and readable, please adhere to [Google C++ Code Conventions](https://google.github.io/styleguide/cppguide.html).

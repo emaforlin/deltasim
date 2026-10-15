@@ -7,16 +7,16 @@ set(EXPORTER_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 include(${EXPORTER_ROOT}/../cmake/Dependencies.cmake)
 include(${EXPORTER_ROOT}/../cmake/ProjectHelpers.cmake)
 
-# The CLI, the GUI and everything under them that needs <windows.h>: serial/,
-# platform/, utils/, acc_provider/, iracing_provider/, input_bindings.cpp,
-# telemetry_provider/ and session/. Off, only the portable libraries configure —
+# The CLI, the GUI and everything under them that needs <windows.h>: io/serial/,
+# app/platform/, providers/acc/, providers/iracing/, input_bindings.cpp,
+# pipeline/ and app/session/. Off, only the portable libraries configure —
 # what tests/ links, on any host.
 option(EXPORTER_BUILD_APPS "Build telemetry_exporter and telemetry_exporter_gui (Windows only)" ${WIN32})
 if(EXPORTER_BUILD_APPS AND NOT WIN32)
     message(FATAL_ERROR "EXPORTER_BUILD_APPS needs Windows: the CLI and GUI use <windows.h>.")
 endif()
 
-# cJSON, for the settings file (config/), built static so nothing has to ship
+# cJSON, for the settings file (app/config/), built static so nothing has to ship
 # a DLL next to the exe.
 simracing_fetch(cjson)
 
@@ -37,15 +37,21 @@ if(NOT TARGET SimRacing::Protocol)
     add_subdirectory("${EXPORTER_ROOT}/../libs/protocol" libs/protocol)
 endif()
 
+# The leaf directories are added one by one rather than through a CMakeLists in
+# each group, because every group straddles the portable/Windows split below:
+# io/ has portable recorder and packer but Windows-only serial, and app/ has
+# portable console, config and input_names but Windows-only session, platform
+# and input. Listing the leaves here keeps that split readable in one place.
+
 # Portable: any host.
-add_subdirectory(core)
-add_subdirectory(game_provider)
-add_subdirectory(iracing_provider)
-add_subdirectory(recorder)
-add_subdirectory(telemetry_packer)
-add_subdirectory(console)
-add_subdirectory(input)
-add_subdirectory(config)
+add_subdirectory(common)
+add_subdirectory(providers/common)
+add_subdirectory(providers/iracing)
+add_subdirectory(io/recorder)
+add_subdirectory(io/packer)
+add_subdirectory(app/console)
+add_subdirectory(app/input)
+add_subdirectory(app/config)
 add_subdirectory(gui)
 
 if(NOT EXPORTER_BUILD_APPS)
@@ -53,12 +59,11 @@ if(NOT EXPORTER_BUILD_APPS)
 endif()
 
 # Windows only.
-add_subdirectory(utils)
-add_subdirectory(acc_provider)
-add_subdirectory(serial)
-add_subdirectory(platform)
-add_subdirectory(telemetry_provider)
-add_subdirectory(session)
+add_subdirectory(providers/acc)
+add_subdirectory(io/serial)
+add_subdirectory(app/platform)
+add_subdirectory(pipeline)
+add_subdirectory(app/session)
 
 add_executable(telemetry_exporter
     main.cpp
@@ -71,7 +76,7 @@ target_link_libraries(telemetry_exporter
     PRIVATE
     session
     iracing_provider
-    core
+    common
     console
     input
 )

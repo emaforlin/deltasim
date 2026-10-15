@@ -1,5 +1,5 @@
 /**
- * Host tests for the exporter's settings file (config/config_file.cpp).
+ * Host tests for the exporter's settings file (app/config/config_file.cpp).
  *
  * The parser is pure, so most cases feed it JSON text directly. The file
  * cases write real files under the system temp directory, including the
@@ -12,8 +12,8 @@
 #include <fstream>
 #include <string>
 
-#include "config/config_file.h"
-#include "console/console_commands.h"
+#include "app/config/config_file.h"
+#include "app/console/console_commands.h"
 
 namespace fs = std::filesystem;
 

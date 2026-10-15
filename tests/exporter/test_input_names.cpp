@@ -8,7 +8,7 @@
 
 #include <unity.h>
 
-#include "input/input_names.h"
+#include "app/input/input_names.h"
 
 void setUp(void) {}
 void tearDown(void) {}

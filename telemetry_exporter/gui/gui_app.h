@@ -18,11 +18,11 @@
 
 #include <vector>
 
-#include "config/config_file.h"
+#include "app/config/config_file.h"
 #include "log_buffer.h"
-#include "platform/devices.h"
+#include "app/platform/devices.h"
 #include "rate_meter.h"
-#include "session/session_runner.h"
+#include "app/session/session_runner.h"
 
 struct ImFont;
 

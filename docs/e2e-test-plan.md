@@ -8,7 +8,7 @@ failure at level N can usually be narrowed down by re-running level N-1.
 ```
 Game (ACC)
   └─▶ IGameProvider::Poll()            [telemetry_exporter, Windows]
-        └─▶ TelemetryProvider::Tick()  poll → curate → pack → send
+        └─▶ TelemetryPump::Tick()  poll → curate → pack → send
               └─▶ Serial (COM port)
                     └─▶ UART                              [ESP32-S3 firmware]
                           └─▶ telemetry_consumer (parser)
@@ -44,7 +44,7 @@ hardware — call this out in the report if skipped.
 ### Recording & replay — reusing a real session across test runs
 
 The exporter now supports `telemetry_exporter --record <path.trec>`, which
-captures every packet it builds (`Recorder`, in `telemetry_exporter/recorder/`)
+captures every packet it builds (`Recorder`, in `telemetry_exporter/io/recorder/`)
 independent of whether `Serial` is connected — so you can record a real ACC
 session just by driving with the exporter running, no board required. The
 recording is a plain file: an 8-byte header (`"TREC"` + version) followed by

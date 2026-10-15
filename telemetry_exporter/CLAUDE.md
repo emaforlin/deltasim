@@ -21,7 +21,7 @@ make build-exporter
 cmake -S telemetry_exporter -B build/exporter-standalone
 ```
 
-> The CLI and GUI use Windows shared memory and device APIs (`OpenFileMappingW`, `MapViewOfFile`, winmm, setupapi) and only build on Windows (`EXPORTER_BUILD_APPS`, on by default there). The portable libraries (`core`, `game_provider`, `recorder`, `telemetry_packer`, `console`, `input_names`, `config`, `log_buffer`) configure on any host; the host tests link them. `iracing_provider` needs `<windows.h>`, so `iracing_provider_add_library()` lets tests/ build a copy against its stub.
+> The CLI and GUI use Windows shared memory and device APIs (`OpenFileMappingW`, `MapViewOfFile`, winmm, setupapi) and only build on Windows (`EXPORTER_BUILD_APPS`, on by default there). The portable libraries (`common`, `game_provider`, `recorder`, `telemetry_packer`, `console`, `input_names`, `config`, `log_buffer`) configure on any host; the host tests link them. `iracing_provider` needs `<windows.h>`, so `iracing_provider_add_library()` lets tests/ build a copy against its stub.
 
 ## Shared Protocol
 
@@ -35,34 +35,63 @@ cmake -S telemetry_exporter -B build/exporter-standalone
 
 ## Architecture
 
+### Layout
+
+The directories are grouped by their place in the data flow, not one per library
+(#70). Each leaf directory is still its own CMake target, and the root
+`CMakeLists.txt` adds the leaves one by one because every group straddles the
+portable/Windows split.
+
+```text
+telemetry_exporter/
+  main.cpp        the CLI, nothing but flag parsing
+  common/         NormalizedTelemetry, ExporterConfig, LogSink — shared by every group
+  providers/      one directory per game, reading its shared memory
+    common/         IGameProvider + the two SharedMem* views
+    acc/            ACCProvider            (Windows)
+    iracing/        IRacingProvider
+  pipeline/       TelemetryPump — poll → normalize → pack → send   (Windows)
+  io/             everything a packet leaves through
+    serial/         Serial                 (Windows)
+    recorder/       Recorder (.trec)
+    packer/         TelemetryPacker
+  app/            the application around the pipeline
+    session/        ExporterSession, SessionRunner   (Windows)
+    config/         SavedConfig (the GUI's settings file)
+    console/        the stdin command parser
+    input/          input_names (portable) + input_bindings (Windows)
+    platform/       COM port / joystick enumeration  (Windows)
+  gui/            telemetry_exporter_gui, plus the portable log_buffer
+```
+
 Data flows through a pipeline of four layers:
 
 ```text
 Game (shared memory)
   └─▶ IGameProvider::Poll()       — reads raw game structs, writes NormalizedTelemetry
-        └─▶ TelemetryProvider::Tick()  — poll → curate → pack → send
+        └─▶ TelemetryPump::Tick()  — poll → curate → pack → send
               ├─▶ TelemetryPacker      — curates NormalizedTelemetry into protocol structs,
               │                          frames them as binary packets (header + CRC-8/MAXIM)
               └─▶ Serial               — writes raw bytes to a COM port
 ```
 
 `main.cpp` is only the CLI: it maps flags onto an `ExporterConfig`
-(`core/exporter_config.h`) and runs an `ExporterSession`. Keep behaviour out of
+(`common/exporter_config.h`) and runs an `ExporterSession`. Keep behaviour out of
 it, so the CLI and the GUI (#56) stay the same program.
 
 ### Key abstractions
 
-- **`ExporterSession`** (`session/exporter_session.h`) — one run: picks the provider, opens the recorder and serial port, builds the screen bindings, and on each `Tick()` polls the bindings and runs `TelemetryProvider::Tick()`. `Send()` is the one path every dash command takes (3× with one seq). Not thread-safe. Status lines go through a `LogSink` (`core/log_sink.h`); the CLI's prints them.
-- **`SessionRunner`** (`session/session_runner.h`) — runs an `ExporterSession` on a worker thread every 16 ms, with a locked command queue and a `SessionStatus` snapshot, for the GUI.
-- **`SavedConfig`** (`config/config_file.h`) — the GUI's settings as JSON at `%APPDATA%\SimRacingDash\exporter.json`: an `ExporterConfig` plus recent skins, autostart and window placement. Loading never fails (bad fields fall back to defaults with a warning); saving is tmp + rename. The CLI does not read it. Platform-free except `DefaultConfigPath()`; tested in `tests/exporter/test_config_file.cpp`. Uses cJSON, fetched in `CMakeLists.txt` and built static.
+- **`ExporterSession`** (`app/session/exporter_session.h`) — one run: picks the provider, opens the recorder and serial port, builds the screen bindings, and on each `Tick()` polls the bindings and runs `TelemetryPump::Tick()`. `Send()` is the one path every dash command takes (3× with one seq). Not thread-safe. Status lines go through a `LogSink` (`common/log_sink.h`); the CLI's prints them.
+- **`SessionRunner`** (`app/session/session_runner.h`) — runs an `ExporterSession` on a worker thread every 16 ms, with a locked command queue and a `SessionStatus` snapshot, for the GUI.
+- **`SavedConfig`** (`app/config/config_file.h`) — the GUI's settings as JSON at `%APPDATA%\SimRacingDash\exporter.json`: an `ExporterConfig` plus recent skins, autostart and window placement. Loading never fails (bad fields fall back to defaults with a warning); saving is tmp + rename. The CLI does not read it. Platform-free except `DefaultConfigPath()`; tested in `tests/exporter/test_config_file.cpp`. Uses cJSON, fetched in `CMakeLists.txt` and built static.
 - **`gui/`** — `telemetry_exporter_gui` (#56): Dear ImGui (FetchContent, v1.92) on SDL2's renderer, SDL2 static from vcpkg (`SDL2_DIR`), built only when `EXPORTER_BUILD_GUI` is ON and SDL2 is found. The exe is WIN32 subsystem and linked `-static`. `main_gui.cpp` owns the window, frame pacing (vsync focused, ~10 fps unfocused, ~4 fps minimised), DPI and the single-instance mutex. `GuiApp` (`gui_app.{h,cpp}`) draws everything and talks to the session only through `SessionRunner` (commands in, status out) and `LogBuffer` (log lines out). `LogBuffer` and `RateMeter` are platform-free and tested on the host. Draw no ImGui from the worker thread, and keep `<windows.h>` out of `gui_app.cpp` (the Save As dialog is in `file_dialog.cpp`).
-- **`platform/devices.h`** — the Windows calls behind the GUI's pickers: `ListComPorts()` (SetupAPI, with Device Manager's names), `ListJoysticks()`, and `KeyCapture` / `ButtonCapture` ("press the key / button you want"). Their platform-free half is `input/capture_detector.h`, tested in `tests/exporter/test_capture_detector.cpp`.
-- **`IGameProvider`** (`game_provider/game_provider.h`) — interface all game adapters implement: `Connect()`, `Poll(NormalizedTelemetry&)`, `Name()`.
-- **`NormalizedTelemetry`** (`core/normalized_telemetry.h`) — the canonical in-process telemetry struct shared between all layers.
-- **`TelemetryProvider`** (`telemetry_provider/`) — the main loop driver; calls `Tick()` at ~60 Hz.
-- **`TelemetryPacker`** (`telemetry_packer/`) — stateless helpers that curate `NormalizedTelemetry` into protocol payloads, then frame them with a 4-byte header and CRC-8 trailer.
-- **`ACCProvider`** (`acc_provider/`) — concrete `IGameProvider` for Assetto Corsa Competizione; three fixed structs read via `SharedMemReader<T>` (`utils/shmem_reader.cpp`).
-- **`IRacingProvider`** (`iracing_provider/`) — concrete `IGameProvider` for iRacing. Its shared memory is self-describing rather than a fixed struct, so it is split into `irsdk_defines.h` (the SDK's raw layout), `irsdk_client.{h,cpp}` (variable table, rotating buffers, torn-read detection, mapped via `SharedMemRegion` in `utils/shmem_region.h`), `iracing_yaml.{h,cpp}` (a line scanner for the session info document) and `iracing_provider.{h,cpp}` (the mapping onto `NormalizedTelemetry`).
+- **`app/platform/devices.h`** — the Windows calls behind the GUI's pickers: `ListComPorts()` (SetupAPI, with Device Manager's names), `ListJoysticks()`, and `KeyCapture` / `ButtonCapture` ("press the key / button you want"). Their platform-free half is `app/input/capture_detector.h`, tested in `tests/exporter/test_capture_detector.cpp`.
+- **`IGameProvider`** (`providers/common/game_provider.h`) — interface all game adapters implement: `Connect()`, `Poll(NormalizedTelemetry&)`, `Name()`.
+- **`NormalizedTelemetry`** (`common/normalized_telemetry.h`) — the canonical in-process telemetry struct shared between all layers.
+- **`TelemetryPump`** (`pipeline/`) — the main loop driver; calls `Tick()` at ~60 Hz.
+- **`TelemetryPacker`** (`io/packer/`) — stateless helpers that curate `NormalizedTelemetry` into protocol payloads, then frame them with a 4-byte header and CRC-8 trailer.
+- **`ACCProvider`** (`providers/acc/`) — concrete `IGameProvider` for Assetto Corsa Competizione; three fixed structs read via `SharedMemReader<T>` (`providers/common/shmem_reader.h`).
+- **`IRacingProvider`** (`providers/iracing/`) — concrete `IGameProvider` for iRacing. Its shared memory is self-describing rather than a fixed struct, so it is split into `irsdk_defines.h` (the SDK's raw layout), `irsdk_client.{h,cpp}` (variable table, rotating buffers, torn-read detection, mapped via `SharedMemRegion` in `providers/common/shmem_region.h`), `iracing_yaml.{h,cpp}` (a line scanner for the session info document) and `iracing_provider.{h,cpp}` (the mapping onto `NormalizedTelemetry`).
 
 ## Usage
 
@@ -87,7 +116,7 @@ given car actually publishes.
 
 ### Console commands
 
-While it runs, the exporter reads stdin (`console/console_commands.{h,cpp}`):
+While it runs, the exporter reads stdin (`app/console/console_commands.{h,cpp}`):
 `skin <name>`, `reload`, `screen <n>`, `next`, `prev`, `backlight on|off|<0-100>`,
 `overlay show|hide|toggle`, `reboot`, `help`. The COM port is exclusive, so this
 is the only way to reach the dash while it streams. A reader thread parses lines
@@ -102,21 +131,21 @@ built on the `Make…()` command builders the GUI will use too; both are tested 
 
 `--key-next/--key-prev <key>` and `--button-next/--button-prev <n>` (plus
 `--joystick <id>`) bind `CYCLE_SCREEN ±1` to a key or a wheel/joystick button.
-`input/input_bindings.{h,cpp}` polls `GetAsyncKeyState()` and winmm's
+`app/input/input_bindings.{h,cpp}` polls `GetAsyncKeyState()` and winmm's
 `joyGetPosEx()` from `ExporterSession::Tick()`, so bindings work while the sim has
 focus; commands go out through the same send path as the console. The
-platform-free half (`input/input_names.{h,cpp}`: key names ↔ VK codes via
+platform-free half (`app/input/input_names.{h,cpp}`: key names ↔ VK codes via
 `ParseKeyName()` / `KeyName()`, button numbers, `PressDetector`) is tested in
 `tests/exporter/test_input_names.cpp`. The winmm reads themselves are in
-`platform/devices.cpp`, shared with the GUI's button capture.
+`app/platform/devices.cpp`, shared with the GUI's button capture.
 
 ### Adding a new game provider
 
-`game_provider/README.md` is the full guide. In short:
+`providers/README.md` is the full guide. In short:
 
-1. Create a new directory (e.g., `rf2_provider/`) with its own `CMakeLists.txt`.
+1. Create a new directory under `providers/` (e.g., `providers/rf2/`) with its own `CMakeLists.txt`.
 2. Implement `IGameProvider` — `Connect()` opens the shared memory handle, `Poll()` maps raw structs into `NormalizedTelemetry`.
-3. Add `add_subdirectory(...)` in the exporter's `CMakeLists.txt` and link the new target to `session`.
+3. Add `add_subdirectory(providers/rf2)` in the exporter's `CMakeLists.txt` — in the Windows-only half if it includes `<windows.h>` — and link the new target to `session`.
 4. Add a `GameChoice` value, map a `--game` value onto it in `main.cpp`, and handle it in `ExporterSession::SelectProvider()`.
 
 ## Testing
