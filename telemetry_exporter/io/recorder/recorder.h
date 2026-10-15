@@ -9,7 +9,8 @@
 // start of the recording. Cross-platform (plain C file I/O) so a session
 // can be captured on the same Windows box running the exporter+ACC, then
 // replayed later with tools/telemetry_replay.c for repeatable E2E tests
-// that don't need a live game session. See docs/e2e-test-plan.md.
+// that don't need a live game session. The file format is in
+// libs/protocol/trec_format.h; the workflow in docs/e2e-test-plan.md.
 class Recorder {
  public:
   explicit Recorder(const char* path);

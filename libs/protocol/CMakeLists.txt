@@ -1,6 +1,9 @@
-# Dual-mode CMakeLists.txt for the telemetry wire protocol: telemetry_protocol.h,
-# header-only. The firmware's telemetry consumer and the exporter's packer both
-# build against it, so the two halves of the protocol can't drift.
+# Dual-mode CMakeLists.txt for the telemetry wire protocol, header-only:
+# - telemetry_protocol.h, the packets. The firmware's telemetry consumer and the
+#   exporter's packer both build against it, so the two halves of the protocol
+#   can't drift.
+# - trec_format.h, the .trec recordings. The exporter's recorder writes them and
+#   tools/telemetry_replay reads them.
 #
 # No project() and no languages: the exporter, a C++-only project, adds this
 # directory on its own.
