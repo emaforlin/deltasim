@@ -48,8 +48,9 @@ captures every packet it builds (`Recorder`, in `telemetry_exporter/recorder/`)
 independent of whether `Serial` is connected — so you can record a real ACC
 session just by driving with the exporter running, no board required. The
 recording is a plain file: an 8-byte header (`"TREC"` + version) followed by
-`(timestamp_ms, length, raw_framed_packet_bytes)` entries — see the format
-comment in `recorder.cpp`.
+`(timestamp_ms, length, raw_framed_packet_bytes)` entries — the format is
+defined once, in `libs/protocol/trec_format.h`, for both the recorder and the
+replay tool.
 
 `tools/telemetry_replay <recording.trec> <serial_device> [--fast] [--loop]`
 streams a recording back out, respecting the original inter-packet timing by
