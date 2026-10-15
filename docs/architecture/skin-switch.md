@@ -82,7 +82,7 @@ sequenceDiagram
   - Firmware: root `CONFIG_SKIN_ENGINE_ROOT` (`/sdcard/skins`), default
     `CONFIG_SKIN_ENGINE_DEFAULT_SKIN` (`test_skin`). Selection runs before LCD init, so the
     SD reads happen in the safe window (see [LCD boot investigation](../investigations/lcd-boot-investigation.md)).
-  - Simulation: `--skins-root <dir>` (default `./assets`, relative to the working directory). `--skin <dir>` boots
+  - Simulation: `--skins-root <dir>`. `make sim` passes `simulation/assets`; the binary alone defaults to `./assets`, relative to the working directory. `--skin <dir>` boots
     that directory, makes its parent the root and ignores `.active`. F5 sends `RELOAD_SKIN`
     through the same dispatch.
 

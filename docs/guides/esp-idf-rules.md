@@ -7,10 +7,14 @@ with its own style (`telemetry_exporter/CLAUDE.md`).
 
 ## Language
 
-- C99 for every C file, firmware and desktop alike (root `CMakeLists.txt`).
+- Write C99. The two builds compile C differently: the desktop builds use `-std=gnu99`
+  (`CMAKE_C_STANDARD 99` in the root `CMakeLists.txt`), the firmware uses ESP-IDF's default,
+  `-std=gnu17`. Code in `libs/` builds under both, so a C11 feature that compiles on the
+  board can still fail the simulation and the host tests.
 - C++: the root sets C++17 for the desktop builds, and the exporter and its tests use
   C++20 (`simracing_set_cxx20()` in `cmake/ProjectHelpers.cmake`). The firmware has no
-  C++ today; new firmware C++ is C++20, with RAII where it fits.
+  C++ today; ESP-IDF would compile it as `-std=gnu++2b`. Write it as C++20, with RAII
+  where it fits.
 - `snake_case` for functions and variables (ESP-IDF style); `kPascalCase` for C++ constants.
 
 ## Errors

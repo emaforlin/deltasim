@@ -100,6 +100,7 @@ say why), `SKIP` (deliberately not run this session).
 | L1-3 | Screen navigation                       | Trigger `next_screen_cb` (button/touch per skin)                    | Cycles through all screens in the skin, wraps back to screen 0                                     |
 | L1-4 | Custom skin loads                       | `make sim SKIN=path/to/skin`                                        | Skin loads without falling back to defaults; malformed skin logs a clear error instead of crashing |
 | L1-5 | Render cache doesn't redundantly redraw | Inspect logs/CPU while values are static (e.g. neutral, stationary) | No repeated redraw of unchanged label text (per `render_engine`'s change-detection)                |
+| L1-6 | Skin reload hotkey (F5)                 | Edit the active skin's `skin.json`, press F5 in the window          | Edits appear; still on the same skin, screen 0 ([skin switching](../architecture/skin-switch.md))  |
 
 ### L2 — Simulation, real serial framing
 
@@ -191,10 +192,12 @@ Setup: `tools/make_hwtest_skins.ps1 -Destination <sd>:\skins` writes `test_skin`
 `reload`, `screen <n>`, `backlight off`) or the GUI. Below, `default` stands for
 whichever skin is active at the start.
 
-The dash logs on UART0, the port the exporter holds, so `idf.py monitor` cannot run
-alongside the console. Check the outcomes on screen, and run the cases that read the
-log (L4s-14, L4s-16) with the monitor attached and commands sent another way. A harness
-that owns the port (the planned HIL tests) would remove that split.
+The dash logs on UART0, which is also its telemetry port: the exporter, its console and
+its GUI all hold that port, and `idf.py monitor` cannot open it at the same time. Until a
+harness owns the port, sends the commands and reads the log (the planned HIL tests),
+check the outcomes on screen and treat the "logged" parts as unverified. L4s-13 and
+L4s-15 need the switch log line, so they are `BLOCKED`. L4s-14 can be timed with a
+stopwatch instead; say so in the report.
 
 | ID     | Given                                            | When                                       | Expected result                                                                                                     |
 | ------ | ------------------------------------------------ | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
@@ -206,14 +209,13 @@ that owns the port (the planned HIL tests) would remove that split.
 | L4s-6  | `default` active                                 | `skin ../../etc`                           | Rejected by name validation. Nothing touched.                                                                       |
 | L4s-7  | `default` active, on screen 2                    | `skin dark` and `screen 1` back to back    | Ends on `dark`, screen 1.                                                                                           |
 | L4s-8  | `dark` active                                    | `skin dark`                                | No-op, logged. No backlight flash.                                                                                  |
-| L4s-9  | Simulation, editing `dark/skin.json`             | F5 in the window                           | Edits appear. Still on `dark`, screen 0.                                                                            |
-| L4s-10 | `.active` names a skin deleted from the SD       | Boot                                       | Falls back to the configured default, then the first valid skin, then the error screen.                             |
-| L4s-11 | No SD card                                       | Boot                                       | Error screen "No SD card". Reinserting needs a reboot (no hot-mount).                                               |
-| L4s-12 | Backlight turned off by the host                 | `skin dark`                                | Switch completes and the backlight stays off.                                                                       |
-| L4s-13 | Telemetry streaming at full rate                 | `skin dark`, `skin default`                | No persistent tearing or shift after the switch.                                                                    |
-| L4s-14 | Monitor attached                                 | 50 × `skin dark` / `skin default`          | PSRAM free and largest free block in the switch log line stabilise.                                                 |
-| L4s-15 | —                                                | `skin dark` (the largest test skin)        | Done in under 3 s.                                                                                                  |
-| L4s-16 | Monitor attached                                 | Any switch                                 | The switch log line shows result, duration and heap before/after.                                                   |
+| L4s-9  | `.active` names a skin deleted from the SD       | Boot                                       | Falls back to the configured default, then the first valid skin, then the error screen.                             |
+| L4s-10 | No SD card                                       | Boot                                       | Error screen "No SD card". Reinserting needs a reboot (no hot-mount).                                               |
+| L4s-11 | Backlight turned off by the host                 | `skin dark`                                | Switch completes and the backlight stays off.                                                                       |
+| L4s-12 | Telemetry streaming at full rate                 | `skin dark`, `skin default`                | No persistent tearing or shift after the switch.                                                                    |
+| L4s-13 | Monitor attached                                 | 50 × `skin dark` / `skin default`          | PSRAM free and largest free block in the switch log line stabilise.                                                 |
+| L4s-14 | —                                                | `skin dark` (the largest test skin)        | Done in under 3 s (log duration).                                                                                   |
+| L4s-15 | Monitor attached                                 | Any switch                                 | The switch log line shows result, duration and heap before/after.                                                   |
 
 ## 3. Reporting
 
