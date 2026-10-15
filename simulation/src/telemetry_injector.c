@@ -24,7 +24,7 @@
 /* ── Packet builder ───────────────────────────────────────────────────── */
 
 static void inject_packet(uint8_t type, const void *payload, uint8_t len) {
-	uint8_t frame[TELEMETRY_HEADER_SIZE + TELEMETRY_MAX_PAYLOAD + TELEMETRY_CRC_SIZE];
+	uint8_t frame[TELEMETRY_MAX_FRAME_SIZE];
 
 	frame[0] = TELEMETRY_START_BYTE_1;
 	frame[1] = TELEMETRY_START_BYTE_2;

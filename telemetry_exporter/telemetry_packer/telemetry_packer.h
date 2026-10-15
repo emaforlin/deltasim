@@ -14,10 +14,6 @@
 #include "core/normalized_telemetry.h"
 #include "telemetry_protocol.h"
 
-/* Maximum size of a fully framed packet:
-   HEADER(4) + MAX_PAYLOAD(64) + CRC(1) = 69                                */
-#define TELEMETRY_MAX_FRAME_SIZE (TELEMETRY_HEADER_SIZE + TELEMETRY_MAX_PAYLOAD + TELEMETRY_CRC_SIZE)
-
 /* ── Curation + Preprocessing ────────────────────────────────────────────── */
 
 telemetry_powertrain_t CuratePowertrain(const NormalizedTelemetry& t);
