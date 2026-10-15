@@ -146,6 +146,10 @@ add_host_test(test_iracing_provider exporter/test_iracing_provider.cpp iracing_p
 # and dash halves of the protocol are checked against each other.
 add_host_test(test_telemetry_packer exporter/test_telemetry_packer.cpp telemetry_packer SimRacing::Telemetry)
 
+# telemetry_exporter: .trec recordings. Written by the exporter's Recorder, read
+# back with the reader tools/telemetry_replay uses (libs/protocol/trec_format.h).
+add_host_test(test_trec_format exporter/test_trec_format.cpp recorder)
+
 # telemetry_exporter: stdin console. The tests pack what it parses and feed that
 # to the firmware's consumer: console line in, dash command out.
 add_host_test(test_console_commands exporter/test_console_commands.cpp
