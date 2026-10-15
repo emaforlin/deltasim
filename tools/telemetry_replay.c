@@ -11,7 +11,7 @@
  *   ./build/bin/telemetry_replay session.trec /dev/pts/4 &
  *   make sim SERIAL=/dev/pts/3
  *
- * See docs/e2e-test-plan.md (L2/L3) for the full workflow. This tool does
+ * See docs/guides/e2e-test-plan.md (L2/L3) for the full workflow. This tool does
  * not configure termios on the target device, same as telemetry_injector.c
  * — point it at a pty, or a hardware tty you've already put in raw mode
  * (e.g. `stty -F /dev/ttyUSB0 raw 115200`).

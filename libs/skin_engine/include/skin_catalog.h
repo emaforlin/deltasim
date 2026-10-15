@@ -10,7 +10,7 @@
  * Pure C: stdio, dirent and stat only. No LVGL, no FreeRTOS, so it builds and
  * is unit-tested on the host (tests/skin_engine/test_skin_catalog.c).
  *
- * See docs/skin-switch/TECHNICAL_SPEC.md §3.1.
+ * See docs/architecture/skin-switch.md (Names, .active and boot).
  */
 
 #ifndef SKIN_CATALOG_H

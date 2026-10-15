@@ -34,7 +34,7 @@ void dash_app_init(dash_app_t *app, skin_engine_t *skin, render_engine_t *render
  * broken JSON never gets here and never touches the screen. From here on the
  * old skin will be torn down; before_commit is the platform's chance to hide
  * that (the firmware blanks the backlight, because the SD reads into PSRAM
- * contend with the RGB DMA — docs/lcd-boot-investigation.md).
+ * contend with the RGB DMA — docs/investigations/lcd-boot-investigation.md).
  *
  * @param persist_name  Name to record in .active on success; NULL for RELOAD. */
 static void commit_skin_switch(dash_app_t *app, const char *what, skin_staged_t *staged, bool force,

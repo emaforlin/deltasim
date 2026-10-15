@@ -1,3 +1,7 @@
+# Firmware: fw/build/compile_commands.json comes from idf.py and the Xtensa GCC.
+# Its GCC codegen flags (-mlongcalls, -fstrict-volatile-bitfields, ...) are removed before
+# clangd parses. Why is not recorded: the root .clangd says esp-clang accepts them.
+# The repo-wide notes are in the root .clangd.
 CompileFlags:
   Remove: [-m*, -f*]
   CompilationDatabase: build

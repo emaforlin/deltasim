@@ -113,7 +113,7 @@ bool ExporterSession::Start(const ExporterConfig& config) {
     // Captures every packet the exporter builds, independent of whether a
     // dashboard is connected over serial, so a real driving session can be
     // replayed later (tools/telemetry_replay.c) for E2E tests without needing the
-    // game running every time. See docs/e2e-test-plan.md.
+    // game running every time. See docs/guides/e2e-test-plan.md.
     if (!config.record_path.empty()) {
         m_recorder = std::make_unique<Recorder>(config.record_path.c_str());
         if (!m_recorder->isOpen()) {

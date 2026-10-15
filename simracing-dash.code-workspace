@@ -23,6 +23,13 @@
         },
         "problems.autoReveal": false,
         "idf.projectPath": "${workspaceFolder:Firmware ESP32}",
+        "idf.customExtraVars": {
+            "IDF_TARGET": "esp32s3"
+        },
+        "idf.openOcdConfigs": [
+            "board/esp32s3-builtin.cfg"
+        ],
+        "idf.flashType": "UART",
         "makefile.configureOnOpen": true
     }
 }

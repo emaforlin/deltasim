@@ -68,7 +68,9 @@ venv/
 .venv/
 env/
 
-# Language Servers
+# Editor and language servers. VS Code settings shared by everyone live in
+# simracing-dash.code-workspace; machine paths go in User settings.
+.vscode/
 .clangd/
 .ccls-cache/
 compile_commands.json

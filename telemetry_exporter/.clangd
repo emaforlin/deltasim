@@ -1,3 +1,6 @@
+# Exporter: a Windows program built with MinGW, so clangd needs the MinGW target
+# to pick the right headers and macros even when it runs on Linux.
+# The repo-wide notes are in the root .clangd.
 CompileFlags:
   Add: [--target=x86_64-w64-mingw32]
   # The exporter preset's build tree (cmake --preset exporter).

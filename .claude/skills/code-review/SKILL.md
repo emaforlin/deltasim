@@ -57,8 +57,9 @@ here. If asked, say so and run this review at `max`.
   0", "the consumer dedupes by (COMMAND, SEQ)") into a second list and verify each against code.
   Claims in sections marked *done*, *no change needed* or *out of scope* deserve the most
   scrutiny: the change may remove what they depend on.
-- Read the design docs the change touches: `docs/skin-switch/`, `docs/shared-libs/`,
-  `docs/lcd-boot-investigation.md`, `docs/adding-a-widget-type.md`, `docs/e2e-test-plan.md`.
+- Read the docs the change touches (`docs/README.md` lists them): `docs/architecture/`,
+  `docs/investigations/lcd-boot-investigation.md`, `docs/guides/adding-a-widget-type.md`,
+  `docs/guides/e2e-test-plan.md`. Specs live in the issue, not in `docs/`.
 - Read the conventions: the root `CLAUDE.md`, `telemetry_exporter/CLAUDE.md`,
   `simulation/README.md`, `telemetry_exporter/providers/README.md`. **Treat them as claims, not
   ground truth**: several have drifted from the code (see the traps file). Where a doc and the
@@ -134,7 +135,7 @@ the compiler checks:
 |---|---|
 | Protocol struct field, packet type, opcode | the field / enum name in `telemetry_exporter/` and `tests/`, and the `sizeof` assumptions |
 | Telemetry field name used by skins | the `"group.field"` string in `render_formatters.c`, `simulation/assets/*/skin.json`, `docs/` |
-| `skin.json` key or widget type | `skin_parser.c`, every `skin.json` under `simulation/assets/`, `docs/adding-a-widget-type.md` |
+| `skin.json` key or widget type | `skin_parser.c`, every `skin.json` under `simulation/assets/`, `docs/guides/adding-a-widget-type.md` |
 | Kconfig symbol | `CONFIG_<NAME>` in code, `fw/sdkconfig.defaults`, the desktop default in `esp_compat` or the library's CMake |
 | Moved or renamed file / directory | the old path in every `CMakeLists.txt`, `cmake/*.cmake`, `.github/workflows/ci.yaml`, `Makefile`, `CLAUDE.md`, READMEs, `*.code-workspace` |
 | Console command or `--flag` | `console_commands.cpp`, `main.cpp`, the GUI, `telemetry_exporter/CLAUDE.md`, `docs/` |
@@ -206,7 +207,7 @@ cmake --preset exporter && cmake --build --preset exporter   # when telemetry_ex
 - **Was each behavioural change seen red?** For a new guard or fix: revert it locally, confirm a
   test fails, restore. A test never seen failing proves nothing. If you cannot do it, ask the author.
 - Hardware behaviour (tearing, timing, touch, SD) is never verified by host tests. If the change
-  touches it, "Not verified" names the on-device check that would settle it (`docs/e2e-test-plan.md`).
+  touches it, "Not verified" names the on-device check that would settle it (`docs/guides/e2e-test-plan.md`).
 
 ### 8. Write the review
 

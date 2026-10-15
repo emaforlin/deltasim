@@ -1,6 +1,6 @@
 # E2E Test Report — YYYY-MM-DD
 
-See [`docs/e2e-test-plan.md`](../e2e-test-plan.md) for test case definitions.
+See [`docs/guides/e2e-test-plan.md`](../guides/e2e-test-plan.md) for test case definitions.
 
 ## Session info
 

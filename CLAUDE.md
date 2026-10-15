@@ -61,12 +61,12 @@ These libraries have dual-mode CMakeLists that detect `IDF_PATH` to work under b
 
 ### Data flow (firmware)
 ```
-UART (Core 0)  ──bytes──▸  telemetry_consumer  ──snapshot──▸  render_engine (Core 1)  ──▸  LVGL labels
-                                   └──commands──▸  dash_app  ──▸  skin_engine / board hooks
+uart_rx task (Core 1)  ──bytes──▸  telemetry_consumer  ──snapshot──▸  render task (Core 0): render_engine  ──▸  LVGL task (Core 1)
+                                           └──commands──▸  render task: dash_app  ──▸  skin_engine / board hooks
 ```
 - **telemetry_consumer** — byte-by-byte state-machine parser. Platform-abstracted: uses FreeRTOS semaphores on ESP32, pthreads on desktop.
 - **render_engine** — binds telemetry fields to LVGL widgets via formatter functions and `offsetof`-based field selection. Only re-renders when the formatted text actually changes (cache comparison).
-- **skin_engine** — loads dashboard layouts (`skin.json` plus fonts and images) at runtime from a *skins root*: `CONFIG_SKIN_ENGINE_ROOT` on the SD card (default `/sdcard/skins`), `simulation/assets` in the simulation. A skin is addressed by its directory name; `skin_catalog` validates names, resolves paths and picks the boot skin (`<root>/.active`, then `CONFIG_SKIN_ENGINE_DEFAULT_SKIN`, then the first skin found). Switching (`SET_SKIN <name>`, `RELOAD_SKIN`) is two-phase: `skin_engine_stage()` parses and validates with no LVGL, then `skin_engine_commit()` runs under the LVGL lock, unloads the old skin, loads the new one, rolls back on failure and shows a built-in error screen if the rollback fails too. A successful `SET_SKIN` is persisted to `.active`. Design: `docs/skin-switch/`.
+- **skin_engine** — loads dashboard layouts (`skin.json` plus fonts and images) at runtime from a *skins root*: `CONFIG_SKIN_ENGINE_ROOT` on the SD card (default `/sdcard/skins`), `simulation/assets` in the simulation (`make sim` passes it as `--skins-root`; the binary alone defaults to `./assets`). A skin is addressed by its directory name; `skin_catalog` validates names, resolves paths and picks the boot skin (`<root>/.active`, then `CONFIG_SKIN_ENGINE_DEFAULT_SKIN`, then the first skin found). Switching (`SET_SKIN <name>`, `RELOAD_SKIN`) is two-phase: `skin_engine_stage()` parses and validates with no LVGL, then `skin_engine_commit()` runs under the LVGL lock, unloads the old skin, loads the new one, rolls back on failure and shows a built-in error screen if the rollback fails too. A successful `SET_SKIN` is persisted to `.active`. Design: `docs/architecture/skin-switch.md`.
 - **dash_app** — executes system commands, once for both platforms: `dash_app_dispatch()` checks arguments, wraps screens, and runs the whole skin switch (stage → is-current → commit → refresh → persist `.active`). The render loop calls it under the LVGL lock. Platform actions come in as nullable `dash_app_hooks_t`: the firmware blanks the backlight around a commit and sets its resync flag, drives `SET_BACKLIGHT` and `REBOOT`; the simulation passes no hooks. A new opcode is one edit, in `libs/dash_app/dash_app.c`, with its test in `tests/dash_app/`.
 
 ### Telemetry protocol
@@ -75,13 +75,12 @@ Binary packet format over serial: `[0xAA 0x55] [TYPE] [LEN] [PAYLOAD] [CRC8]`. P
 ### Target hardware
 ESP32-S3 with octal SPIRAM, 16MB flash, RGB LCD (1024x600), GT911 touch controller, I2C IO expander. Config in `fw/sdkconfig.defaults`.
 
+## Documentation
+
+`docs/` holds only how the system works today (`docs/README.md` is the index). Functional and technical specs for a change go in its GitHub issue, not in `docs/`; once it lands, what stays true moves into `docs/architecture/`.
+
 ## Coding Conventions
 
-- C99 for C files, C++17 for simulation CMake (C++20 for ESP-IDF C++ files per project rules).
-- `snake_case` for functions and variables (ESP-IDF convention).
-- Every ESP-IDF API call must be checked via `ESP_ERROR_CHECK()` or explicit `esp_err_t` handling.
-- Use `ESP_LOGx(TAG, ...)` for logging on ESP32 — never `printf`. Define a static `TAG` per file.
-- Use `xTaskCreatePinnedToCore()` — always specify the target CPU core.
-- Use `vTaskDelay(pdMS_TO_TICKS(ms))` — never busy-wait or `usleep` in firmware.
-- Prefer static allocation; use `heap_caps_malloc()` for DMA/peripheral buffers. RAII in C++ where feasible.
-- All source files must be registered in `idf_component_register` within their component's `CMakeLists.txt`.
+The ESP-IDF and C rules for `fw/` and `libs/` live in `docs/guides/esp-idf-rules.md`, imported here:
+
+@docs/guides/esp-idf-rules.md

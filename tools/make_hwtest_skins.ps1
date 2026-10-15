@@ -1,14 +1,14 @@
 <#
 .SYNOPSIS
     Writes the skins used by the skin-switch hardware checklist
-    (docs/skin-switch/FUNCTIONAL_SPEC.md §7) into a skins root, e.g. the SD card.
+    (the L4s cases in docs/guides/e2e-test-plan.md) into a skins root, e.g. the SD card.
 
 .DESCRIPTION
     Creates, under -Destination:
       test_skin   copy of simulation/assets/test_skin (the default skin)
       dark        valid, two screens, a 230 KB font and an image: the switch target
-      broken      invalid JSON: rejected at staging, nothing touched (S3)
-      halfbroken  valid JSON naming a font that is not there: rolls back (S4, S5)
+      broken      invalid JSON: rejected at staging, nothing touched (L4s-3)
+      halfbroken  valid JSON naming a font that is not there: rolls back (L4s-4, L4s-5)
 
     Existing directories with those names are replaced. Nothing else under
     -Destination is touched, including .active.

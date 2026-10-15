@@ -100,7 +100,7 @@ typedef struct {
  *   skin_engine_commit()  tear down, load assets, build. LVGL lock held.
  *
  * skin_engine_switch() / skin_engine_reload() chain the two for callers with
- * nothing to do in between. See docs/skin-switch/TECHNICAL_SPEC.md §3.2.
+ * nothing to do in between. See docs/architecture/skin-switch.md.
  */
 
 /** A parsed skin that has not been built yet. Owned by the caller until

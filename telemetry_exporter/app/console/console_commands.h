@@ -4,7 +4,7 @@
  *
  * On Windows a COM port is exclusive, so while the exporter streams no other
  * process can reach the dash. The console is the host-side trigger for skin
- * and screen switching (FR-17, docs/skin-switch/TECHNICAL_SPEC.md §3.6):
+ * and screen switching (docs/architecture/skin-switch.md):
  *
  *   skin <name>   SET_SKIN       screen <n>    SET_SCREEN
  *   reload        RELOAD_SKIN    next / prev   CYCLE_SCREEN +1 / -1
