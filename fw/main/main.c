@@ -202,7 +202,7 @@ static void hook_reboot(void *user) {
  *
  * Tearing the old skin down means SD reads into PSRAM while the RGB DMA
  * streams from it — the contention behind the boot-time tearing
- * (docs/lcd-boot-investigation.md). So this mirrors boot: backlight off now,
+ * (docs/investigations/lcd-boot-investigation.md). So this mirrors boot: backlight off now,
  * and the render loop does the 200 ms settle + waveshare_rgb_lcd_restart() +
  * backlight restore once it has released the LVGL lock.
  *

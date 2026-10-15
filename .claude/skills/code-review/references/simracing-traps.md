@@ -45,7 +45,7 @@ switches the backlight directly can expose a not-yet-resynced, torn panel.
 ## PSRAM, SD and the RGB panel
 
 **SD reads into PSRAM while the RGB DMA streams from PSRAM cause tearing and boot failures.**
-Root-caused in `docs/lcd-boot-investigation.md` (PSRAM bandwidth is shared between EDMA and CPU)
+Root-caused in `docs/investigations/lcd-boot-investigation.md` (PSRAM bandwidth is shared between EDMA and CPU)
 and fixed across PRs #25 and #44. The mitigations that must stay intact:
 
 - Boot does all SD I/O (catalog, `skin_engine_load_assets`) **before** `waveshare_esp32_s3_rgb_lcd_init`.
@@ -161,4 +161,4 @@ build the GUI.
   old for the exporter's C++20.
 - `sim-test-asan` needs libasan; it runs in CI (Linux), not with this MinGW toolchain.
 - Hardware behaviour (tearing, touch, SD timing, backlight) can only be verified on the device;
-  `docs/e2e-test-plan.md` lists the manual checks.
+  `docs/guides/e2e-test-plan.md` lists the manual checks.

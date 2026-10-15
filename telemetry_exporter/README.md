@@ -43,7 +43,7 @@ telemetry_exporter [--port <COMn>] [--game acc|iracing] [--record <path.trec>] [
 - `--game` — which simulator to read from. Omit it to autodetect whichever one is
   already running.
 - `--record` — capture every packet built to a file, replayable with
-  `tools/telemetry_replay`. See `docs/e2e-test-plan.md`.
+  `tools/telemetry_replay`. See `docs/guides/e2e-test-plan.md`.
 - `--dump-vars` — print iRacing's telemetry variable table and exit. iRacing's
   variable set depends on the car, so this is how you check what a given car
   publishes.

@@ -66,7 +66,7 @@ UART (Core 0)  ──bytes──▸  telemetry_consumer  ──snapshot──▸
 ```
 - **telemetry_consumer** — byte-by-byte state-machine parser. Platform-abstracted: uses FreeRTOS semaphores on ESP32, pthreads on desktop.
 - **render_engine** — binds telemetry fields to LVGL widgets via formatter functions and `offsetof`-based field selection. Only re-renders when the formatted text actually changes (cache comparison).
-- **skin_engine** — loads dashboard layouts (`skin.json` plus fonts and images) at runtime from a *skins root*: `CONFIG_SKIN_ENGINE_ROOT` on the SD card (default `/sdcard/skins`), `simulation/assets` in the simulation. A skin is addressed by its directory name; `skin_catalog` validates names, resolves paths and picks the boot skin (`<root>/.active`, then `CONFIG_SKIN_ENGINE_DEFAULT_SKIN`, then the first skin found). Switching (`SET_SKIN <name>`, `RELOAD_SKIN`) is two-phase: `skin_engine_stage()` parses and validates with no LVGL, then `skin_engine_commit()` runs under the LVGL lock, unloads the old skin, loads the new one, rolls back on failure and shows a built-in error screen if the rollback fails too. A successful `SET_SKIN` is persisted to `.active`. Design: `docs/skin-switch/`.
+- **skin_engine** — loads dashboard layouts (`skin.json` plus fonts and images) at runtime from a *skins root*: `CONFIG_SKIN_ENGINE_ROOT` on the SD card (default `/sdcard/skins`), `simulation/assets` in the simulation. A skin is addressed by its directory name; `skin_catalog` validates names, resolves paths and picks the boot skin (`<root>/.active`, then `CONFIG_SKIN_ENGINE_DEFAULT_SKIN`, then the first skin found). Switching (`SET_SKIN <name>`, `RELOAD_SKIN`) is two-phase: `skin_engine_stage()` parses and validates with no LVGL, then `skin_engine_commit()` runs under the LVGL lock, unloads the old skin, loads the new one, rolls back on failure and shows a built-in error screen if the rollback fails too. A successful `SET_SKIN` is persisted to `.active`. Design: `docs/architecture/skin-switch.md`.
 - **dash_app** — executes system commands, once for both platforms: `dash_app_dispatch()` checks arguments, wraps screens, and runs the whole skin switch (stage → is-current → commit → refresh → persist `.active`). The render loop calls it under the LVGL lock. Platform actions come in as nullable `dash_app_hooks_t`: the firmware blanks the backlight around a commit and sets its resync flag, drives `SET_BACKLIGHT` and `REBOOT`; the simulation passes no hooks. A new opcode is one edit, in `libs/dash_app/dash_app.c`, with its test in `tests/dash_app/`.
 
 ### Telemetry protocol
@@ -74,6 +74,10 @@ Binary packet format over serial: `[0xAA 0x55] [TYPE] [LEN] [PAYLOAD] [CRC8]`. P
 
 ### Target hardware
 ESP32-S3 with octal SPIRAM, 16MB flash, RGB LCD (1024x600), GT911 touch controller, I2C IO expander. Config in `fw/sdkconfig.defaults`.
+
+## Documentation
+
+`docs/` holds only how the system works today (`docs/README.md` is the index). Functional and technical specs for a change go in its GitHub issue, not in `docs/`; once it lands, what stays true moves into `docs/architecture/`.
 
 ## Coding Conventions
 

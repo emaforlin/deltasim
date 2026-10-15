@@ -181,9 +181,43 @@ via USB-UART to the Windows machine running the exporter, ACC session active.
 | L4-8 | SD card skin load alongside telemetry | Boot with a custom skin on SD card while telemetry is live     | Skin loads correctly and telemetry still binds to the custom widgets                                                           |
 | L4-9 | Power-cycle recovery                  | Power-cycle the board mid-session (ACC still running)          | Board comes back up and telemetry resumes without needing exporter/game restart                                                |
 
+### L4s — Skin switching on hardware
+
+How the switch works: [architecture/skin-switch.md](../architecture/skin-switch.md).
+
+Setup: `tools/make_hwtest_skins.ps1 -Destination <sd>:\skins` writes `test_skin`,
+`dark` (valid, two screens, a 230 KB font and an image), `broken` (invalid JSON) and
+`halfbroken` (a missing font). Commands go through the exporter console (`skin <name>`,
+`reload`, `screen <n>`, `backlight off`) or the GUI. Below, `default` stands for
+whichever skin is active at the start.
+
+The dash logs on UART0, the port the exporter holds, so `idf.py monitor` cannot run
+alongside the console. Check the outcomes on screen, and run the cases that read the
+log (L4s-14, L4s-16) with the monitor attached and commands sent another way. A harness
+that owns the port (the planned HIL tests) would remove that split.
+
+| ID     | Given                                            | When                                       | Expected result                                                                                                     |
+| ------ | ------------------------------------------------ | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| L4s-1  | `default` active, `dark` valid on SD             | `skin dark`                                | Backlight off, then on showing `dark`, screen 0, with current values. `dark` is persisted (`.active`).              |
+| L4s-2  | `default` active                                 | `skin nope` (no such dir)                  | Warning logged. `default` stays with no flicker. `.active` unchanged.                                               |
+| L4s-3  | `default` active                                 | `skin broken`                              | Same as L4s-2: rejected at staging.                                                                                 |
+| L4s-4  | `default` active                                 | `skin halfbroken`                          | Brief blackout, then `default` is back (rollback). Error logged. `.active` unchanged.                               |
+| L4s-5  | As L4s-4, SD card pulled mid-switch              | `skin halfbroken`                          | Rollback fails: error screen with a reason. After reinserting, `skin default` recovers.                             |
+| L4s-6  | `default` active                                 | `skin ../../etc`                           | Rejected by name validation. Nothing touched.                                                                       |
+| L4s-7  | `default` active, on screen 2                    | `skin dark` and `screen 1` back to back    | Ends on `dark`, screen 1.                                                                                           |
+| L4s-8  | `dark` active                                    | `skin dark`                                | No-op, logged. No backlight flash.                                                                                  |
+| L4s-9  | Simulation, editing `dark/skin.json`             | F5 in the window                           | Edits appear. Still on `dark`, screen 0.                                                                            |
+| L4s-10 | `.active` names a skin deleted from the SD       | Boot                                       | Falls back to the configured default, then the first valid skin, then the error screen.                             |
+| L4s-11 | No SD card                                       | Boot                                       | Error screen "No SD card". Reinserting needs a reboot (no hot-mount).                                               |
+| L4s-12 | Backlight turned off by the host                 | `skin dark`                                | Switch completes and the backlight stays off.                                                                       |
+| L4s-13 | Telemetry streaming at full rate                 | `skin dark`, `skin default`                | No persistent tearing or shift after the switch.                                                                    |
+| L4s-14 | Monitor attached                                 | 50 × `skin dark` / `skin default`          | PSRAM free and largest free block in the switch log line stabilise.                                                 |
+| L4s-15 | —                                                | `skin dark` (the largest test skin)        | Done in under 3 s.                                                                                                  |
+| L4s-16 | Monitor attached                                 | Any switch                                 | The switch log line shows result, duration and heap before/after.                                                   |
+
 ## 3. Reporting
 
-Use [`docs/test-reports/TEMPLATE.md`](test-reports/TEMPLATE.md) for each
+Use [`docs/test-reports/TEMPLATE.md`](../test-reports/TEMPLATE.md) for each
 session. Copy it to `docs/test-reports/YYYY-MM-DD-<short-label>.md`
 (e.g. `2026-07-12-post-normalized-fields.md`), fill in the header and the
 table rows for whichever levels/test IDs you ran, and commit it. Keeping

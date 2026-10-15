@@ -35,7 +35,7 @@ void PrintUsage() {
                  "  --game    Which simulator to read from. Omit to autodetect: the first\n"
                  "            one whose shared memory is available wins.\n"
                  "  --record  Capture every packet built to a .trec file, replayable with\n"
-                 "            tools/telemetry_replay (see docs/e2e-test-plan.md).\n"
+                 "            tools/telemetry_replay (see docs/guides/e2e-test-plan.md).\n"
                  "  --dump-vars\n"
                  "            Print iRacing's telemetry variable table and exit. The set of\n"
                  "            variables depends on the car, so this is how you find out what\n"
