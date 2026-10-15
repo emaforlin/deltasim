@@ -16,10 +16,8 @@
  * — point it at a pty, or a hardware tty you've already put in raw mode
  * (e.g. `stty -F /dev/ttyUSB0 raw 115200`).
  *
- * Recording format (all integers little-endian):
- *   header: "TREC" (4B) + version (1B) + reserved (3B)
- *   entry*: timestamp_ms (u32, relative to first entry) + length (u16)
- *           + raw framed packet bytes (length)
+ * The recording format, and the reader used here, are in
+ * libs/protocol/trec_format.h.
  */
 
 #define _POSIX_C_SOURCE 199309L
@@ -29,7 +27,8 @@
 #include <string.h>
 #include <time.h>
 
-#define MAX_PACKET 512
+#include "telemetry_protocol.h"
+#include "trec_format.h"
 
 static void sleep_ms(uint32_t ms) {
 	struct timespec ts;
@@ -45,30 +44,21 @@ static int replay_once(const char *rec_path, FILE *out, int fast) {
 		return -1;
 	}
 
-	uint8_t header[8];
-	if (fread(header, 1, sizeof(header), in) != sizeof(header) ||
-	    memcmp(header, "TREC", 4) != 0) {
-		fprintf(stderr, "not a valid .trec recording: %s\n", rec_path);
+	if (!trec_read_file_header(in)) {
+		fprintf(stderr, "not a valid .trec recording (or not version %d): %s\n",
+			TREC_FORMAT_VERSION, rec_path);
 		fclose(in);
 		return -1;
 	}
 
 	uint32_t prev_ts = 0;
 	size_t packet_count = 0;
-	uint8_t entry_header[6];
-	uint8_t buf[MAX_PACKET];
+	uint8_t buf[TELEMETRY_MAX_FRAME_SIZE]; /* what the exporter records */
+	uint32_t ts_ms;
+	uint16_t len;
+	trec_read_result_t res;
 
-	while (fread(entry_header, 1, sizeof(entry_header), in) == sizeof(entry_header)) {
-		uint32_t ts_ms;
-		uint16_t len;
-		memcpy(&ts_ms, &entry_header[0], sizeof(ts_ms));
-		memcpy(&len, &entry_header[4], sizeof(len));
-
-		if (len > sizeof(buf) || fread(buf, 1, len, in) != len) {
-			fprintf(stderr, "truncated recording at packet %zu\n", packet_count);
-			break;
-		}
-
+	while ((res = trec_read_entry(in, &ts_ms, buf, sizeof(buf), &len)) == TREC_READ_OK) {
 		if (!fast && ts_ms > prev_ts) {
 			sleep_ms(ts_ms - prev_ts);
 		}
@@ -77,6 +67,13 @@ static int replay_once(const char *rec_path, FILE *out, int fast) {
 		fwrite(buf, 1, len, out);
 		fflush(out);
 		packet_count++;
+	}
+
+	if (res == TREC_READ_CORRUPT) {
+		fprintf(stderr, "corrupt ortruncated recording at packet %zu\n", packet_count);
+	} else if (res == TREC_READ_TOO_LONG) {
+		fprintf(stderr, "packet %zu is %u bytes, larger than any telemetry packet (%d)\n",
+			packet_count, (unsigned)len, TELEMETRY_MAX_FRAME_SIZE);
 	}
 
 	fprintf(stderr, "replayed %zu packets from %s\n", packet_count, rec_path);
