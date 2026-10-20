@@ -30,6 +30,15 @@
             "board/esp32s3-builtin.cfg"
         ],
         "idf.flashType": "UART",
-        "makefile.configureOnOpen": true
+        "makefile.configureOnOpen": true,
+        "[c]": {
+            "editor.defaultFormatter": "llvm-vs-code-extensions.vscode-clangd",
+            "editor.formatOnSave": true
+        },
+        "[cpp]": {
+            "editor.defaultFormatter": "llvm-vs-code-extensions.vscode-clangd",
+            "editor.formatOnSave": true
+        },
+        "editor.formatOnSaveMode": "modificationsIfAvailable"
     }
 }
