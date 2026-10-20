@@ -102,8 +102,8 @@ void TrecPlayer::Due(std::chrono::milliseconds elapsed, uint8_t& next_seq, std::
 
     while (true) {
         if (!m_have_next && !(m_have_next = ReadNext())) {
-            EndOfPass(elapsed);
-            return;  // never two passes in one call
+            if (!m_finished) EndOfPass(elapsed);  // a read error has already finished the replay
+            return;                               // never two passes in one call
         }
         // Due from the start of the pass, not from summed sleeps: no drift. A
         // timestamp that goes backwards is already due and goes out at once.
@@ -122,7 +122,15 @@ void TrecPlayer::Due(std::chrono::milliseconds elapsed, uint8_t& next_seq, std::
 bool TrecPlayer::ReadNext() {
     // Stop at the count Open() found, so playback never reads into a damaged tail.
     if (m_index == m_entries) return false;
-    return trec_read_entry(m_file.get(), &m_next_ts, m_next, sizeof(m_next), &m_next_len) == TREC_READ_OK;
+    if (trec_read_entry(m_file.get(), &m_next_ts, m_next, sizeof(m_next), &m_next_len) == TREC_READ_OK) return true;
+
+    // Open() read this far cleanly, so the file changed since (another writer
+    // truncated or rewrote it) or the read failed. Looping would spin on it.
+    Emit(m_log, LogLevel::kError,
+         m_name + ": packet " + std::to_string(m_index) +
+             " can't be read any more; the file changed since it was opened, or the read failed. Stopping the replay.");
+    Finish(false);
+    return false;
 }
 
 void TrecPlayer::EndOfPass(std::chrono::milliseconds elapsed) {
@@ -137,11 +145,25 @@ void TrecPlayer::EndOfPass(std::chrono::milliseconds elapsed) {
         Emit(m_log, LogLevel::kInfo, "Replay pass " + std::to_string(m_pass) + ".");
         return;
     }
-    if (m_loop) Emit(m_log, LogLevel::kError, m_name + ": cannot rewind; stopping the replay.");
-    m_finished = true;
+    if (m_loop) {
+        Emit(m_log, LogLevel::kError, m_name + ": cannot rewind; stopping the replay.");
+        Finish(false);
+        return;
+    }
     m_position = m_duration;
-    Emit(m_log, LogLevel::kInfo,
-         "Replay finished: " + std::to_string(m_sent) + " packets, " + Seconds(m_duration) + ".");
+    Finish(true);
+}
+
+void TrecPlayer::Finish(bool complete) {
+    m_finished = true;
+    if (complete) {
+        Emit(m_log, LogLevel::kInfo,
+             "Replay finished: " + std::to_string(m_sent) + " packets, " + Seconds(m_duration) + ".");
+    } else {
+        Emit(m_log, LogLevel::kInfo,
+             "Replay stopped: " + std::to_string(m_sent) + " packets, at " + Seconds(m_position) + " of " +
+                 Seconds(m_duration) + ".");
+    }
 }
 
 void TrecPlayer::LogCommand(const CommandResequencer::Result& result) {

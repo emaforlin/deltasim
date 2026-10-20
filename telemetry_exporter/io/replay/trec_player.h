@@ -56,10 +56,16 @@ class TrecPlayer {
         }
     };
 
-    /** Read the next entry into m_next; false once this pass's m_entries are read. */
+    /**
+     * Read the next entry into m_next; false once this pass's m_entries are
+     * read. A read that fails before then logs it and finishes the replay,
+     * looping or not.
+     */
     bool ReadNext();
     /** Rewind for the next pass (loop) or finish. */
     void EndOfPass(std::chrono::milliseconds elapsed);
+    /** Stop for good and log the summary: `complete` when the last pass reached its end. */
+    void Finish(bool complete);
     void LogCommand(const CommandResequencer::Result& result);
 
     std::unique_ptr<FILE, FileCloser> m_file;
