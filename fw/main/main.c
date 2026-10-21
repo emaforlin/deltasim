@@ -14,7 +14,6 @@
 #include "render_formatters.h"
 #include "rgb_lcd_port.h"
 #include "sd.h"
-#include "skin_catalog.h"
 #include "skin_engine.h"
 #include "telemetry_consumer.h"
 #include "telemetry_protocol.h"
@@ -265,37 +264,15 @@ void app_main(void) {
 	static render_engine_t render;
 	render_engine_init(&render);
 
-	/* Pick the boot skin while still in the SD-safe window: .active (the last
-	 * SET_SKIN), then CONFIG_SKIN_ENGINE_DEFAULT_SKIN, then the first skin on
-	 * the card. Whatever fails leaves a message for the error screen, which
-	 * needs LVGL and so is shown after step 5. */
-	static char boot_error[SKIN_DIR_MAX + 64];
-	char boot_dir[SKIN_DIR_MAX] = "";
-	char boot_name[SKIN_CATALOG_NAME_MAX + 1];
-
-	if (!sd_ok) {
-		snprintf(boot_error, sizeof(boot_error), "No SD card");
-	} else if (skin_catalog_select_boot(CONFIG_SKIN_ENGINE_ROOT, CONFIG_SKIN_ENGINE_DEFAULT_SKIN, boot_name) != ESP_OK) {
-		snprintf(boot_error, sizeof(boot_error), "No skin found under\n%s", CONFIG_SKIN_ENGINE_ROOT);
-	} else if (skin_catalog_resolve(CONFIG_SKIN_ENGINE_ROOT, boot_name, boot_dir, sizeof(boot_dir)) != ESP_OK) {
-		snprintf(boot_error, sizeof(boot_error), "Skin path too long:\n%s", boot_name);
-	}
-
-	/* skin_dir is seeded even when loading fails, so a RELOAD_SKIN from the
-	 * error screen retries the same skin. */
+	/* Choose the boot skin and load its assets while still in the SD-safe
+	 * window: .active (the last SET_SKIN), then CONFIG_SKIN_ENGINE_DEFAULT_SKIN,
+	 * then the first skin on the card. A failure leaves its text in the app for
+	 * dash_app_boot_finish(), which needs LVGL and so runs after step 5. */
 	static skin_engine_t skin;
 	/* The board's LVGL port lock, for the library's own skin_engine_load(). This
 	 * file takes the same lock itself around the boot build and the render loop. */
 	static const skin_engine_lock_ops_t lvgl_lock = {.lock = lvgl_port_lock, .unlock = lvgl_port_unlock};
-	ESP_ERROR_CHECK(skin_engine_init(&skin, &render, boot_dir, &lvgl_lock));
-
-	if (boot_dir[0] != '\0') {
-		esp_err_t err = skin_engine_load_assets(&skin);
-		if (err != ESP_OK) {
-			ESP_LOGE(TAG, "Skin asset load failed: %s", esp_err_to_name(err));
-			snprintf(boot_error, sizeof(boot_error), "Skin '%s' failed to load\n(%s)", boot_name, esp_err_to_name(err));
-		}
-	}
+	ESP_ERROR_CHECK(skin_engine_init(&skin, &render, "", &lvgl_lock));
 
 	static fw_dash_t fw;
 	const dash_app_hooks_t hooks = {
@@ -306,6 +283,9 @@ void app_main(void) {
 		.user = &fw,
 	};
 	dash_app_init(&fw.app, &skin, &render, CONFIG_SKIN_ENGINE_ROOT, &hooks);
+
+	const dash_app_boot_opts_t boot = {.storage_ok = sd_ok, .default_skin = CONFIG_SKIN_ENGINE_DEFAULT_SKIN};
+	dash_app_boot_prepare(&fw.app, &boot);
 
 	// 4. Start display and turn off backlight
 	ESP_LOGI(TAG, "Initializing RGB LCD...");
@@ -319,17 +299,7 @@ void app_main(void) {
 	// 6. Hold lock so the LVGL task can't flush empty frames while we build
 	lvgl_port_lock(-1);
 
-	if (skin.desc) {
-		if (skin_engine_build_ui(&skin) != ESP_OK) {
-			ESP_LOGE(TAG, "Skin UI build failed");
-			snprintf(boot_error, sizeof(boot_error), "Skin '%s' failed to build", boot_name);
-		}
-	}
-	/* Nothing on screen otherwise: the panel would come up blank with no hint
-	 * why. A later SET_SKIN / RELOAD_SKIN can still recover from here. */
-	if (!skin.loaded) {
-		skin_engine_show_error(&skin, boot_error[0] ? boot_error : "No skin loaded");
-	}
+	dash_app_boot_finish(&fw.app);
 
 	/* Binding/screen debug overlay — no-op unless CONFIG_RENDER_ENGINE_DEBUG
 	 * is enabled (menuconfig → Component config → Render engine). Created

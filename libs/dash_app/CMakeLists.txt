@@ -1,5 +1,5 @@
-# Dual-mode CMakeLists.txt for dash_app: system-command dispatch, shared by the
-# firmware and the simulation.
+# Dual-mode CMakeLists.txt for dash_app: the boot sequence and system-command
+# dispatch, shared by the firmware and the simulation.
 
 if(DEFINED IDF_PATH)
     idf_component_register(SRCS "dash_app.c"
@@ -8,10 +8,11 @@ if(DEFINED IDF_PATH)
         PRIV_REQUIRES esp_timer
     )
 else()
-    # dash_app_add_library(<name>): dispatch as a library called <name>,
-    # against the skin and render engines' LVGL-free cores. The LVGL half of
-    # those engines (skin_engine_stage/commit/show_screen,
-    # render_engine_refresh_all) is left for the consumer to link: the
+    # dash_app_add_library(<name>): boot and dispatch as a library called
+    # <name>, against the skin and render engines' LVGL-free cores. The LVGL
+    # half of those engines is left for the consumer to link: for boot
+    # skin_engine_stage/load_staged_assets/build_ui/show_error, for dispatch
+    # skin_engine_stage/commit/show_screen and render_engine_refresh_all. The
     # simulation links the real engines below, tests/ links fakes that record
     # each call.
     function(dash_app_add_library name)

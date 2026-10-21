@@ -1,19 +1,21 @@
 /**
  * @file test_dash_app.c
- * @brief Unit tests for dash_app_dispatch(): every system-command opcode,
+ * @brief Unit tests for dash_app: the boot sequence (skin choice, fallbacks,
+ *        error texts) and dash_app_dispatch() — every system-command opcode,
  *        malformed and unknown frames, the screen wrap-around, the skin
  *        switch sequence and its hooks, and when .active is written.
  *
  * The LVGL half of the skin and render engines cannot run here, so this file
  * defines it: the fakes below record each call in one event log, next to the
  * hooks, which is what the ordering tests compare against. skin_catalog is the
- * real one, writing .active into a throwaway skins root under the working
+ * real one, reading and writing a throwaway skins root under the working
  * directory (ctest runs from the build tree), recreated for every test.
  */
 
 #include "dash_app.h"
 #include "skin_catalog.h"
 #include "unity.h"
+#include <dirent.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -96,6 +98,38 @@ int render_engine_refresh_all(render_engine_t *engine) {
 	return 0;
 }
 
+static esp_err_t s_load_err;
+static esp_err_t s_build_err;
+static char s_error_msg[256];
+static int s_desc_sentinel; /* only its address matters: stands for a parsed skin_desc_t */
+
+esp_err_t skin_engine_load_staged_assets(skin_engine_t *engine, skin_staged_t *staged) {
+	record("load:%s", staged->dir);
+	staged->desc = NULL;
+	snprintf(engine->skin_dir, sizeof(engine->skin_dir), "%s", staged->dir);
+	if (s_load_err != ESP_OK) {
+		return s_load_err;
+	}
+	engine->desc = (skin_desc_t *)&s_desc_sentinel;
+	return ESP_OK;
+}
+
+esp_err_t skin_engine_build_ui(skin_engine_t *engine) {
+	record("build");
+	engine->desc = NULL;
+	if (s_build_err != ESP_OK) {
+		return s_build_err;
+	}
+	engine->loaded = true;
+	return ESP_OK;
+}
+
+void skin_engine_show_error(skin_engine_t *engine, const char *msg) {
+	record("error");
+	snprintf(s_error_msg, sizeof(s_error_msg), "%s", msg);
+	engine->fallback_active = true;
+}
+
 /* ── Hooks ──────────────────────────────────────────────────────────────── */
 
 static int s_hook_user; /* only its address matters */
@@ -160,15 +194,51 @@ static void write_active(const char *name) {
 	fclose(f);
 }
 
+/** A skin the catalog accepts: a directory holding a skin.json. The file is
+ *  empty because load_assets is faked and the catalog only checks it exists. */
+static void make_skin(const char *name) {
+	char path[128];
+	snprintf(path, sizeof(path), ROOT "/%s", name);
+	make_dir(path);
+	snprintf(path, sizeof(path), ROOT "/%s/skin.json", name);
+	FILE *f = fopen(path, "w");
+	TEST_ASSERT_NOT_NULL(f);
+	fclose(f);
+}
+
+/** Delete @p path and everything under it; no-op if it is not there. */
+static void remove_tree(const char *path) {
+	DIR *dir = opendir(path);
+	if (dir) {
+		struct dirent *entry;
+		while ((entry = readdir(dir)) != NULL) {
+			if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
+				continue;
+			}
+			char child[512];
+			snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
+			remove_tree(child);
+		}
+		closedir(dir);
+		rmdir(path);
+	} else {
+		unlink(path);
+	}
+}
+
+static void remove_root(void) { remove_tree(ROOT); }
+
 void setUp(void) {
-	unlink(ACTIVE_PATH);
-	rmdir(ROOT);
+	remove_root();
 	make_dir(ROOT);
 
 	s_log[0] = '\0';
 	s_stage_err = ESP_OK;
 	s_commit_result = SKIN_SWITCH_OK;
 	s_discards = 0;
+	s_load_err = ESP_OK;
+	s_build_err = ESP_OK;
+	s_error_msg[0] = '\0';
 
 	memset(&s_skin, 0, sizeof(s_skin));
 	memset(&s_render, 0, sizeof(s_render));
@@ -178,10 +248,7 @@ void setUp(void) {
 	dash_app_init(&s_app, &s_skin, &s_render, ROOT, &k_hooks);
 }
 
-void tearDown(void) {
-	unlink(ACTIVE_PATH);
-	rmdir(ROOT);
-}
+void tearDown(void) { remove_root(); }
 
 /* ── Command builders ───────────────────────────────────────────────────── */
 
@@ -197,6 +264,291 @@ static void dispatch_u8(uint8_t command, uint8_t arg) { dispatch(command, 1, &ar
 
 static void dispatch_set_skin(const char *name) {
 	dispatch(SYS_CMD_SET_SKIN, (uint8_t)strlen(name), (const uint8_t *)name);
+}
+
+/* ── Boot ───────────────────────────────────────────────────────────────── */
+
+/* A zeroed engine, as skin_engine_init() leaves it: no skin_dir, nothing loaded. */
+static void boot_setup(const char *skins_root, const dash_app_hooks_t *hooks) {
+	memset(&s_skin, 0, sizeof(s_skin));
+	dash_app_init(&s_app, &s_skin, &s_render, skins_root, hooks);
+}
+
+static dash_app_boot_opts_t boot_opts(void) {
+	return (dash_app_boot_opts_t){.storage_ok = true, .default_skin = "default"};
+}
+
+static void test_boot_from_active(void) {
+	make_skin("a");
+	make_skin("default");
+	make_skin("zeta");
+	write_active("zeta");
+	boot_setup(ROOT, NULL);
+	dash_app_boot_opts_t opts = boot_opts();
+	TEST_ASSERT_EQUAL_INT(ESP_OK, dash_app_boot_prepare(&s_app, &opts));
+	dash_app_boot_finish(&s_app);
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/zeta,load:" ROOT "/zeta,build", s_log);
+	TEST_ASSERT_EQUAL_STRING(ROOT "/zeta", s_skin.skin_dir);
+	TEST_ASSERT_TRUE(s_skin.loaded);
+	TEST_ASSERT_EQUAL_STRING("", s_app.boot_error);
+}
+
+static void test_boot_from_default_without_active(void) {
+	make_skin("a");
+	make_skin("default");
+	boot_setup(ROOT, NULL);
+	dash_app_boot_opts_t opts = boot_opts();
+	dash_app_boot_prepare(&s_app, &opts);
+	dash_app_boot_finish(&s_app);
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/default,load:" ROOT "/default,build", s_log);
+}
+
+static void test_boot_from_default_when_active_names_a_missing_skin(void) {
+	make_skin("default");
+	write_active("gone");
+	boot_setup(ROOT, NULL);
+	dash_app_boot_opts_t opts = boot_opts();
+	dash_app_boot_prepare(&s_app, &opts);
+	dash_app_boot_finish(&s_app);
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/default,load:" ROOT "/default,build", s_log);
+}
+
+static void test_boot_from_first_skin_alphabetically(void) {
+	make_skin("zeta");
+	make_skin("beta");
+	make_skin("mid");
+	boot_setup(ROOT, NULL);
+	dash_app_boot_opts_t opts = boot_opts();
+	dash_app_boot_prepare(&s_app, &opts);
+	dash_app_boot_finish(&s_app);
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/beta,load:" ROOT "/beta,build", s_log);
+}
+
+static void test_boot_without_default_uses_first_skin(void) {
+	make_skin("beta");
+	boot_setup(ROOT, NULL);
+	dash_app_boot_opts_t opts = {.storage_ok = true};
+	dash_app_boot_prepare(&s_app, &opts);
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/beta,load:" ROOT "/beta", s_log);
+}
+
+static void test_boot_explicit_dir_ignores_active(void) {
+	make_skin("a");
+	make_skin("other");
+	write_active("a");
+	boot_setup(ROOT, NULL);
+	dash_app_boot_opts_t opts = {.storage_ok = true, .default_skin = "a", .explicit_dir = ROOT "/other"};
+	TEST_ASSERT_EQUAL_INT(ESP_OK, dash_app_boot_prepare(&s_app, &opts));
+	dash_app_boot_finish(&s_app);
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/other,load:" ROOT "/other,build", s_log);
+	TEST_ASSERT_EQUAL_STRING("other", s_app.boot_name);
+}
+
+static void test_boot_explicit_dir_is_not_checked_against_the_catalog(void) {
+	boot_setup(ROOT, NULL); /* no skins on disk at all: load_assets decides */
+	dash_app_boot_opts_t opts = {.storage_ok = true, .explicit_dir = "elsewhere\\mine\\"};
+	TEST_ASSERT_EQUAL_INT(ESP_OK, dash_app_boot_prepare(&s_app, &opts));
+	TEST_ASSERT_EQUAL_STRING("stage:elsewhere\\mine\\,load:elsewhere\\mine\\", s_log);
+	TEST_ASSERT_EQUAL_STRING("mine", s_app.boot_name);
+}
+
+static void test_boot_prepare_loads_and_only_finish_builds(void) {
+	make_skin("a");
+	boot_setup(ROOT, NULL);
+	dash_app_boot_opts_t opts = boot_opts();
+	dash_app_boot_prepare(&s_app, &opts);
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/a,load:" ROOT "/a", s_log);
+	TEST_ASSERT_FALSE(s_skin.loaded);
+	dash_app_boot_finish(&s_app);
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/a,load:" ROOT "/a,build", s_log);
+	TEST_ASSERT_TRUE(s_skin.loaded);
+}
+
+static void test_boot_without_storage_reads_nothing(void) {
+	make_skin("a");
+	boot_setup(ROOT, NULL);
+	dash_app_boot_opts_t opts = {.storage_ok = false, .default_skin = "a"};
+	TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_STATE, dash_app_boot_prepare(&s_app, &opts));
+	dash_app_boot_finish(&s_app);
+	TEST_ASSERT_EQUAL_STRING("error", s_log);
+	TEST_ASSERT_EQUAL_STRING("No SD card", s_error_msg);
+	TEST_ASSERT_EQUAL_STRING("", s_skin.skin_dir);
+}
+
+static void test_boot_no_skin_found(void) {
+	boot_setup(ROOT, NULL);
+	dash_app_boot_opts_t opts = boot_opts();
+	TEST_ASSERT_EQUAL_INT(ESP_ERR_NOT_FOUND, dash_app_boot_prepare(&s_app, &opts));
+	dash_app_boot_finish(&s_app);
+	TEST_ASSERT_EQUAL_STRING("error", s_log);
+	TEST_ASSERT_EQUAL_STRING("No skin found under\n" ROOT, s_error_msg);
+	TEST_ASSERT_EQUAL_STRING("", s_skin.skin_dir);
+}
+
+static void test_boot_explicit_dir_too_long(void) {
+	char dir[SKIN_DIR_MAX + 1];
+	memset(dir, 'x', SKIN_DIR_MAX);
+	dir[SKIN_DIR_MAX] = '\0';
+	boot_setup(ROOT, NULL);
+	dash_app_boot_opts_t opts = {.storage_ok = true, .explicit_dir = dir};
+	TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_SIZE, dash_app_boot_prepare(&s_app, &opts));
+	dash_app_boot_finish(&s_app);
+	TEST_ASSERT_EQUAL_STRING("error", s_log);
+	char expected[SKIN_DIR_MAX + 32];
+	snprintf(expected, sizeof(expected), "Skin path too long:\n%s", dir);
+	TEST_ASSERT_EQUAL_STRING(expected, s_error_msg);
+	TEST_ASSERT_EQUAL_STRING("", s_skin.skin_dir);
+}
+
+/* One char shorter than the limit still fits. */
+static void test_boot_explicit_dir_at_the_limit_fits(void) {
+	char dir[SKIN_DIR_MAX];
+	memset(dir, 'x', SKIN_DIR_MAX - 1);
+	dir[SKIN_DIR_MAX - 1] = '\0';
+	boot_setup(ROOT, NULL);
+	dash_app_boot_opts_t opts = {.storage_ok = true, .explicit_dir = dir};
+	TEST_ASSERT_EQUAL_INT(ESP_OK, dash_app_boot_prepare(&s_app, &opts));
+	TEST_ASSERT_EQUAL_STRING(dir, s_skin.skin_dir);
+}
+
+/* The catalog reads paths up to 256 bytes, the engine only SKIN_DIR_MAX: a
+ * root in between finds its skin and then cannot hand the path over. */
+static void test_boot_catalog_path_too_long(void) {
+	static char root[256];
+	snprintf(root, sizeof(root), ROOT);
+	const int widths[] = {50, 50, 7};
+	for (size_t i = 0; i < sizeof(widths) / sizeof(widths[0]); i++) {
+		size_t len = strlen(root);
+		root[len] = '/';
+		memset(root + len + 1, 'd', widths[i]);
+		root[len + 1 + widths[i]] = '\0';
+		make_dir(root);
+	}
+	TEST_ASSERT_GREATER_OR_EQUAL(SKIN_DIR_MAX - 2, (int)strlen(root));
+	char path[300];
+	snprintf(path, sizeof(path), "%s/a", root);
+	make_dir(path);
+	snprintf(path, sizeof(path), "%s/a/skin.json", root);
+	FILE *f = fopen(path, "w");
+	TEST_ASSERT_NOT_NULL(f);
+	fclose(f);
+
+	boot_setup(root, NULL);
+	dash_app_boot_opts_t opts = {.storage_ok = true};
+	TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_SIZE, dash_app_boot_prepare(&s_app, &opts));
+	dash_app_boot_finish(&s_app);
+	TEST_ASSERT_EQUAL_STRING("error", s_log);
+	TEST_ASSERT_EQUAL_STRING("Skin path too long:\na", s_error_msg);
+	TEST_ASSERT_EQUAL_STRING("", s_skin.skin_dir);
+}
+
+static void test_boot_assets_fail(void) {
+	make_skin("a");
+	s_load_err = ESP_ERR_NOT_FOUND;
+	boot_setup(ROOT, NULL);
+	dash_app_boot_opts_t opts = boot_opts();
+	TEST_ASSERT_EQUAL_INT(ESP_ERR_NOT_FOUND, dash_app_boot_prepare(&s_app, &opts));
+	dash_app_boot_finish(&s_app);
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/a,load:" ROOT "/a,error", s_log);
+	TEST_ASSERT_EQUAL_STRING("Skin 'a' failed to load\n(missing file)", s_error_msg);
+	TEST_ASSERT_EQUAL_STRING(ROOT "/a", s_skin.skin_dir);
+	TEST_ASSERT_FALSE(s_skin.loaded);
+}
+
+/* skin.json is staged before any asset is read, so its failure says so rather
+ * than borrowing an asset's reason. */
+static void test_boot_skin_json_missing(void) {
+	make_skin("a");
+	s_stage_err = ESP_ERR_NOT_FOUND;
+	boot_setup(ROOT, NULL);
+	dash_app_boot_opts_t opts = boot_opts();
+	TEST_ASSERT_EQUAL_INT(ESP_ERR_NOT_FOUND, dash_app_boot_prepare(&s_app, &opts));
+	dash_app_boot_finish(&s_app);
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/a,error", s_log);
+	TEST_ASSERT_EQUAL_STRING("Skin 'a' failed to load\n(missing skin.json)", s_error_msg);
+	TEST_ASSERT_EQUAL_STRING(ROOT "/a", s_skin.skin_dir);
+}
+
+static void test_boot_skin_json_invalid(void) {
+	make_skin("a");
+	s_stage_err = ESP_FAIL;
+	boot_setup(ROOT, NULL);
+	dash_app_boot_opts_t opts = boot_opts();
+	TEST_ASSERT_EQUAL_INT(ESP_FAIL, dash_app_boot_prepare(&s_app, &opts));
+	dash_app_boot_finish(&s_app);
+	TEST_ASSERT_EQUAL_STRING("Skin 'a' failed to load\n(invalid skin.json)", s_error_msg);
+}
+
+/* skin_dir is boot's own: whatever the engine held before, an early exit
+ * leaves nothing for RELOAD_SKIN to retry. */
+static void test_boot_no_skin_clears_a_stale_skin_dir(void) {
+	boot_setup(ROOT, NULL);
+	snprintf(s_skin.skin_dir, sizeof(s_skin.skin_dir), "stale");
+	dash_app_boot_opts_t opts = boot_opts();
+	dash_app_boot_prepare(&s_app, &opts);
+	TEST_ASSERT_EQUAL_STRING("", s_skin.skin_dir);
+}
+
+static void test_boot_build_fails(void) {
+	make_skin("a");
+	s_build_err = ESP_FAIL;
+	boot_setup(ROOT, NULL);
+	dash_app_boot_opts_t opts = boot_opts();
+	TEST_ASSERT_EQUAL_INT(ESP_OK, dash_app_boot_prepare(&s_app, &opts));
+	dash_app_boot_finish(&s_app);
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/a,load:" ROOT "/a,build,error", s_log);
+	TEST_ASSERT_EQUAL_STRING("Skin 'a' failed to build", s_error_msg);
+	TEST_ASSERT_EQUAL_STRING(ROOT "/a", s_skin.skin_dir);
+}
+
+static void test_boot_successful_run_shows_no_error(void) {
+	make_skin("a");
+	boot_setup(ROOT, NULL);
+	dash_app_boot_opts_t opts = boot_opts();
+	dash_app_boot_prepare(&s_app, &opts);
+	dash_app_boot_finish(&s_app);
+	TEST_ASSERT_EQUAL_STRING("", s_error_msg);
+	TEST_ASSERT_FALSE(s_skin.fallback_active);
+}
+
+static void test_boot_prepare_clears_the_previous_failure(void) {
+	boot_setup(ROOT, NULL);
+	dash_app_boot_opts_t opts = boot_opts();
+	dash_app_boot_prepare(&s_app, &opts);
+	TEST_ASSERT_NOT_EQUAL('\0', s_app.boot_error[0]);
+	make_skin("a");
+	dash_app_boot_prepare(&s_app, &opts);
+	TEST_ASSERT_EQUAL_STRING("", s_app.boot_error);
+}
+
+/* The point of seeding skin_dir: fix the file, send RELOAD_SKIN, and the boot
+ * skin comes back from the error screen. */
+static void test_boot_reload_after_asset_failure_retries_the_boot_skin(void) {
+	make_skin("a");
+	s_load_err = ESP_ERR_NOT_FOUND;
+	boot_setup(ROOT, &k_hooks);
+	dash_app_boot_opts_t opts = boot_opts();
+	dash_app_boot_prepare(&s_app, &opts);
+	dash_app_boot_finish(&s_app);
+
+	s_log[0] = '\0';
+	dispatch(SYS_CMD_RELOAD_SKIN, 0, NULL);
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/a,before,commit:force,refresh,after:0", s_log);
+}
+
+/* The common case: a typo in skin.json, fixed on disk, then F5. */
+static void test_boot_reload_after_skin_json_failure_retries_the_boot_skin(void) {
+	make_skin("a");
+	s_stage_err = ESP_FAIL;
+	boot_setup(ROOT, &k_hooks);
+	dash_app_boot_opts_t opts = boot_opts();
+	dash_app_boot_prepare(&s_app, &opts);
+	dash_app_boot_finish(&s_app);
+
+	s_stage_err = ESP_OK; /* the file is fixed */
+	s_log[0] = '\0';
+	dispatch(SYS_CMD_RELOAD_SKIN, 0, NULL);
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/a,before,commit:force,refresh,after:0", s_log);
 }
 
 /* ── init ───────────────────────────────────────────────────────────────── */
@@ -413,6 +765,28 @@ static void test_reboot_without_hook_is_ignored(void) {
 
 int main(void) {
 	UNITY_BEGIN();
+	RUN_TEST(test_boot_from_active);
+	RUN_TEST(test_boot_from_default_without_active);
+	RUN_TEST(test_boot_from_default_when_active_names_a_missing_skin);
+	RUN_TEST(test_boot_from_first_skin_alphabetically);
+	RUN_TEST(test_boot_without_default_uses_first_skin);
+	RUN_TEST(test_boot_explicit_dir_ignores_active);
+	RUN_TEST(test_boot_explicit_dir_is_not_checked_against_the_catalog);
+	RUN_TEST(test_boot_prepare_loads_and_only_finish_builds);
+	RUN_TEST(test_boot_without_storage_reads_nothing);
+	RUN_TEST(test_boot_no_skin_found);
+	RUN_TEST(test_boot_explicit_dir_too_long);
+	RUN_TEST(test_boot_explicit_dir_at_the_limit_fits);
+	RUN_TEST(test_boot_catalog_path_too_long);
+	RUN_TEST(test_boot_assets_fail);
+	RUN_TEST(test_boot_skin_json_missing);
+	RUN_TEST(test_boot_skin_json_invalid);
+	RUN_TEST(test_boot_no_skin_clears_a_stale_skin_dir);
+	RUN_TEST(test_boot_build_fails);
+	RUN_TEST(test_boot_successful_run_shows_no_error);
+	RUN_TEST(test_boot_prepare_clears_the_previous_failure);
+	RUN_TEST(test_boot_reload_after_asset_failure_retries_the_boot_skin);
+	RUN_TEST(test_boot_reload_after_skin_json_failure_retries_the_boot_skin);
 	RUN_TEST(test_init_backlight_starts_on_and_hooks_are_copied);
 	RUN_TEST(test_init_without_hooks_leaves_them_null);
 	RUN_TEST(test_nop_does_nothing);

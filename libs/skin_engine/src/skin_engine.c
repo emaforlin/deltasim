@@ -2,6 +2,7 @@
 #include "render_engine.h"
 #include "skin_assets.h"
 #include "skin_builder.h"
+#include "skin_catalog.h"
 #include "skin_parser.h"
 #include "skin_types.h"
 #include <dirent.h>
@@ -265,6 +266,22 @@ esp_err_t skin_engine_load_assets(skin_engine_t *engine) {
 	return load_assets_from_desc(engine, desc);
 }
 
+esp_err_t skin_engine_load_staged_assets(skin_engine_t *engine, skin_staged_t *staged) {
+	if (!staged) {
+		return ESP_ERR_INVALID_ARG;
+	}
+	skin_desc_t *desc = staged->desc;
+	staged->desc = NULL; /* ownership moves here, whatever happens next */
+	if (!engine || !desc) {
+		free(desc);
+		return ESP_ERR_INVALID_ARG;
+	}
+	/* Same size: skin_staged_t.dir is SKIN_DIR_MAX too. */
+	strcpy(engine->skin_dir, staged->dir);
+	ESP_LOGI(TAG, "Loading skin assets from %s", engine->skin_dir);
+	return load_assets_from_desc(engine, desc);
+}
+
 esp_err_t skin_engine_build_ui(skin_engine_t *engine) {
 	if (!engine || !engine->desc) {
 		return ESP_ERR_INVALID_STATE;
@@ -398,28 +415,6 @@ void skin_staged_discard(skin_staged_t *staged) {
 	staged->desc = NULL;
 }
 
-/* Short reason for the error screen. The log already has the detail. */
-static const char *load_error_reason(esp_err_t err) {
-	switch (err) {
-	case ESP_ERR_NOT_FOUND:
-		return "missing file";
-	case ESP_ERR_NO_MEM:
-		return "out of memory or too many assets";
-	case ESP_ERR_INVALID_SIZE:
-		return "asset too small or too large";
-	case ESP_ERR_INVALID_ARG:
-		return "corrupt asset";
-	default:
-		return "load failed";
-	}
-}
-
-/* Last path component, for messages: "/sdcard/skins/dark" -> "dark". */
-static const char *dir_basename(const char *dir) {
-	const char *slash = strrchr(dir, '/');
-	return slash ? slash + 1 : dir;
-}
-
 /* Load assets + build from the directory already in engine->skin_dir. On
  * failure the engine is left unloaded (skin_engine_unload() is idempotent). */
 static esp_err_t build_from_desc(skin_engine_t *engine, skin_desc_t *desc) {
@@ -492,8 +487,12 @@ skin_switch_result_t skin_engine_commit(skin_engine_t *engine, skin_staged_t *st
 	 * SET_SKIN, which fallback_active stops from being a no-op — retries it. */
 	strcpy(engine->skin_dir, failed_dir);
 
+	/* Named as boot names it (dash_app), so a boot failure and the RELOAD
+	 * that fails again show the same skin. */
+	char name[SKIN_CATALOG_NAME_MAX + 1];
+	skin_catalog_basename(failed_dir, name);
 	char msg[SKIN_DIR_MAX + 64];
-	snprintf(msg, sizeof(msg), "Skin '%s' failed to load\n(%s)", dir_basename(failed_dir), load_error_reason(err));
+	snprintf(msg, sizeof(msg), "Skin '%s' failed to load\n(%s)", name, skin_engine_load_error_str(err));
 	skin_engine_show_error(engine, msg);
 	return SKIN_SWITCH_FAILED;
 }

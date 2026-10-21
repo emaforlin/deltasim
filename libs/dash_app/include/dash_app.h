@@ -1,14 +1,15 @@
 /**
  * @file dash_app.h
- * @brief System-command dispatch (TELEM_PKT_SYSTEM, 0x10), shared by the
- *        firmware and the simulation.
+ * @brief Boot sequence and system-command dispatch (TELEM_PKT_SYSTEM, 0x10),
+ *        shared by the firmware and the simulation.
  *
- * Every opcode is handled here once: argument checks, the screen wrap-around,
- * SET_SKIN name validation and path resolution, and the whole skin switch —
- * stage, is-current, commit, refresh, persist. What only a platform can do
- * (drive a backlight, restart the chip, blank and resync a panel around a
- * switch) comes in through dash_app_hooks_t; a NULL hook means the platform
- * has no such thing.
+ * Boot is two phases (dash_app_boot_prepare / dash_app_boot_finish) so the
+ * firmware keeps its display bring-up in between. Every opcode is handled here
+ * once: argument checks, the screen wrap-around, SET_SKIN name validation and
+ * path resolution, and the whole skin switch — stage, is-current, commit,
+ * refresh, persist. What only a platform can do (drive a backlight, restart the
+ * chip, blank and resync a panel around a switch) comes in through
+ * dash_app_hooks_t; a NULL hook means the platform has no such thing.
  */
 
 #ifndef DASH_APP_H
@@ -17,6 +18,7 @@
 #include <stdbool.h>
 
 #include "render_engine.h"
+#include "skin_catalog.h"
 #include "skin_engine.h"
 #include "telemetry_protocol.h"
 
@@ -49,15 +51,59 @@ typedef struct {
 	 *  even without a set_backlight hook, so a platform that has to hold the
 	 *  backlight off for a while knows what to restore afterwards. */
 	bool backlight_on;
+	/** Boot failure text for the error screen, "" when boot went fine. Written
+	 *  by dash_app_boot_prepare() / dash_app_boot_finish(). */
+	char boot_error[SKIN_DIR_MAX + 64];
+	/** The skin boot picked (catalog name, or the last component of
+	 *  explicit_dir): what boot_error names. "" until one is chosen. */
+	char boot_name[SKIN_CATALOG_NAME_MAX + 1];
 } dash_app_t;
 
 /**
- * @brief Fill in @p app. Reads no files and makes no LVGL calls.
+ * @brief Fill in @p app. Reads no files and makes no LVGL calls, so it can
+ *        run before dash_app_boot_prepare().
  *
  * @param hooks  Copied; NULL for none at all.
  */
 void dash_app_init(dash_app_t *app, skin_engine_t *skin, render_engine_t *render, const char *skins_root,
 				   const dash_app_hooks_t *hooks);
+
+typedef struct {
+	bool storage_ok;		  /**< false: read nothing, show "No SD card" */
+	const char *default_skin; /**< Catalog default; NULL for none */
+	const char *explicit_dir; /**< Boot this directory, skip the catalog (sim --skin); NULL normally */
+} dash_app_boot_opts_t;
+
+/**
+ * @brief Boot phase 1: choose the skin, stage its skin.json, load its assets.
+ *
+ * Makes no LVGL call, so it is safe before the display is up (the firmware
+ * runs it while the SD card still has the bus to itself). The skin is, in
+ * order: opts->explicit_dir; else the catalog's pick (.active, then
+ * opts->default_skin, then the first skin found). app->skin->skin_dir is
+ * seeded with it even when skin.json or the assets fail to load, so a
+ * RELOAD_SKIN from the error screen retries it. With no storage, no skin or a
+ * path that does not fit SKIN_DIR_MAX, skin_dir is left empty.
+ *
+ * The failure text goes to app->boot_error for dash_app_boot_finish(): the
+ * reason is skin_engine_stage_error_str() for skin.json,
+ * skin_engine_load_error_str() for an asset.
+ *
+ * @return ESP_OK with the assets loaded; ESP_ERR_INVALID_STATE without
+ *         storage; ESP_ERR_NOT_FOUND with no skin; ESP_ERR_INVALID_SIZE for a
+ *         path that is too long; else what skin_engine_stage() or
+ *         skin_engine_load_staged_assets() returned.
+ */
+esp_err_t dash_app_boot_prepare(dash_app_t *app, const dash_app_boot_opts_t *opts);
+
+/**
+ * @brief Boot phase 2: build the UI, or show why there is none.
+ *
+ * LVGL must be up and the caller must hold its lock. Builds the skin phase 1
+ * loaded, and shows the error screen whenever nothing ended up loaded. A later
+ * SET_SKIN / RELOAD_SKIN can still recover from that screen. Logs the outcome.
+ */
+void dash_app_boot_finish(dash_app_t *app);
 
 /**
  * @brief Execute one system command.

@@ -74,6 +74,16 @@ esp_err_t skin_catalog_name_from_args(const uint8_t *args, uint8_t arg_len, char
 esp_err_t skin_catalog_resolve(const char *root, const char *name, char *out, size_t out_len);
 
 /**
+ * @brief The skin's name as messages show it: the last component of @p path.
+ *
+ * Splits on '/' and '\' (the simulation's --skin can be a Windows path) and
+ * ignores trailing separators: "a/b/dark/" -> "dark". Not validated against
+ * skin_catalog_name_valid(); a component longer than SKIN_CATALOG_NAME_MAX is
+ * truncated. A NULL or empty @p path gives "".
+ */
+void skin_catalog_basename(const char *path, char out[SKIN_CATALOG_NAME_MAX + 1]);
+
+/**
  * @brief Whether "<root>/<name>/skin.json" exists. False for an invalid name.
  */
 bool skin_catalog_exists(const char *root, const char *name);

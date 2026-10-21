@@ -353,6 +353,23 @@ void test_asset_free_twice_is_safe(void) {
   TEST_ASSERT_NULL(rt.img_dsc.data);
 }
 
+/* The text the error screen shows for a failed load, boot and runtime alike. */
+void test_load_error_str_maps_each_error(void) {
+  TEST_ASSERT_EQUAL_STRING("missing file", skin_engine_load_error_str(ESP_ERR_NOT_FOUND));
+  TEST_ASSERT_EQUAL_STRING("out of memory or too many assets", skin_engine_load_error_str(ESP_ERR_NO_MEM));
+  TEST_ASSERT_EQUAL_STRING("asset too small or too large", skin_engine_load_error_str(ESP_ERR_INVALID_SIZE));
+  TEST_ASSERT_EQUAL_STRING("corrupt asset", skin_engine_load_error_str(ESP_ERR_INVALID_ARG));
+  TEST_ASSERT_EQUAL_STRING("load failed", skin_engine_load_error_str(ESP_FAIL));
+}
+
+/* The same for skin.json, which skin_engine_stage() reads before any asset. */
+void test_stage_error_str_maps_each_error(void) {
+  TEST_ASSERT_EQUAL_STRING("missing skin.json", skin_engine_stage_error_str(ESP_ERR_NOT_FOUND));
+  TEST_ASSERT_EQUAL_STRING("out of memory", skin_engine_stage_error_str(ESP_ERR_NO_MEM));
+  TEST_ASSERT_EQUAL_STRING("invalid skin.json", skin_engine_stage_error_str(ESP_ERR_INVALID_SIZE));
+  TEST_ASSERT_EQUAL_STRING("invalid skin.json", skin_engine_stage_error_str(ESP_FAIL));
+}
+
 int main(void) {
   UNITY_BEGIN();
 
@@ -400,6 +417,10 @@ int main(void) {
   RUN_TEST(test_asset_free_clears_image_descriptor);
   RUN_TEST(test_asset_free_clears_font_slot);
   RUN_TEST(test_asset_free_twice_is_safe);
+
+  /* load error text */
+  RUN_TEST(test_load_error_str_maps_each_error);
+  RUN_TEST(test_stage_error_str_maps_each_error);
 
   return UNITY_END();
 }
