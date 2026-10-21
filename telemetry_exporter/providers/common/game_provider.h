@@ -14,4 +14,7 @@ class IGameProvider {
 
   // Returns the name of the game (logging purposes)
   virtual const char* Name() const = 0;
+
+  // Returns a unique key for the game
+  virtual const char* Key() const = 0;
 };

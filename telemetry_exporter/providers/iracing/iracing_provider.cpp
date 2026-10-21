@@ -100,6 +100,8 @@ bool IRacingProvider::Connect() {
     return m_client.Connect();
 }
 
+const char* IRacingProvider::Key() const { return "iracing"; }
+
 void IRacingProvider::DumpVars(std::ostream& os) const { m_client.DumpVars(os); }
 
 void IRacingProvider::ResolveVarIds() {

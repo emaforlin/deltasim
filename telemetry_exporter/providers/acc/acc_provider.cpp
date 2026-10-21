@@ -97,3 +97,5 @@ bool ACCProvider::Poll(NormalizedTelemetry& out) {
 }
 
 const char* ACCProvider::Name() const { return "ACC"; }
+
+const char* ACCProvider::Key() const { return "acc"; }
