@@ -62,7 +62,8 @@ esp_err_t dash_app_boot_prepare(dash_app_t *app, const dash_app_boot_opts_t *opt
 
 	if (opts->explicit_dir) {
 		if (strlen(opts->explicit_dir) >= SKIN_DIR_MAX) {
-			snprintf(app->boot_error, sizeof(app->boot_error), "Skin path too long:\n%s", opts->explicit_dir);
+			snprintf(app->boot_error, sizeof(app->boot_error), "Skin path too long:\n%.*s", SKIN_DIR_MAX,
+					 opts->explicit_dir);
 			return ESP_ERR_INVALID_SIZE;
 		}
 		snprintf(dir, sizeof(dir), "%s", opts->explicit_dir);
