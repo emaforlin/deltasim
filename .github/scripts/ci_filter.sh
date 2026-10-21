@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Decides which CI jobs a pull request needs, from the paths it changes.
+#
+#   git diff --no-renames --name-only HEAD^1 HEAD | .github/scripts/ci_filter.sh
+#   .github/scripts/ci_filter.sh --all
+#
+# Reads one path per line on stdin and prints key=true|false for each job, the
+# format of $GITHUB_OUTPUT. --all prints every key true without reading stdin.
+# Fails open: a path no list knows, or no paths at all, runs every job.
+set -euo pipefail
+
+firmware=false
+host_tests=false
+simulation=false
+exporter=false
+
+all() {
+    firmware=true
+    host_tests=true
+    simulation=true
+    exporter=true
+}
+
+if [ "${1:-}" = --all ]; then
+    all
+else
+    seen=false
+    while IFS= read -r path || [ -n "$path" ]; do
+        [ -n "$path" ] || continue
+        seen=true
+        case "$path" in
+            .github/workflows/* | .github/scripts/* | libs/*)
+                all ;;
+            fw/*)
+                firmware=true ;;
+            CMakeLists.txt | CMakePresets.json | cmake/* | telemetry_exporter/*)
+                host_tests=true; simulation=true; exporter=true ;;
+            tests/* | tools/*)
+                host_tests=true; simulation=true ;;
+            simulation/*)
+                simulation=true ;;
+            # Inert: nothing any job builds or runs reads these.
+            docs/* | .claude/* | .github/ISSUE_TEMPLATE/* | README.md | CLAUDE.md | Makefile | \
+                .clang-format | .clangd | .gitignore | simracing-dash.code-workspace)
+                ;;
+            *)
+                all ;;
+        esac
+    done
+    [ "$seen" = true ] || all
+fi
+
+echo "firmware=$firmware"
+echo "host_tests=$host_tests"
+echo "simulation=$simulation"
+echo "exporter=$exporter"
