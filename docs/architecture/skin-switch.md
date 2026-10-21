@@ -77,14 +77,39 @@ sequenceDiagram
   fails when the target exists. A failed, rolled-back or `RELOAD_SKIN` switch does not
   write it. A write failure is logged and does not undo the switch. A corrupt `.active` is
   ignored at boot.
-- **Boot order** (`skin_catalog_select_boot()`): `.active`, then the default name, then the
-  first directory in alphabetical order that holds a `skin.json`, then the error screen.
+- **Boot** runs through `dash_app_boot_prepare()` and `dash_app_boot_finish()` on both
+  platforms, in two phases like stage/commit:
+  1. `prepare` makes no LVGL call. It picks the skin, seeds `skin->skin_dir` and loads the
+     assets (`skin_engine_load_assets()`).
+  2. `finish` runs with LVGL up and its lock held. It builds the UI
+     (`skin_engine_build_ui()`) and shows the error screen whenever nothing ended up
+     loaded.
+
+  The skin is `--skin <dir>` if given (`explicit_dir`), else `skin_catalog_select_boot()`:
+  `.active`, then the default name, then the first directory in alphabetical order that
+  holds a `skin.json`. `skin_dir` is seeded even when the assets or the build fail, so
+  `RELOAD_SKIN` retries the boot skin from the error screen. With no storage, no skin or a
+  path that does not fit `SKIN_DIR_MAX` there is nothing to retry and `skin_dir` stays empty.
   - Firmware: root `CONFIG_SKIN_ENGINE_ROOT` (`/sdcard/skins`), default
-    `CONFIG_SKIN_ENGINE_DEFAULT_SKIN` (`test_skin`). Selection runs before LCD init, so the
-    SD reads happen in the safe window (see [LCD boot investigation](../investigations/lcd-boot-investigation.md)).
+    `CONFIG_SKIN_ENGINE_DEFAULT_SKIN` (`test_skin`). `prepare` runs before LCD init, so the
+    SD reads happen in the safe window (see [LCD boot investigation](../investigations/lcd-boot-investigation.md));
+    `finish` runs after `lvgl_port_init()`. The LCD and LVGL bring-up stay in `app_main`, between the two.
   - Simulation: `--skins-root <dir>`. `make sim` passes `simulation/assets`; the binary alone defaults to `./assets`, relative to the working directory. `--skin <dir>` boots
-    that directory, makes its parent the root and ignores `.active`. F5 sends `RELOAD_SKIN`
-    through the same dispatch.
+    that directory, makes its parent the root and ignores `.active`. A `--skins-root` too long
+    for `SKIN_DIR_MAX` is logged and replaced by `./assets`. It calls `prepare` and `finish`
+    back to back. F5 sends `RELOAD_SKIN` through the same dispatch.
+  - Error screens, all produced in `libs/dash_app/dash_app.c`:
+
+    | Situation | Text |
+    |---|---|
+    | Storage unavailable (firmware: no SD card) | `No SD card` |
+    | No skin under the root | `No skin found under\n<root>` |
+    | Resolved path >= `SKIN_DIR_MAX` | `Skin path too long:\n<name or dir>` |
+    | `skin.json` or an asset fails to load | `Skin '<name>' failed to load\n(<reason>)` |
+    | UI build fails | `Skin '<name>' failed to build` |
+
+    `<reason>` is `skin_engine_load_error_str()`, the same text `skin_engine_commit()` shows
+    for a failed runtime switch.
 
 ## `skin_engine_commit()`
 
