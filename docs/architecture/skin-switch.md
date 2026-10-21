@@ -79,15 +79,17 @@ sequenceDiagram
   ignored at boot.
 - **Boot** runs through `dash_app_boot_prepare()` and `dash_app_boot_finish()` on both
   platforms, in two phases like stage/commit:
-  1. `prepare` makes no LVGL call. It picks the skin, seeds `skin->skin_dir` and loads the
-     assets (`skin_engine_load_assets()`).
+  1. `prepare` makes no LVGL call. It picks the skin, seeds `skin->skin_dir`, stages its
+     `skin.json` (`skin_engine_stage()`) and loads the assets of that stage
+     (`skin_engine_load_staged_assets()`). Two steps, so the error screen can say which file
+     was at fault.
   2. `finish` runs with LVGL up and its lock held. It builds the UI
      (`skin_engine_build_ui()`) and shows the error screen whenever nothing ended up
      loaded.
 
   The skin is `--skin <dir>` if given (`explicit_dir`), else `skin_catalog_select_boot()`:
   `.active`, then the default name, then the first directory in alphabetical order that
-  holds a `skin.json`. `skin_dir` is seeded even when the assets or the build fail, so
+  holds a `skin.json`. `skin_dir` is seeded even when `skin.json`, the assets or the build fail, so
   `RELOAD_SKIN` retries the boot skin from the error screen. With no storage, no skin or a
   path that does not fit `SKIN_DIR_MAX` there is nothing to retry and `skin_dir` stays empty.
   - Firmware: root `CONFIG_SKIN_ENGINE_ROOT` (`/sdcard/skins`), default
@@ -108,8 +110,9 @@ sequenceDiagram
     | `skin.json` or an asset fails to load | `Skin '<name>' failed to load\n(<reason>)` |
     | UI build fails | `Skin '<name>' failed to build` |
 
-    `<reason>` is `skin_engine_load_error_str()`, the same text `skin_engine_commit()` shows
-    for a failed runtime switch.
+    `<reason>` is `skin_engine_stage_error_str()` when `skin.json` is missing or invalid
+    (`missing skin.json`, `invalid skin.json`), else `skin_engine_load_error_str()`, the same
+    text `skin_engine_commit()` shows for a failed runtime switch.
 
 ## `skin_engine_commit()`
 

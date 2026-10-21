@@ -156,6 +156,14 @@ void skin_asset_free(skin_asset_runtime_t *runtime);
  */
 const char *skin_engine_load_error_str(esp_err_t err);
 
+/**
+ * @brief The same for a skin whose skin.json could not be staged: "missing
+ *        skin.json", "invalid skin.json", ... Never NULL.
+ *
+ * @param err  What skin_engine_stage() returned.
+ */
+const char *skin_engine_stage_error_str(esp_err_t err);
+
 #ifdef __cplusplus
 }
 #endif

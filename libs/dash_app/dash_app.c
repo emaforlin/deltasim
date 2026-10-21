@@ -51,9 +51,14 @@ static void set_boot_name_from_path(dash_app_t *app, const char *path) {
 
 esp_err_t dash_app_boot_prepare(dash_app_t *app, const dash_app_boot_opts_t *opts) {
 	skin_engine_t *skin = app->skin;
-	char dir[SKIN_DIR_MAX];
 	app->boot_error[0] = '\0';
 	app->boot_name[0] = '\0';
+	/* The skin's path goes straight into skin_dir: a local copy would sit on
+	 * the firmware's small main-task stack next to the staged one. It is set
+	 * before anything is read, so a RELOAD_SKIN from the error screen retries
+	 * this skin whether its skin.json, its assets or its build fail; every
+	 * earlier exit leaves it empty (resolve clears it on failure too). */
+	skin->skin_dir[0] = '\0';
 
 	if (!opts->storage_ok) {
 		snprintf(app->boot_error, sizeof(app->boot_error), "No SD card");
@@ -66,25 +71,32 @@ esp_err_t dash_app_boot_prepare(dash_app_t *app, const dash_app_boot_opts_t *opt
 					 opts->explicit_dir);
 			return ESP_ERR_INVALID_SIZE;
 		}
-		snprintf(dir, sizeof(dir), "%s", opts->explicit_dir);
-		set_boot_name_from_path(app, dir);
+		snprintf(skin->skin_dir, sizeof(skin->skin_dir), "%s", opts->explicit_dir);
+		set_boot_name_from_path(app, skin->skin_dir);
 	} else {
 		if (skin_catalog_select_boot(app->skins_root, opts->default_skin, app->boot_name) != ESP_OK) {
 			app->boot_name[0] = '\0';
 			snprintf(app->boot_error, sizeof(app->boot_error), "No skin found under\n%s", app->skins_root);
 			return ESP_ERR_NOT_FOUND;
 		}
-		if (skin_catalog_resolve(app->skins_root, app->boot_name, dir, sizeof(dir)) != ESP_OK) {
+		if (skin_catalog_resolve(app->skins_root, app->boot_name, skin->skin_dir, sizeof(skin->skin_dir)) != ESP_OK) {
 			snprintf(app->boot_error, sizeof(app->boot_error), "Skin path too long:\n%s", app->boot_name);
 			return ESP_ERR_INVALID_SIZE;
 		}
 	}
 
-	/* Seeded before the load, so a RELOAD_SKIN from the error screen retries
-	 * this skin whether its assets or its build fail. */
-	snprintf(skin->skin_dir, sizeof(skin->skin_dir), "%s", dir);
+	/* Staged first, so the error screen can say which file was at fault: a
+	 * broken skin.json and a broken asset share their error codes. */
+	skin_staged_t staged;
+	esp_err_t err = skin_engine_stage(skin->skin_dir, &staged);
+	if (err != ESP_OK) {
+		ESP_LOGE(TAG, "Skin skin.json rejected: %s", esp_err_to_name(err));
+		snprintf(app->boot_error, sizeof(app->boot_error), "Skin '%s' failed to load\n(%s)", app->boot_name,
+				 skin_engine_stage_error_str(err));
+		return err;
+	}
 
-	esp_err_t err = skin_engine_load_assets(skin);
+	err = skin_engine_load_staged_assets(skin, &staged);
 	if (err != ESP_OK) {
 		ESP_LOGE(TAG, "Skin asset load failed: %s", esp_err_to_name(err));
 		snprintf(app->boot_error, sizeof(app->boot_error), "Skin '%s' failed to load\n(%s)", app->boot_name,

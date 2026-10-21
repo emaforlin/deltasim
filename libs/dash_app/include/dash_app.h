@@ -75,21 +75,24 @@ typedef struct {
 } dash_app_boot_opts_t;
 
 /**
- * @brief Boot phase 1: choose the skin and load its assets.
+ * @brief Boot phase 1: choose the skin, stage its skin.json, load its assets.
  *
  * Makes no LVGL call, so it is safe before the display is up (the firmware
  * runs it while the SD card still has the bus to itself). The skin is, in
  * order: opts->explicit_dir; else the catalog's pick (.active, then
  * opts->default_skin, then the first skin found). app->skin->skin_dir is
- * seeded with it even when the assets fail to load, so a RELOAD_SKIN from the
- * error screen retries it. With no storage, no skin or a path that does not
- * fit SKIN_DIR_MAX, skin_dir is left as it was.
+ * seeded with it even when skin.json or the assets fail to load, so a
+ * RELOAD_SKIN from the error screen retries it. With no storage, no skin or a
+ * path that does not fit SKIN_DIR_MAX, skin_dir is left empty.
  *
- * The failure text goes to app->boot_error for dash_app_boot_finish().
+ * The failure text goes to app->boot_error for dash_app_boot_finish(): the
+ * reason is skin_engine_stage_error_str() for skin.json,
+ * skin_engine_load_error_str() for an asset.
  *
  * @return ESP_OK with the assets loaded; ESP_ERR_INVALID_STATE without
  *         storage; ESP_ERR_NOT_FOUND with no skin; ESP_ERR_INVALID_SIZE for a
- *         path that is too long; else what skin_engine_load_assets() returned.
+ *         path that is too long; else what skin_engine_stage() or
+ *         skin_engine_load_staged_assets() returned.
  */
 esp_err_t dash_app_boot_prepare(dash_app_t *app, const dash_app_boot_opts_t *opts);
 

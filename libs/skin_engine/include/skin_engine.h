@@ -148,6 +148,21 @@ esp_err_t skin_engine_init(skin_engine_t *engine, render_engine_t *render, const
 esp_err_t skin_engine_load_assets(skin_engine_t *engine);
 
 /**
+ * @brief Load the assets of a skin skin_engine_stage() already parsed.
+ *
+ * skin_engine_load_assets() split in two, so a caller can tell a bad
+ * skin.json (the stage failed) from a bad asset (this failed). No LVGL
+ * dependency. Sets engine->skin_dir to staged->dir and, on success, stores
+ * the descriptor in engine->desc for skin_engine_build_ui().
+ *
+ * Takes ownership of staged->desc on every path and leaves it NULL.
+ *
+ * @return ESP_OK; ESP_ERR_INVALID_ARG for a NULL argument or an empty stage;
+ *         else the asset load error, as from skin_engine_load_assets().
+ */
+esp_err_t skin_engine_load_staged_assets(skin_engine_t *engine, skin_staged_t *staged);
+
+/**
  * @brief Build LVGL widgets from previously loaded assets and load the screen.
  *
  * Must be called after LVGL is initialised and a successful

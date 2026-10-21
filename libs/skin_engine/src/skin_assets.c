@@ -192,3 +192,16 @@ const char *skin_engine_load_error_str(esp_err_t err) {
 		return "load failed";
 	}
 }
+
+/* skin_engine_stage() has its own codes for one file, so its own words: an
+ * empty skin.json (ESP_ERR_INVALID_SIZE) is not an asset of the wrong size. */
+const char *skin_engine_stage_error_str(esp_err_t err) {
+	switch (err) {
+	case ESP_ERR_NOT_FOUND:
+		return "missing skin.json";
+	case ESP_ERR_NO_MEM:
+		return "out of memory";
+	default:
+		return "invalid skin.json";
+	}
+}

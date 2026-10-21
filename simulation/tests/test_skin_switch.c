@@ -436,6 +436,40 @@ void test_stage_then_discard_frees_everything(void) {
 	TEST_ASSERT_EQUAL_INT32(before, live_allocs);
 }
 
+/* The boot path: stage, load the staged assets with no LVGL, then build. */
+void test_load_staged_assets_then_build(void) {
+	skin_staged_t staged;
+	TEST_ASSERT_EQUAL(ESP_OK, skin_engine_stage(DIR_A, &staged));
+	TEST_ASSERT_EQUAL(ESP_OK, skin_engine_load_staged_assets(&engine, &staged));
+	TEST_ASSERT_NULL(staged.desc);
+	TEST_ASSERT_NOT_NULL(engine.desc);
+	TEST_ASSERT_EQUAL_STRING(DIR_A, engine.skin_dir);
+	TEST_ASSERT_FALSE(engine.loaded);
+
+	TEST_ASSERT_EQUAL(ESP_OK, skin_engine_build_ui(&engine));
+	assert_skin_on_screen("/a", 1, A_BINDINGS);
+}
+
+/* A missing asset frees the descriptor and whatever assets had loaded. */
+void test_load_staged_assets_failure_frees_everything(void) {
+	long before = live_allocs;
+	skin_staged_t staged;
+	TEST_ASSERT_EQUAL(ESP_OK, skin_engine_stage(DIR_MISSING_ASSET, &staged));
+	TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, skin_engine_load_staged_assets(&engine, &staged));
+	TEST_ASSERT_NULL(staged.desc);
+	TEST_ASSERT_NULL(engine.desc);
+	TEST_ASSERT_EQUAL_UINT8(0, engine.asset_count);
+	TEST_ASSERT_EQUAL_STRING(DIR_MISSING_ASSET, engine.skin_dir);
+	TEST_ASSERT_EQUAL_INT32(before, live_allocs);
+}
+
+void test_load_staged_assets_rejects_an_empty_stage(void) {
+	skin_staged_t staged = {0};
+	TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, skin_engine_load_staged_assets(&engine, &staged));
+	TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, skin_engine_load_staged_assets(&engine, NULL));
+	TEST_ASSERT_NULL(engine.desc);
+}
+
 /* NFR-2: 100 switches — including rollbacks and rejections — end where they
  * started. The first cycle is a warm-up: LVGL creates some state lazily on
  * first use (style caches, the placeholder), which is not a leak. */
@@ -521,6 +555,9 @@ int main(void) {
 	RUN_TEST(test_reload_without_a_skin_is_rejected);
 	RUN_TEST(test_stage_rejects_overlong_path);
 	RUN_TEST(test_stage_then_discard_frees_everything);
+	RUN_TEST(test_load_staged_assets_then_build);
+	RUN_TEST(test_load_staged_assets_failure_frees_everything);
+	RUN_TEST(test_load_staged_assets_rejects_an_empty_stage);
 	RUN_TEST(test_init_rejects_half_a_lock);
 	RUN_TEST(test_load_takes_the_injected_lock_once);
 	RUN_TEST(test_repeated_switching_does_not_leak);

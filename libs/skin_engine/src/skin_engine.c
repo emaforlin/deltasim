@@ -265,6 +265,22 @@ esp_err_t skin_engine_load_assets(skin_engine_t *engine) {
 	return load_assets_from_desc(engine, desc);
 }
 
+esp_err_t skin_engine_load_staged_assets(skin_engine_t *engine, skin_staged_t *staged) {
+	if (!staged) {
+		return ESP_ERR_INVALID_ARG;
+	}
+	skin_desc_t *desc = staged->desc;
+	staged->desc = NULL; /* ownership moves here, whatever happens next */
+	if (!engine || !desc) {
+		free(desc);
+		return ESP_ERR_INVALID_ARG;
+	}
+	/* Same size: skin_staged_t.dir is SKIN_DIR_MAX too. */
+	strcpy(engine->skin_dir, staged->dir);
+	ESP_LOGI(TAG, "Loading skin assets from %s", engine->skin_dir);
+	return load_assets_from_desc(engine, desc);
+}
+
 esp_err_t skin_engine_build_ui(skin_engine_t *engine) {
 	if (!engine || !engine->desc) {
 		return ESP_ERR_INVALID_STATE;
