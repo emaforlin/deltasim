@@ -98,7 +98,8 @@ sequenceDiagram
     `finish` runs after `lvgl_port_init()`. The LCD and LVGL bring-up stay in `app_main`, between the two.
   - Simulation: `--skins-root <dir>`. `make sim` passes `simulation/assets`; the binary alone defaults to `./assets`, relative to the working directory. `--skin <dir>` boots
     that directory, makes its parent the root and ignores `.active`. A `--skins-root` too long
-    for `SKIN_DIR_MAX` is logged and replaced by `./assets`. It calls `prepare` and `finish`
+    for `SKIN_DIR_MAX` is logged and ignored: the root becomes `--skin`'s parent, else
+    `./assets`. It calls `prepare` and `finish`
     back to back. F5 sends `RELOAD_SKIN` through the same dispatch.
   - Error screens, all produced in `libs/dash_app/dash_app.c`:
 

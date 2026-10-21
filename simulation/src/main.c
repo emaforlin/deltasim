@@ -154,13 +154,13 @@ int main(int argc, char **argv) {
 
 	/* skin_engine_t.skin_dir is SKIN_DIR_MAX, and the asset loader's path
 	 * buffers are sized from it, so a longer root cannot be used at all. Fail
-	 * loudly and fall back: silently truncating the root would make every later
-	 * SET_SKIN resolve against the wrong directory. (A too-long --skin is
-	 * reported by dash_app_boot_prepare on the error screen.) */
+	 * loudly and fall back to what --skin alone would do: silently truncating
+	 * the root would make every later SET_SKIN resolve against the wrong
+	 * directory. (A too-long --skin is reported by dash_app_boot_prepare on the
+	 * error screen.) */
 	if (skins_root_arg && strlen(skins_root_arg) >= SKIN_DIR_MAX) {
-		SIM_LOGE("Path too long (max %d chars): %s", SKIN_DIR_MAX - 1, skins_root_arg);
+		SIM_LOGE("Path too long (max %d chars), ignored: %s", SKIN_DIR_MAX - 1, skins_root_arg);
 		skins_root_arg = NULL;
-		skin_dir_arg = NULL;
 	}
 	if (skins_root_arg) {
 		snprintf(skins_root, sizeof(skins_root), "%s", skins_root_arg);
