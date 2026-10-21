@@ -4,6 +4,8 @@
 
 Monorepo for a physical sim-racing dashboard: ESP32-S3 firmware, a desktop simulation that shares the same UI and telemetry code, and the Windows telemetry exporter that bridges game data to the hardware over serial.
 
+> changing the readme to see if which CI jobs are triggered
+
 ## Project Structure
 
 ```text
