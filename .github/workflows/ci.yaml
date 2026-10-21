@@ -25,9 +25,43 @@ env:
   WARNINGS_AS_ERRORS: OFF
 
 jobs:
+  # ── Which jobs this run needs: on a PR, from the paths it changes ──
+  # A job skipped by its if: reports "skipped", which counts as passing, so the
+  # required checks still clear. Pushes to main and manual runs run everything:
+  # every main commit keeps its fw-<sha> artifact and main keeps the ccache warm.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    outputs:
+      firmware: ${{ steps.filter.outputs.firmware }}
+      host_tests: ${{ steps.filter.outputs.host_tests }}
+      simulation: ${{ steps.filter.outputs.simulation }}
+      exporter: ${{ steps.filter.outputs.exporter }}
+    steps:
+      # The PR merge commit and its first parent, the current main.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      # --no-renames: a file moved out of fw/ lists its old path too. A failed
+      # diff runs everything.
+      - name: Filter
+        id: filter
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" != pull_request ]; then
+            .github/scripts/ci_filter.sh --all
+          elif paths=$(git diff --no-renames --name-only HEAD^1 HEAD); then
+            printf '%s\n' "$paths" | .github/scripts/ci_filter.sh
+          else
+            .github/scripts/ci_filter.sh --all
+          fi | tee -a "$GITHUB_OUTPUT"
+
   # ── Host unit tests: tests/ only, no SDL2 or LVGL ──
   host-tests:
     name: Host tests
+    needs: changes
+    if: needs.changes.outputs.host_tests == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -63,6 +97,8 @@ jobs:
   # ── Simulation: real LVGL, headless skin switch test, plus the host tests ──
   simulation:
     name: Simulation${{ matrix.preset == 'sim-test-asan' && ' (ASan)' || '' }}
+    needs: changes
+    if: needs.changes.outputs.simulation == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -92,8 +128,12 @@ jobs:
   # ── Firmware: idf.py build, same IDF as fw/dependencies.lock ──
   firmware:
     name: Firmware
+    needs: changes
+    if: needs.changes.outputs.firmware == 'true'
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.3
+    env:
+      CCACHE_MAXSIZE: 500M
     steps:
       - uses: actions/checkout@v4
 
@@ -101,6 +141,23 @@ jobs:
         with:
           path: fw/managed_components
           key: idf-components-${{ hashFiles('fw/dependencies.lock') }}
+
+      # The image turns ccache on (IDF_CCACHE_ENABLE=1); this keeps its
+      # directory between runs. ${{ github.workspace }} is the host path, not
+      # the container's /__w/..., so the paths come from $GITHUB_WORKSPACE.
+      - name: Point ccache at the workspace
+        shell: bash
+        run: |
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+
+      # Caches are immutable per key: the run id lets every run save a fresh
+      # one, and the prefix restores the newest (main's, on a new PR).
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-idf-v5.5.3-${{ github.run_id }}
+          restore-keys: ccache-idf-v5.5.3-
 
       - name: Build
         shell: bash
@@ -110,7 +167,9 @@ jobs:
           # without this, git describe (the app version) refuses the repo.
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           . "$IDF_PATH/export.sh"
+          ccache --zero-stats
           idf.py build
+          ccache --show-stats
 
       # Everything flash_args names, so the PR build can be flashed as is:
       #   esptool.py --chip esp32s3 -p <port> write_flash @flash_args
@@ -129,6 +188,8 @@ jobs:
   # ── Telemetry exporter: CLI and GUI, MinGW + static SDL2 ──
   exporter:
     name: Exporter
+    needs: changes
+    if: needs.changes.outputs.exporter == 'true'
     runs-on: windows-latest
     env:
       # MinGW-Builds, the same GCC 15.2.0 msvcrt build the exporter is developed with.

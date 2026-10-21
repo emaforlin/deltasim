@@ -194,12 +194,27 @@ request to `main` and every push to `main`, and can be started by hand from the
 Actions tab. *Host tests* and *Firmware* are required checks: a PR can only be
 merged once both pass on a branch that is up to date with `main`.
 
-| Job | Runner | What it covers |
-| :--- | :--- | :--- |
-| Host tests | `ubuntu-latest` | Workflow preset `host-tests`: every test in `tests/`, including the exporter-to-firmware round trips (`test_telemetry_packer`, `test_console_commands`) that check both halves of `telemetry_protocol.h` against each other |
-| Simulation | `ubuntu-latest` | Workflow presets `sim-test` and `sim-test-asan`: builds `simulation_main`, runs `test_skin_switch` headless against real LVGL and the host tests, once plain and once with ASan |
-| Firmware | `espressif/idf:v5.5.3` | `idf.py build` in `fw/`, with the IDF version from `fw/dependencies.lock`. Uploads the binaries as the `fw-<sha>` artifact |
-| Exporter | `windows-latest` | Builds the CLI and the GUI with MinGW GCC 15.2 and static SDL2 from vcpkg |
+On a pull request, a first *Changes* job
+([`.github/scripts/ci_filter.sh`](.github/scripts/ci_filter.sh)) reads the
+paths the PR changes and runs only the jobs whose inputs they touch; the last
+column below lists them. A change under `.github/workflows/` or
+`.github/scripts/` runs every job, and so does any path no list names, or a
+diff that fails. Docs, `.claude/`, the issue templates, `README.md`,
+`CLAUDE.md`, the `Makefile` and the editor and format config files run none.
+A job skipped this way reports *skipped*, which GitHub counts as passing, so
+the required checks still clear. Pushes to `main` and manual runs always run
+every job.
+
+| Job | Runner | What it covers | Runs on a PR that changes |
+| :--- | :--- | :--- | :--- |
+| Host tests | `ubuntu-latest` | Workflow preset `host-tests`: every test in `tests/`, including the exporter-to-firmware round trips (`test_telemetry_packer`, `test_console_commands`) that check both halves of `telemetry_protocol.h` against each other | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `tests/`, `tools/`, `telemetry_exporter/` |
+| Simulation | `ubuntu-latest` | Workflow presets `sim-test` and `sim-test-asan`: builds `simulation_main`, runs `test_skin_switch` headless against real LVGL and the host tests, once plain and once with ASan | The host tests' paths, plus `simulation/` |
+| Firmware | `espressif/idf:v5.5.3` | `idf.py build` in `fw/`, with the IDF version from `fw/dependencies.lock`. Uploads the binaries as the `fw-<sha>` artifact | `fw/`, `libs/` |
+| Exporter | `windows-latest` | Builds the CLI and the GUI with MinGW GCC 15.2 and static SDL2 from vcpkg | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `telemetry_exporter/` |
+
+The firmware job keeps IDF's ccache between runs (capped at 500 MB, restored
+from the newest run, so a PR starts from `main`'s) and prints its hit rate
+after the build.
 
 To flash a PR's firmware without building it, download its `fw-<sha>` artifact
 and run `esptool.py --chip esp32s3 -p <port> write_flash @flash_args` from the
