@@ -9,7 +9,6 @@
 #include "lvgl.h"
 #include "render_debug.h"
 #include "render_engine.h"
-#include "skin_catalog.h"
 #include "skin_engine.h"
 #include "telemetry_consumer.h"
 #include "telemetry_injector.h"
@@ -147,73 +146,46 @@ int main(int argc, char **argv) {
 	static render_engine_t render;
 	render_engine_init(&render);
 
-	/* ── 3. Pick the boot skin ─────────────────────────────────────────────
+	/* ── 3. Pick the skins root ────────────────────────────────────────────
 	 * An explicit --skin wins and its parent becomes the root, so SET_SKIN
-	 * finds its siblings. Otherwise the root is scanned (FR-13). */
+	 * finds its siblings. Otherwise the root is scanned (FR-13): dash_app picks
+	 * the skin. */
 	static char skins_root[SKIN_DIR_MAX];
-	char boot_dir[SKIN_DIR_MAX] = "";
-	const char *boot_error = NULL; /* set when no skin is even attempted */
 
 	/* skin_engine_t.skin_dir is SKIN_DIR_MAX, and the asset loader's path
-	 * buffers are sized from it, so a longer path cannot be used at all. Fail
-	 * loudly: silently truncating the root would make every later SET_SKIN
-	 * resolve against the wrong directory. */
-	const char *too_long = NULL;
-	if (skin_dir_arg && strlen(skin_dir_arg) >= SKIN_DIR_MAX) {
-		too_long = skin_dir_arg;
-	} else if (skins_root_arg && strlen(skins_root_arg) >= SKIN_DIR_MAX) {
-		too_long = skins_root_arg;
+	 * buffers are sized from it, so a longer root cannot be used at all. Fail
+	 * loudly and fall back: silently truncating the root would make every later
+	 * SET_SKIN resolve against the wrong directory. (A too-long --skin is
+	 * reported by dash_app_boot_prepare on the error screen.) */
+	if (skins_root_arg && strlen(skins_root_arg) >= SKIN_DIR_MAX) {
+		SIM_LOGE("Path too long (max %d chars): %s", SKIN_DIR_MAX - 1, skins_root_arg);
+		skins_root_arg = NULL;
+		skin_dir_arg = NULL;
 	}
-
-	if (too_long) {
-		SIM_LOGE("Path too long (max %d chars): %s", SKIN_DIR_MAX - 1, too_long);
-		snprintf(skins_root, sizeof(skins_root), "%s", DEFAULT_SKINS_ROOT);
-		boot_error = "Skin path too long";
-	} else if (skin_dir_arg) {
-		if (skins_root_arg) {
-			snprintf(skins_root, sizeof(skins_root), "%s", skins_root_arg);
-		} else {
-			parent_dir(skin_dir_arg, skins_root, sizeof(skins_root));
-		}
-		snprintf(boot_dir, sizeof(boot_dir), "%s", skin_dir_arg);
+	if (skins_root_arg) {
+		snprintf(skins_root, sizeof(skins_root), "%s", skins_root_arg);
+	} else if (skin_dir_arg && strlen(skin_dir_arg) < SKIN_DIR_MAX) {
+		parent_dir(skin_dir_arg, skins_root, sizeof(skins_root));
 	} else {
-		snprintf(skins_root, sizeof(skins_root), "%s", skins_root_arg ? skins_root_arg : DEFAULT_SKINS_ROOT);
-		char name[SKIN_CATALOG_NAME_MAX + 1];
-		if (skin_catalog_select_boot(skins_root, DEFAULT_SKIN, name) != ESP_OK) {
-			boot_error = "No skin found";
-		} else if (skin_catalog_resolve(skins_root, name, boot_dir, sizeof(boot_dir)) != ESP_OK) {
-			boot_error = "Skin path too long";
-		}
+		snprintf(skins_root, sizeof(skins_root), "%s", DEFAULT_SKINS_ROOT);
 	}
 	SIM_LOGI("Skins root: %s", skins_root);
 
-	/* ── 4. Load the skin ──────────────────────────────────────────────────
-	 * Through the same switch path as SET_SKIN: a missing or broken skin puts
-	 * the error screen up instead of exiting, and F5 retries it. skin_dir is
-	 * seeded first so that retry works even when staging rejected the skin. */
+	/* ── 4. Boot the skin ──────────────────────────────────────────────────
+	 * The firmware's two phases back to back: a missing or broken skin puts the
+	 * error screen up instead of exiting, and F5 retries it. */
 	static skin_engine_t skin;
 	/* No LVGL lock: LVGL runs on this thread. */
-	skin_engine_init(&skin, &render, boot_dir, NULL);
+	skin_engine_init(&skin, &render, "", NULL);
 	/* System commands. No hooks: there is no backlight to blank or drive and no
 	 * chip to restart, so SET_SKIN / RELOAD_SKIN run the firmware's sequence
 	 * minus the panel handling. static: the "Next >" button keeps a pointer. */
 	static dash_app_t app;
 	dash_app_init(&app, &skin, &render, skins_root, NULL);
 
-	if (boot_error) {
-		char msg[SKIN_DIR_MAX + 64];
-		snprintf(msg, sizeof(msg), "%s under\n%s", boot_error, skins_root);
-		skin_engine_show_error(&skin, msg);
-	} else {
-		esp_err_t stage_err = ESP_OK;
-		skin_switch_result_t result = skin_engine_switch(&skin, boot_dir, &stage_err);
-		if (result == SKIN_SWITCH_REJECTED) {
-			char msg[SKIN_DIR_MAX + 64];
-			snprintf(msg, sizeof(msg), "Skin '%s' could not be read\n(missing or invalid skin.json)", boot_dir);
-			skin_engine_show_error(&skin, msg);
-		}
-		SIM_LOGI("Boot skin %s: %s", boot_dir, skin_switch_result_str(result));
-	}
+	const dash_app_boot_opts_t boot = {.storage_ok = true, .default_skin = DEFAULT_SKIN, .explicit_dir = skin_dir_arg};
+	dash_app_boot_prepare(&app, &boot);
+	dash_app_boot_finish(&app);
 
 	/* Always present: a later SET_SKIN may bring more screens than the boot
 	 * skin had, and CYCLE_SCREEN already copes with one screen or none. */
