@@ -229,6 +229,43 @@ void test_resolve_exact_fit_and_truncation(void) {
 	TEST_ASSERT_EQUAL_STRING("", out);
 }
 
+/* ── basename ───────────────────────────────────────────────────────────── */
+
+static const char *basename_of(const char *path) {
+	static char out[SKIN_CATALOG_NAME_MAX + 1];
+	memset(out, 'z', sizeof(out)); /* so a missing terminator shows */
+	skin_catalog_basename(path, out);
+	return out;
+}
+
+void test_basename_splits_on_either_separator(void) {
+	TEST_ASSERT_EQUAL_STRING("dark", basename_of("/sdcard/skins/dark"));
+	TEST_ASSERT_EQUAL_STRING("dark", basename_of("C:\\skins\\dark"));
+	TEST_ASSERT_EQUAL_STRING("dark", basename_of("C:\\skins/x\\dark"));
+}
+
+void test_basename_ignores_trailing_separators(void) {
+	TEST_ASSERT_EQUAL_STRING("dark", basename_of("./assets/dark/"));
+	TEST_ASSERT_EQUAL_STRING("dark", basename_of("elsewhere\\dark\\\\"));
+}
+
+void test_basename_of_bare_empty_and_root(void) {
+	TEST_ASSERT_EQUAL_STRING("dark", basename_of("dark"));
+	TEST_ASSERT_EQUAL_STRING("", basename_of(""));
+	TEST_ASSERT_EQUAL_STRING("", basename_of(NULL));
+	TEST_ASSERT_EQUAL_STRING("", basename_of("/"));
+}
+
+void test_basename_truncates_to_name_max(void) {
+	char path[SKIN_CATALOG_NAME_MAX + 16];
+	memcpy(path, "r/", 2);
+	memset(path + 2, 'n', SKIN_CATALOG_NAME_MAX + 8);
+	path[sizeof(path) - 1] = '\0';
+	const char *name = basename_of(path);
+	TEST_ASSERT_EQUAL_size_t(SKIN_CATALOG_NAME_MAX, strlen(name));
+	TEST_ASSERT_EACH_EQUAL_CHAR('n', name, SKIN_CATALOG_NAME_MAX);
+}
+
 void test_resolve_rejects_bad_input(void) {
 	char out[128];
 	TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, skin_catalog_resolve("/sdcard/skins", "../x", out, sizeof(out)));
@@ -403,6 +440,10 @@ int main(void) {
 	RUN_TEST(test_resolve_root_with_trailing_slash);
 	RUN_TEST(test_resolve_exact_fit_and_truncation);
 	RUN_TEST(test_resolve_rejects_bad_input);
+	RUN_TEST(test_basename_splits_on_either_separator);
+	RUN_TEST(test_basename_ignores_trailing_separators);
+	RUN_TEST(test_basename_of_bare_empty_and_root);
+	RUN_TEST(test_basename_truncates_to_name_max);
 	RUN_TEST(test_exists_requires_skin_json);
 	RUN_TEST(test_exists_rejects_invalid_name);
 

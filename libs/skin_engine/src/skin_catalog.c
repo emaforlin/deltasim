@@ -87,6 +87,27 @@ esp_err_t skin_catalog_resolve(const char *root, const char *name, char *out, si
 	return ESP_OK;
 }
 
+static bool is_separator(char c) { return c == '/' || c == '\\'; }
+
+void skin_catalog_basename(const char *path, char out[SKIN_CATALOG_NAME_MAX + 1]) {
+	size_t end = path ? strlen(path) : 0;
+	while (end > 0 && is_separator(path[end - 1])) {
+		end--;
+	}
+	size_t start = end;
+	while (start > 0 && !is_separator(path[start - 1])) {
+		start--;
+	}
+	size_t len = end - start;
+	if (len > SKIN_CATALOG_NAME_MAX) {
+		len = SKIN_CATALOG_NAME_MAX;
+	}
+	if (len > 0) {
+		memcpy(out, path + start, len);
+	}
+	out[len] = '\0';
+}
+
 bool skin_catalog_exists(const char *root, const char *name) {
 	char dir[CATALOG_PATH_MAX];
 	if (skin_catalog_resolve(root, name, dir, sizeof(dir)) != ESP_OK) {

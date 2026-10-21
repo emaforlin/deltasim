@@ -2,6 +2,7 @@
 #include "render_engine.h"
 #include "skin_assets.h"
 #include "skin_builder.h"
+#include "skin_catalog.h"
 #include "skin_parser.h"
 #include "skin_types.h"
 #include <dirent.h>
@@ -414,12 +415,6 @@ void skin_staged_discard(skin_staged_t *staged) {
 	staged->desc = NULL;
 }
 
-/* Last path component, for messages: "/sdcard/skins/dark" -> "dark". */
-static const char *dir_basename(const char *dir) {
-	const char *slash = strrchr(dir, '/');
-	return slash ? slash + 1 : dir;
-}
-
 /* Load assets + build from the directory already in engine->skin_dir. On
  * failure the engine is left unloaded (skin_engine_unload() is idempotent). */
 static esp_err_t build_from_desc(skin_engine_t *engine, skin_desc_t *desc) {
@@ -492,8 +487,12 @@ skin_switch_result_t skin_engine_commit(skin_engine_t *engine, skin_staged_t *st
 	 * SET_SKIN, which fallback_active stops from being a no-op — retries it. */
 	strcpy(engine->skin_dir, failed_dir);
 
+	/* Named as boot names it (dash_app), so a boot failure and the RELOAD
+	 * that fails again show the same skin. */
+	char name[SKIN_CATALOG_NAME_MAX + 1];
+	skin_catalog_basename(failed_dir, name);
 	char msg[SKIN_DIR_MAX + 64];
-	snprintf(msg, sizeof(msg), "Skin '%s' failed to load\n(%s)", dir_basename(failed_dir), skin_engine_load_error_str(err));
+	snprintf(msg, sizeof(msg), "Skin '%s' failed to load\n(%s)", name, skin_engine_load_error_str(err));
 	skin_engine_show_error(engine, msg);
 	return SKIN_SWITCH_FAILED;
 }

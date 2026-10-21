@@ -30,25 +30,6 @@ void dash_app_init(dash_app_t *app, skin_engine_t *skin, render_engine_t *render
 	}
 }
 
-/* Last component of a path that may use either separator (the simulation's
- * --skin can be a Windows path), ignoring trailing ones, into boot_name. */
-static void set_boot_name_from_path(dash_app_t *app, const char *path) {
-	size_t end = strlen(path);
-	while (end > 0 && (path[end - 1] == '/' || path[end - 1] == '\\')) {
-		end--;
-	}
-	size_t start = end;
-	while (start > 0 && path[start - 1] != '/' && path[start - 1] != '\\') {
-		start--;
-	}
-	size_t len = end - start;
-	if (len > SKIN_CATALOG_NAME_MAX) {
-		len = SKIN_CATALOG_NAME_MAX;
-	}
-	memcpy(app->boot_name, path + start, len);
-	app->boot_name[len] = '\0';
-}
-
 esp_err_t dash_app_boot_prepare(dash_app_t *app, const dash_app_boot_opts_t *opts) {
 	skin_engine_t *skin = app->skin;
 	app->boot_error[0] = '\0';
@@ -72,7 +53,7 @@ esp_err_t dash_app_boot_prepare(dash_app_t *app, const dash_app_boot_opts_t *opt
 			return ESP_ERR_INVALID_SIZE;
 		}
 		snprintf(skin->skin_dir, sizeof(skin->skin_dir), "%s", opts->explicit_dir);
-		set_boot_name_from_path(app, skin->skin_dir);
+		skin_catalog_basename(skin->skin_dir, app->boot_name);
 	} else {
 		if (skin_catalog_select_boot(app->skins_root, opts->default_skin, app->boot_name) != ESP_OK) {
 			app->boot_name[0] = '\0';
