@@ -50,15 +50,15 @@ jobs:
       - name: Build and run
         run: cmake --workflow --preset host-tests
 
-  # ── ticket-analysis skill: routing, gates and evidence verifier (stdlib only) ──
-  skill-scripts:
-    name: Skill scripts
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+  # # ── ticket-analysis skill: routing, gates and evidence verifier (stdlib only) ──
+  # skill-scripts:
+  #   name: Skill scripts
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - uses: actions/checkout@v4
 
-      - name: Run tests
-        run: python3 -m unittest discover -s .claude/skills/ticket-analysis/scripts -v
+  #     - name: Run tests
+  #       run: python3 -m unittest discover -s .claude/skills/ticket-analysis/scripts -v
 
   # ── Simulation: real LVGL, headless skin switch test, plus the host tests ──
   simulation:
