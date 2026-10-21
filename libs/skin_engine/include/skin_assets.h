@@ -148,6 +148,14 @@ esp_err_t skin_asset_load(const char *skin_dir, const char *rel_path,
  */
 void skin_asset_free(skin_asset_runtime_t *runtime);
 
+/**
+ * @brief Short, human-readable reason for a failed skin load, for the error
+ *        screen: "missing file", "corrupt asset", ... Never NULL.
+ *
+ * @param err  What skin_engine_load_assets() / skin_engine_build_ui() returned.
+ */
+const char *skin_engine_load_error_str(esp_err_t err);
+
 #ifdef __cplusplus
 }
 #endif

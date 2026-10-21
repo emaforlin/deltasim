@@ -176,3 +176,19 @@ void skin_asset_free(skin_asset_runtime_t *runtime) {
 	 * skin's header and a pointer into freed PSRAM. */
 	memset(&runtime->img_dsc, 0, sizeof(runtime->img_dsc));
 }
+
+/* Short reason for the error screen. The log already has the detail. */
+const char *skin_engine_load_error_str(esp_err_t err) {
+	switch (err) {
+	case ESP_ERR_NOT_FOUND:
+		return "missing file";
+	case ESP_ERR_NO_MEM:
+		return "out of memory or too many assets";
+	case ESP_ERR_INVALID_SIZE:
+		return "asset too small or too large";
+	case ESP_ERR_INVALID_ARG:
+		return "corrupt asset";
+	default:
+		return "load failed";
+	}
+}

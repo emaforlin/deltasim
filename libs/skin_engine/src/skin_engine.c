@@ -398,22 +398,6 @@ void skin_staged_discard(skin_staged_t *staged) {
 	staged->desc = NULL;
 }
 
-/* Short reason for the error screen. The log already has the detail. */
-static const char *load_error_reason(esp_err_t err) {
-	switch (err) {
-	case ESP_ERR_NOT_FOUND:
-		return "missing file";
-	case ESP_ERR_NO_MEM:
-		return "out of memory or too many assets";
-	case ESP_ERR_INVALID_SIZE:
-		return "asset too small or too large";
-	case ESP_ERR_INVALID_ARG:
-		return "corrupt asset";
-	default:
-		return "load failed";
-	}
-}
-
 /* Last path component, for messages: "/sdcard/skins/dark" -> "dark". */
 static const char *dir_basename(const char *dir) {
 	const char *slash = strrchr(dir, '/');
@@ -493,7 +477,7 @@ skin_switch_result_t skin_engine_commit(skin_engine_t *engine, skin_staged_t *st
 	strcpy(engine->skin_dir, failed_dir);
 
 	char msg[SKIN_DIR_MAX + 64];
-	snprintf(msg, sizeof(msg), "Skin '%s' failed to load\n(%s)", dir_basename(failed_dir), load_error_reason(err));
+	snprintf(msg, sizeof(msg), "Skin '%s' failed to load\n(%s)", dir_basename(failed_dir), skin_engine_load_error_str(err));
 	skin_engine_show_error(engine, msg);
 	return SKIN_SWITCH_FAILED;
 }
