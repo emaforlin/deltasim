@@ -18,4 +18,8 @@ menu "Skin engine"
             skin found under the root (alphabetically) is used, and failing
             that the built-in error screen is shown.
 
+            It is also the SET_SKIN fallback: a SET_SKIN for a skin that is
+            not on the card loads this one instead (and records it in
+            .active). If this one is missing too, the current skin stays.
+
 endmenu

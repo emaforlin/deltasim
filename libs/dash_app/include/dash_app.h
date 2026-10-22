@@ -57,6 +57,10 @@ typedef struct {
 	/** The skin boot picked (catalog name, or the last component of
 	 *  explicit_dir): what boot_error names. "" until one is chosen. */
 	char boot_name[SKIN_CATALOG_NAME_MAX + 1];
+	/** SET_SKIN falls back to this skin when the requested one is missing from
+	 *  the card. Copied from dash_app_boot_opts_t.default_skin by
+	 *  dash_app_boot_prepare(); "" until then, and for none. */
+	char default_skin[SKIN_CATALOG_NAME_MAX + 1];
 } dash_app_t;
 
 /**
@@ -70,7 +74,7 @@ void dash_app_init(dash_app_t *app, skin_engine_t *skin, render_engine_t *render
 
 typedef struct {
 	bool storage_ok;		  /**< false: read nothing, show "No SD card" */
-	const char *default_skin; /**< Catalog default; NULL for none */
+	const char *default_skin; /**< Catalog default, and SET_SKIN's fallback for a missing skin; NULL for none */
 	const char *explicit_dir; /**< Boot this directory, skip the catalog (sim --skin); NULL normally */
 } dash_app_boot_opts_t;
 

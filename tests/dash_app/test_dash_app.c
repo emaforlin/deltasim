@@ -54,9 +54,28 @@ static esp_err_t s_stage_err;
 static skin_switch_result_t s_commit_result;
 static int s_discards;
 
+/* Per-directory results, checked before s_stage_err. */
+#define MAX_STAGE_RESULTS 4
+static struct {
+	char dir[128];
+	esp_err_t err;
+} s_stage_results[MAX_STAGE_RESULTS];
+static int s_stage_result_count;
+
+static void stage_result_for(const char *name, esp_err_t err) {
+	TEST_ASSERT_LESS_THAN_INT(MAX_STAGE_RESULTS, s_stage_result_count);
+	snprintf(s_stage_results[s_stage_result_count].dir, sizeof(s_stage_results[0].dir), ROOT "/%s", name);
+	s_stage_results[s_stage_result_count++].err = err;
+}
+
 esp_err_t skin_engine_stage(const char *skin_dir, skin_staged_t *out) {
 	record("stage:%s", skin_dir);
 	memset(out, 0, sizeof(*out));
+	for (int i = 0; i < s_stage_result_count; i++) {
+		if (strcmp(s_stage_results[i].dir, skin_dir) == 0) {
+			return s_stage_results[i].err;
+		}
+	}
 	if (s_stage_err != ESP_OK) {
 		return s_stage_err;
 	}
@@ -234,6 +253,7 @@ void setUp(void) {
 
 	s_log[0] = '\0';
 	s_stage_err = ESP_OK;
+	s_stage_result_count = 0;
 	s_commit_result = SKIN_SWITCH_OK;
 	s_discards = 0;
 	s_load_err = ESP_OK;
@@ -657,10 +677,86 @@ static void test_set_skin_to_current_skin_retries_from_error_screen(void) {
 	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/current,is_current,before,commit,refresh,after:0", s_log);
 }
 
+/* SET_SKIN's fallback needs the default that boot_prepare() copies. Boot with
+ * no storage so it reads nothing, then put back the skin the fixture runs. */
+static void set_default_skin(const char *name) {
+	const dash_app_boot_opts_t opts = {.storage_ok = false, .default_skin = name};
+	dash_app_boot_prepare(&s_app, &opts);
+	snprintf(s_skin.skin_dir, sizeof(s_skin.skin_dir), ROOT "/current");
+	s_log[0] = '\0';
+}
+
 static void test_set_skin_rejected_at_stage_calls_no_hook(void) {
-	s_stage_err = ESP_ERR_NOT_FOUND;
+	/* The requested skin and the default are both missing: nothing changes. */
+	set_default_skin("default");
+	stage_result_for("missing", ESP_ERR_NOT_FOUND);
+	stage_result_for("default", ESP_ERR_NOT_FOUND);
 	dispatch_set_skin("missing");
-	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/missing", s_log);
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/missing,stage:" ROOT "/default", s_log);
+	TEST_ASSERT_FALSE(file_exists(ACTIVE_PATH));
+}
+
+static void test_set_skin_missing_falls_back_to_the_default(void) {
+	set_default_skin("default");
+	stage_result_for("ghost", ESP_ERR_NOT_FOUND);
+	dispatch_set_skin("ghost");
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/ghost,stage:" ROOT "/default,is_current,before,commit,refresh,after:0",
+							 s_log);
+	TEST_ASSERT_EQUAL_STRING("default", active_name());
+}
+
+static void test_set_skin_existing_skin_writes_active_once_and_stages_once(void) {
+	set_default_skin("default");
+	dispatch_set_skin("next");
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/next,is_current,before,commit,refresh,after:0", s_log);
+	TEST_ASSERT_EQUAL_STRING("next", active_name());
+}
+
+static void test_set_skin_missing_with_an_empty_default_stages_once(void) {
+	dash_app_init(&s_app, &s_skin, &s_render, ROOT, NULL);
+	set_default_skin("");
+	write_active("current");
+	stage_result_for("ghost", ESP_ERR_NOT_FOUND);
+	dispatch_set_skin("ghost");
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/ghost", s_log);
+	TEST_ASSERT_EQUAL_STRING("current", active_name());
+}
+
+static void test_set_skin_missing_default_with_no_hooks_keeps_the_skin(void) {
+	dash_app_init(&s_app, &s_skin, &s_render, ROOT, NULL);
+	set_default_skin("default");
+	write_active("current");
+	stage_result_for("ghost", ESP_ERR_NOT_FOUND);
+	stage_result_for("default", ESP_ERR_NOT_FOUND);
+	dispatch_set_skin("ghost");
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/ghost,stage:" ROOT "/default", s_log);
+	TEST_ASSERT_EQUAL_STRING("current", active_name());
+}
+
+static void test_set_skin_missing_name_equal_to_the_default_stages_once(void) {
+	set_default_skin("ghost");
+	stage_result_for("ghost", ESP_ERR_NOT_FOUND);
+	dispatch_set_skin("ghost");
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/ghost", s_log);
+	TEST_ASSERT_FALSE(file_exists(ACTIVE_PATH));
+}
+
+static void test_set_skin_fallback_to_the_current_default_does_not_commit(void) {
+	set_default_skin("default");
+	snprintf(s_skin.skin_dir, sizeof(s_skin.skin_dir), ROOT "/default");
+	write_active("default");
+	stage_result_for("ghost", ESP_ERR_NOT_FOUND);
+	dispatch_set_skin("ghost");
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/ghost,stage:" ROOT "/default,is_current", s_log);
+	TEST_ASSERT_EQUAL_INT(1, s_discards);
+	TEST_ASSERT_EQUAL_STRING("default", active_name());
+}
+
+static void test_set_skin_broken_skin_is_rejected_without_fallback(void) {
+	set_default_skin("default");
+	stage_result_for("broken", ESP_FAIL);
+	dispatch_set_skin("broken");
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/broken", s_log);
 	TEST_ASSERT_FALSE(file_exists(ACTIVE_PATH));
 }
 
@@ -803,6 +899,13 @@ int main(void) {
 	RUN_TEST(test_set_skin_to_current_skin_touches_nothing);
 	RUN_TEST(test_set_skin_to_current_skin_retries_from_error_screen);
 	RUN_TEST(test_set_skin_rejected_at_stage_calls_no_hook);
+	RUN_TEST(test_set_skin_missing_falls_back_to_the_default);
+	RUN_TEST(test_set_skin_existing_skin_writes_active_once_and_stages_once);
+	RUN_TEST(test_set_skin_missing_with_an_empty_default_stages_once);
+	RUN_TEST(test_set_skin_missing_default_with_no_hooks_keeps_the_skin);
+	RUN_TEST(test_set_skin_missing_name_equal_to_the_default_stages_once);
+	RUN_TEST(test_set_skin_fallback_to_the_current_default_does_not_commit);
+	RUN_TEST(test_set_skin_broken_skin_is_rejected_without_fallback);
 	RUN_TEST(test_set_skin_invalid_name_is_never_staged);
 	RUN_TEST(test_set_skin_rolled_back_is_not_persisted);
 	RUN_TEST(test_set_skin_failed_is_not_persisted);
