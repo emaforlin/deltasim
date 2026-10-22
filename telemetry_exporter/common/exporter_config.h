@@ -9,6 +9,7 @@
 #ifndef EXPORTER_CONFIG_H
 #define EXPORTER_CONFIG_H
 
+#include <map>
 #include <string>
 
 enum class GameChoice {
@@ -29,6 +30,7 @@ struct ExporterConfig {
     GameChoice game = GameChoice::kAuto;
     std::string record_path;  // empty: don't record
     ScreenBindings bindings;
+    std::map<std::string, std::string> car_skins;  // <game>:<car id>; empty: off
 };
 
 #endif /* EXPORTER_CONFIG_H */

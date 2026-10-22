@@ -8,6 +8,7 @@
 
 #include <unity.h>
 
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -257,6 +258,61 @@ void test_corrupt_file_loads_defaults_with_a_warning(void) {
     assert_same(SavedConfig{}, load.config);
 }
 
+/* ── car_skins ───────────────────────────────────────────────────────────── */
+
+void test_car_skins_round_trip(void) {
+    SavedConfig config = a_full_config();
+    config.exporter.car_skins = {{"acc:ferrari_488_gt3", "gt3_red"}, {"ir:fia_f4", "f4"}};
+    const std::string json = ConfigToJson(config);
+    TEST_ASSERT_NOT_NULL(strstr(json.c_str(), "\"car_skins\""));
+
+    ConfigLoad load = ConfigFromJson(json);
+    TEST_ASSERT_EQUAL_size_t(0, load.warnings.size());
+    TEST_ASSERT_EQUAL_size_t(2, load.config.exporter.car_skins.size());
+    TEST_ASSERT_EQUAL_STRING("gt3_red", load.config.exporter.car_skins.at("acc:ferrari_488_gt3").c_str());
+    TEST_ASSERT_EQUAL_STRING("f4", load.config.exporter.car_skins.at("ir:fia_f4").c_str());
+}
+
+void test_car_skins_absent_or_empty_is_off_without_a_warning(void) {
+    TEST_ASSERT_TRUE(parse("{}", 0).exporter.car_skins.empty());
+    TEST_ASSERT_TRUE(parse("{\"car_skins\": {}}", 0).exporter.car_skins.empty());
+    ConfigLoad missing = LoadConfigFile(g_dir / "missing.json");
+    TEST_ASSERT_TRUE(missing.config.exporter.car_skins.empty());
+    TEST_ASSERT_EQUAL_size_t(0, missing.warnings.size());
+}
+
+void test_car_skins_not_an_object_is_empty_with_a_warning(void) {
+    TEST_ASSERT_TRUE(parse("{\"car_skins\": [\"a\"]}", 1).exporter.car_skins.empty());
+    TEST_ASSERT_TRUE(parse("{\"car_skins\": \"a\"}", 1).exporter.car_skins.empty());
+}
+
+void test_car_skins_skips_unusable_entries(void) {
+    const std::string too_long(33, 'x');
+    const std::string json = "{\"car_skins\": {\"acc:a\": 5, \"acc:b\": \"\", \"acc:c\": \"" + too_long +
+                             "\", \"ir:d\": \"ok\", \"acc:e\": \"also_ok\"}}";
+    SavedConfig config = parse(json.c_str(), 3);
+    TEST_ASSERT_EQUAL_size_t(2, config.exporter.car_skins.size());
+    TEST_ASSERT_EQUAL_STRING("ok", config.exporter.car_skins.at("ir:d").c_str());
+    TEST_ASSERT_EQUAL_STRING("also_ok", config.exporter.car_skins.at("acc:e").c_str());
+}
+
+void test_car_skins_skips_keys_that_could_never_match(void) {
+    /* No game prefix, and a second spelling of a key already mapped. */
+    SavedConfig config =
+        parse("{\"car_skins\": {\"ferrari_488_gt3\": \"a\", \"acc:x\": \"first\", \"ACC:X\": \"second\"}}", 2);
+    TEST_ASSERT_EQUAL_size_t(1, config.exporter.car_skins.size());
+    TEST_ASSERT_EQUAL_STRING("first", config.exporter.car_skins.at("acc:x").c_str());
+}
+
+void test_car_skins_load_from_a_file(void) {
+    fs::create_directories(g_dir);
+    const fs::path path = g_dir / "exporter.json";
+    std::ofstream(path) << "{\"car_skins\": {\"acc:a\": \"x\", \"ir:b\": 7}}";
+    ConfigLoad load = LoadConfigFile(path);
+    TEST_ASSERT_EQUAL_size_t(1, load.warnings.size());
+    TEST_ASSERT_EQUAL_size_t(1, load.config.exporter.car_skins.size());
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_round_trip);
@@ -277,5 +333,11 @@ int main(void) {
     RUN_TEST(test_save_creates_the_directory_and_loads_back);
     RUN_TEST(test_save_overwrites);
     RUN_TEST(test_corrupt_file_loads_defaults_with_a_warning);
+    RUN_TEST(test_car_skins_round_trip);
+    RUN_TEST(test_car_skins_absent_or_empty_is_off_without_a_warning);
+    RUN_TEST(test_car_skins_not_an_object_is_empty_with_a_warning);
+    RUN_TEST(test_car_skins_skips_unusable_entries);
+    RUN_TEST(test_car_skins_skips_keys_that_could_never_match);
+    RUN_TEST(test_car_skins_load_from_a_file);
     return UNITY_END();
 }
