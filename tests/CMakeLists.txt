@@ -165,6 +165,9 @@ add_host_test(test_capture_detector exporter/test_capture_detector.cpp input_nam
 # here, real files included.
 add_host_test(test_config_file exporter/test_config_file.cpp config console)
 
+# telemetry_exporter: car -> skin switching (key building, lookup, change detection).
+add_host_test(test_car_skin_map exporter/test_car_skin_map.cpp config console)
+
 # telemetry_exporter: GUI helpers. The GUI itself needs SDL2 and Windows; the
 # log hand-over between the session's thread and the GUI's, and the
 # frames-per-second meter, are plain C++.
