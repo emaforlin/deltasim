@@ -1,17 +1,20 @@
 #include "config_file.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <system_error>
 
-#include "cJSON.h"
 #include "app/console/console_commands.h"
 #include "app/input/input_names.h"
+#include "cJSON.h"
 
 namespace fs = std::filesystem;
 
@@ -120,6 +123,39 @@ void ReadBindings(const cJSON* bindings, ScreenBindings* out, Warnings& warnings
             warnings);
 }
 
+void ReadCarSkins(const cJSON* car_skins, std::map<std::string, std::string>* out, Warnings& warnings) {
+    if (!car_skins) return;
+    if (!cJSON_IsObject(car_skins)) {
+        Warn(warnings, "car_skins", "expected an object");
+        return;
+    }
+    /* Keys compare case-insensitively when switching (CarSkinSwitcher), so two
+     * spellings of one key would silently shadow each other: keep the first. */
+    const auto lower = [](std::string text) {
+        for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return text;
+    };
+    std::set<std::string> seen;
+    const cJSON* item = nullptr;
+    cJSON_ArrayForEach(item, car_skins) {
+        const std::string key = item->string ? item->string : "";
+
+        if (key.empty()) {
+            warnings.push_back("car_skins: skipped an entry with an empty car key");
+        } else if (key.find(':') == std::string::npos) {
+            warnings.push_back("car_skins." + key + ": skipped, the key is not <game>:<car id>");
+        } else if (!seen.insert(lower(key)).second) {
+            warnings.push_back("car_skins." + key + ": skipped, the same car is mapped earlier");
+        } else if (!cJSON_IsString(item) || !item->valuestring) {
+            warnings.push_back("car_skins." + key + ": skipped, the skin is not a string");
+        } else if (!IsUsableSkinName(item->valuestring)) {
+            warnings.push_back("car_skins." + key + ": skipped, '" + item->valuestring + "' is not a usable skin name");
+        } else {
+            (*out)[key] = item->valuestring;
+        }
+    }
+}
+
 void ReadRecentSkins(const cJSON* skins, std::vector<std::string>* out, Warnings& warnings) {
     if (!skins) return;
     if (!cJSON_IsArray(skins)) {
@@ -188,6 +224,11 @@ std::string ConfigToJson(const SavedConfig& config) {
         cJSON_AddItemToArray(skins, cJSON_CreateString(name.c_str()));
     }
 
+    cJSON* car_skins = cJSON_AddObjectToObject(root.get(), "car_skins");
+    for (const auto& [key, skin] : config.exporter.car_skins) {
+        cJSON_AddStringToObject(car_skins, key.c_str(), skin.c_str());
+    }
+
     cJSON_AddBoolToObject(root.get(), "record_enabled", config.record_enabled);
     cJSON_AddBoolToObject(root.get(), "autostart_streaming", config.autostart_streaming);
 
@@ -240,6 +281,7 @@ ConfigLoad ConfigFromJson(std::string_view json) {
     ReadString(cJSON_GetObjectItemCaseSensitive(object, "record_path"), "record_path", &config.exporter.record_path,
                warnings);
     ReadBindings(cJSON_GetObjectItemCaseSensitive(object, "bindings"), &config.exporter.bindings, warnings);
+    ReadCarSkins(cJSON_GetObjectItemCaseSensitive(object, "car_skins"), &config.exporter.car_skins, warnings);
     ReadRecentSkins(cJSON_GetObjectItemCaseSensitive(object, "recent_skins"), &config.recent_skins, warnings);
     ReadBool(cJSON_GetObjectItemCaseSensitive(object, "record_enabled"), "record_enabled", &config.record_enabled,
              warnings);

@@ -12,6 +12,7 @@ target_link_libraries(session
     console
     input
     PRIVATE
+    config
     game_provider
     telemetry_pump
     acc_provider

@@ -34,6 +34,9 @@ esp_err_t dash_app_boot_prepare(dash_app_t *app, const dash_app_boot_opts_t *opt
 	skin_engine_t *skin = app->skin;
 	app->boot_error[0] = '\0';
 	app->boot_name[0] = '\0';
+	/* Kept for SET_SKIN's fallback; copied before the storage check so it holds
+	 * even when boot fails and a later SET_SKIN recovers. */
+	snprintf(app->default_skin, sizeof(app->default_skin), "%s", opts->default_skin ? opts->default_skin : "");
 	/* The skin's path goes straight into skin_dir: a local copy would sit on
 	 * the firmware's small main-task stack next to the staged one. It is set
 	 * before anything is read, so a RELOAD_SKIN from the error screen retries
@@ -208,6 +211,24 @@ void dash_app_dispatch(dash_app_t *app, const telemetry_command_t *cmd) {
 
 		skin_staged_t staged;
 		esp_err_t err = skin_engine_stage(dir, &staged);
+		/* A skin missing from the card (or with no readable skin.json) falls
+		 * back to the boot default, so a host mapping cars to skins can always
+		 * land somewhere. A skin that is there but malformed is still
+		 * rejected: that is a bug in the skin, not a missing one. */
+		if (err == ESP_ERR_NOT_FOUND && app->default_skin[0] != '\0' && strcmp(app->default_skin, name) != 0) {
+			ESP_LOGW(TAG, "SET_SKIN '%s' not found — loading the default '%s'", name, app->default_skin);
+			snprintf(name, sizeof(name), "%s", app->default_skin);
+			if (skin_catalog_resolve(app->skins_root, name, dir, sizeof(dir)) != ESP_OK) {
+				ESP_LOGW(TAG, "SET_SKIN default '%s': path under %s too long — current skin kept", name,
+						 app->skins_root);
+				break;
+			}
+			err = skin_engine_stage(dir, &staged);
+			if (err == ESP_ERR_NOT_FOUND) {
+				ESP_LOGW(TAG, "SET_SKIN default '%s' not found either — no fallback, current skin kept", name);
+				break;
+			}
+		}
 		if (err != ESP_OK) {
 			ESP_LOGW(TAG, "SET_SKIN '%s' rejected (%s) — current skin kept", name, esp_err_to_name(err));
 			break;

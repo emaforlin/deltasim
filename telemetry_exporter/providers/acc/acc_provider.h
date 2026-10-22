@@ -10,9 +10,10 @@ class ACCProvider : public IGameProvider {
    public:
     ACCProvider();
 
-    bool Connect();
-    bool Poll(NormalizedTelemetry& out);
-    const char* Name() const;
+    bool Connect() override;
+    bool Poll(NormalizedTelemetry& out) override;
+    const char* Name() const override;
+    const char* Key() const override;
 
    private:
     SharedMemReader<SPageFilePhysics> physics_reader;

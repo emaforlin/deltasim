@@ -145,12 +145,32 @@ first to the front.
 - **Log:** what the command line would have printed. **Copy** puts it on the
   clipboard.
 
+### Switching skins by car
+
+`exporter.json` can map cars to skins with a top-level `car_skins` object:
+
+```json
+"car_skins": { "acc:ferrari_488_gt3": "gt3_red", "ir:fia_f4": "f4" }
+```
+
+- **Key:** `<game>:<car id>`, compared without regard to case. The game is `acc` or `ir`
+  (not `iracing`, which is the name of the `game` field). The car id is ACC's `carModel` or
+  iRacing's `CarPath`.
+- **Value:** the skin directory name on the dash's SD card.
+- **Unmapped cars** get `SET_SKIN default`; the dash does not have a skin of that name and
+  falls back to its boot default. While `car_skins` is empty nothing is switched.
+- The switch is sent for the first car seen, each time the car changes, and again after
+  a lost serial port comes back. Edits apply at
+  the next Start.
+- Edit the file with the GUI closed: it rewrites `exporter.json` on every change.
+
 ### Settings file
 
 The GUI saves everything you set to `%APPDATA%\SimRacingDash\exporter.json`
 as you change it:
 - port, game and recording;
 - screen bindings;
+- the car → skin map (`car_skins`);
 - recent skins;
 - autostart;
 - where the window was.

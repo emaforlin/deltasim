@@ -13,8 +13,8 @@ constexpr uint32_t kSessionIdEveryNTicks = 60;
 
 TelemetryPump::TelemetryPump(IGameProvider* game_provider, Serial* serial,
                              Recorder* recorder)
-    : m_provider(game_provider), m_serial(serial), m_recorder(recorder),
-      m_tick(0) {}
+    : m_provider(game_provider), m_telemetry{}, m_serial(serial),
+      m_recorder(recorder), m_tick(0) {}
 
 bool TelemetryPump::Tick() {
   if (!m_provider->Poll(m_telemetry)) {

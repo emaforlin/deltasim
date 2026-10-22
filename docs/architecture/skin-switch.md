@@ -55,9 +55,17 @@ sequenceDiagram
 ```
 
 - **Two phases.** `skin_engine_stage()` reads and parses `skin.json` with no LVGL and no
-  side effects. Only a valid staged skin reaches `skin_engine_commit()`. A typo or broken
-  JSON is rejected before anything on screen changes, and the backlight never flickers
-  for it.
+  side effects. Only a valid staged skin reaches `skin_engine_commit()`. Broken JSON is
+  rejected before anything on screen changes, and the backlight never flickers for it.
+- **A missing skin falls back to the boot default.** When staging returns `ESP_ERR_NOT_FOUND`
+  (no `skin.json`, or one that cannot be opened), `SET_SKIN` logs a warning and runs the same
+  stage, is-current, commit, persist sequence on the default (`CONFIG_SKIN_ENGINE_DEFAULT_SKIN`
+  on the board, `test_skin` in the simulation), so `.active` gets the default's name. This is
+  what lets a host that maps cars to skins (`car_skins` in the exporter) send `default` for a
+  car it has no skin for. If the default is missing too, or is already on screen, the current
+  skin stays and no error screen appears. A malformed skin (`ESP_FAIL`) is still rejected with
+  no fallback. The command carries no origin, so a mistyped `skin <name>` lands on the default
+  as well.
 - **The switch runs inside the drain loop, with the LVGL lock held.** Commands queued
   after a `SET_SKIN` therefore apply to the new skin: `SET_SKIN dark` then `SET_SCREEN 1`
   ends on screen 1 of `dark`. While the lock is held, LVGL renders no frames, so the CPU

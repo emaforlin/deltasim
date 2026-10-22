@@ -67,6 +67,7 @@ class IRacingProvider : public IGameProvider {
     bool Connect() override;
     bool Poll(NormalizedTelemetry& out) override;
     const char* Name() const override;
+    const char* Key() const override;
 
     /** Prints the resolved variable table (for --dump-vars). */
     void DumpVars(std::ostream& os) const;

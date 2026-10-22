@@ -131,7 +131,8 @@ Options ParseArgs(int argc, char** argv) {
  * that a provider's mapping works (providers/README.md). */
 void PrintDebugView(const NormalizedTelemetry& telemetry) {
     std::system("cls");
-    std::cout << "Speed: " << telemetry.speed << " km/h" << std::endl
+    std::cout << "Car: " << telemetry.car_id << std::endl
+              << "Speed: " << telemetry.speed << " km/h" << std::endl
               << "Lap: " << telemetry.current_lap << std::endl
               << "ABS: " << telemetry.abs_level << std::endl;
 }
