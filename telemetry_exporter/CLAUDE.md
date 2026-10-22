@@ -87,7 +87,7 @@ it, so the CLI and the GUI (#56) stay the same program.
 - **`SavedConfig`** (`app/config/config_file.h`) — the GUI's settings as JSON at `%APPDATA%\SimRacingDash\exporter.json`: an `ExporterConfig` plus recent skins, autostart and window placement. Loading never fails (bad fields fall back to defaults with a warning); saving is tmp + rename. The CLI does not read it. Platform-free except `DefaultConfigPath()`; tested in `tests/exporter/test_config_file.cpp`. Uses cJSON, fetched in `CMakeLists.txt` and built static.
 - **`gui/`** — `telemetry_exporter_gui` (#56): Dear ImGui (FetchContent, v1.92) on SDL2's renderer, SDL2 static from vcpkg (`SDL2_DIR`), built only when `EXPORTER_BUILD_GUI` is ON and SDL2 is found. The exe is WIN32 subsystem and linked `-static`. `main_gui.cpp` owns the window, frame pacing (vsync focused, ~10 fps unfocused, ~4 fps minimised), DPI and the single-instance mutex. `GuiApp` (`gui_app.{h,cpp}`) draws everything and talks to the session only through `SessionRunner` (commands in, status out) and `LogBuffer` (log lines out). `LogBuffer` and `RateMeter` are platform-free and tested on the host. Draw no ImGui from the worker thread, and keep `<windows.h>` out of `gui_app.cpp` (the Save As dialog is in `file_dialog.cpp`).
 - **`app/platform/devices.h`** — the Windows calls behind the GUI's pickers: `ListComPorts()` (SetupAPI, with Device Manager's names), `ListJoysticks()`, and `KeyCapture` / `ButtonCapture` ("press the key / button you want"). Their platform-free half is `app/input/capture_detector.h`, tested in `tests/exporter/test_capture_detector.cpp`.
-- **`IGameProvider`** (`providers/common/game_provider.h`) — interface all game adapters implement: `Connect()`, `Poll(NormalizedTelemetry&)`, `Name()`.
+- **`IGameProvider`** (`providers/common/game_provider.h`) — interface all game adapters implement: `Connect()`, `Poll(NormalizedTelemetry&)`, `Name()`, `Key()` (the `car_skins` prefix).
 - **`NormalizedTelemetry`** (`common/normalized_telemetry.h`) — the canonical in-process telemetry struct shared between all layers.
 - **`TelemetryPump`** (`pipeline/`) — the main loop driver; calls `Tick()` at ~60 Hz.
 - **`TelemetryPacker`** (`io/packer/`) — stateless helpers that curate `NormalizedTelemetry` into protocol payloads, then frame them with a 4-byte header and CRC-8 trailer.
@@ -139,6 +139,10 @@ platform-free half (`app/input/input_names.{h,cpp}`: key names ↔ VK codes via
 `ParseKeyName()` / `KeyName()`, button numbers, `PressDetector`) is tested in
 `tests/exporter/test_input_names.cpp`. The winmm reads themselves are in
 `app/platform/devices.cpp`, shared with the GUI's button capture.
+
+### Car → skin switching
+
+`car_skins` in `exporter.json` (`ExporterConfig::car_skins`, `"<game>:<car id>"` → skin name) makes the session switch the dash skin from the car. The key's game part is `IGameProvider::Key()` (`"acc"`, `"ir"`), not the `game` field's `"iracing"`; the car id is `NormalizedTelemetry::car_id` (ACC `carModel`; iRacing `CarPath` of the `Drivers` entry of `PlayerCarIdx`), exporter-only and never on the wire. `CarSkinSwitcher` (`app/config/car_skin_map.{h,cpp}`) lower-cases keys, resolves unmapped cars to `"default"` (which the dash falls back on) and returns a `MakeSetSkin()` command for the first non-empty id and each change; an empty table switches nothing. `Tick()` only feeds it after a frame, and `Reset()`s it when a lost port reopens so the skin is sent again. `ExporterSession::Start()` builds it, `Tick()` feeds it and sends through `Send()`; edits apply at the next Start. Edit `exporter.json` with the GUI closed: `Save()` rewrites it. Tested in `tests/exporter/test_car_skin_map.cpp` and `test_config_file.cpp`.
 
 ### Adding a new game provider
 
