@@ -98,12 +98,15 @@ const char kSessionInfo[] =
     " Drivers:\n"
     " - CarIdx: 0\n"
     "   CarScreenName: Safety PCar\n"
+    "   CarPath: safety pcfr\n"
     "   CarIsPaceCar: 1\n"
     " - CarIdx: 3\n"
     "   CarScreenName: Porsche 911 GT3 R\n"
+    "   CarPath: porsche911gt3r\n"
     "   CarIsPaceCar: 0\n"
     " - CarIdx: 7\n"
     "   CarScreenName: Mercedes-AMG GT3 2020\n"
+    "   CarPath: mercedesamgevogt3\n"
     "   CarIsPaceCar: 0\n";
 
 /** A stand-in for the running sim: owns the region and writes into it. */
@@ -390,6 +393,23 @@ static void test_poll_fails_when_sim_not_running(void) {
     TEST_ASSERT_FALSE(provider.Poll(t));
 }
 
+static void test_provider_key(void) {
+    IRacingProvider provider;
+    TEST_ASSERT_EQUAL_STRING("ir", provider.Key());
+}
+
+static void test_car_id_is_cleared_when_the_session_yaml_is_empty(void) {
+    IRacingProvider provider;
+    TEST_ASSERT_TRUE(provider.Connect());
+    WriteNominalFrame(*g_sim);
+    g_sim->SetSessionInfo("");
+
+    NormalizedTelemetry t = PoisonedTelemetry();
+    TEST_ASSERT_TRUE(provider.Poll(t));
+    TEST_ASSERT_EQUAL_STRING("", t.car_id);
+    TEST_ASSERT_EQUAL_STRING("", t.car_model);
+}
+
 static void test_provider_name(void) {
     IRacingProvider provider;
     TEST_ASSERT_EQUAL_STRING("iRacing", provider.Name());
@@ -550,6 +570,9 @@ static void test_session_identity_comes_from_the_yaml(void) {
     TEST_ASSERT_EQUAL_STRING("Circuit de Spa-Francorc", t.track_name);
     // The car is found by PlayerCarIdx, not by position in the Drivers list.
     TEST_ASSERT_EQUAL_STRING("Mercedes-AMG GT3 2020", t.car_model);
+    // car_id is the CarPath of that same entry, written rather than left poisoned.
+    TEST_ASSERT_EQUAL_STRING("mercedesamgevogt3", t.car_id);
+    TEST_ASSERT_TRUE(strcmp(t.car_id, t.car_model) != 0);
     TEST_ASSERT_EQUAL_INT(SESSION_RACE, t.session_type);  // SessionNum 2
     TEST_ASSERT_EQUAL_INT(25, t.total_laps);
     TEST_ASSERT_EQUAL_INT(2, t.total_cars);  // three Drivers entries, minus the pace car
@@ -635,6 +658,8 @@ int main(void) {
 
     RUN_TEST(test_poll_fails_when_sim_not_running);
     RUN_TEST(test_provider_name);
+    RUN_TEST(test_provider_key);
+    RUN_TEST(test_car_id_is_cleared_when_the_session_yaml_is_empty);
     RUN_TEST(test_powertrain_unit_conversions);
     RUN_TEST(test_gear_is_not_shifted);
     RUN_TEST(test_tyre_pressure_is_converted_to_psi);

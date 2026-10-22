@@ -49,6 +49,7 @@ bool ACCProvider::Poll(NormalizedTelemetry& out) {
     // ── Session ID ──
     CopyWideToNarrow(out.track_name, sizeof(out.track_name), staticData->track);
     CopyWideToNarrow(out.car_model, sizeof(out.car_model), staticData->carModel);
+    CopyWideToNarrow(out.car_id, sizeof(out.car_id), staticData->carModel);
     out.session_type = static_cast<session_type_t>(graphicsData->session);
 
     // ── Powertrain ──

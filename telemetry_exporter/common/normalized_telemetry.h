@@ -20,6 +20,9 @@ typedef enum {
 } tyre_compound_t;
 
 struct NormalizedTelemetry {
+  /** Exporter-only, never on the wire: the game's stable car id, the car_skins key. */
+  char car_id[64];
+
   /** Session Identity ── PKT_SESSION_ID */ 
   char track_name[24];
   char car_model[24];

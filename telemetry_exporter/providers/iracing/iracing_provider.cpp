@@ -100,7 +100,7 @@ bool IRacingProvider::Connect() {
     return m_client.Connect();
 }
 
-const char* IRacingProvider::Key() const { return "iracing"; }
+const char* IRacingProvider::Key() const { return "ir"; }
 
 void IRacingProvider::DumpVars(std::ostream& os) const { m_client.DumpVars(os); }
 
@@ -169,6 +169,7 @@ void IRacingProvider::UpdateSessionIdentity(NormalizedTelemetry& out) {
          * had in them. */
         out.track_name[0] = '\0';
         out.car_model[0] = '\0';
+        out.car_id[0] = '\0';
         out.session_type = SESSION_UNKNOWN;
         out.total_laps = 0;
         out.total_cars = 0;
@@ -193,6 +194,12 @@ void IRacingProvider::UpdateSessionIdentity(NormalizedTelemetry& out) {
         CopyLatin1ToUtf8(out.car_model, sizeof(out.car_model), value);
     } else {
         out.car_model[0] = '\0';
+    }
+    // The path-style id ("mercedesamgevogt3"): stable, where CarScreenName is a display name
+    if (car_idx >= 0 && YamlFindInListItem(y, len, "Drivers", "CarIdx", car_idx, "CarPath", value, sizeof(value))) {
+        CopyLatin1ToUtf8(out.car_id, sizeof(out.car_id), value);
+    } else {
+        out.car_id[0] = '\0';
     }
 
     // Session type and length for the session currently running
