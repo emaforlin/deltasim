@@ -6,12 +6,13 @@
 #include <utility>
 
 #include "acc_provider.h"
+#include "app/config/car_skin_map.h"
 #include "app/input/input_bindings.h"
 #include "app/input/input_names.h"
-#include "iracing_provider.h"
+#include "io/packer/telemetry_packer.h"
 #include "io/recorder/recorder.h"
 #include "io/serial/serial.h"
-#include "io/packer/telemetry_packer.h"
+#include "iracing_provider.h"
 #include "pipeline/telemetry_pump.h"
 
 namespace {
@@ -155,6 +156,11 @@ bool ExporterSession::Start(const ExporterConfig& config) {
     m_serial_lost = false;
     m_ticks_until_reopen = 0;
 
+    m_car_skins = std::make_unique<CarSkinSwitcher>(config.car_skins);
+    if (!m_car_skins->Empty()) {
+        Log("Switching skins by car (" + std::to_string(config.car_skins.size()) + " mapped).");
+    }
+
     SetBindings(config.bindings);
     return true;
 }
@@ -162,6 +168,7 @@ bool ExporterSession::Start(const ExporterConfig& config) {
 void ExporterSession::Stop() {
     // TelemetryPump holds raw pointers to the others, so it goes first.
     m_telemetry.reset();
+    m_car_skins.reset();
     m_input.reset();
     m_serial.reset();
     m_recorder.reset();
@@ -254,6 +261,9 @@ void ExporterSession::RetrySerial() {
     if (m_serial->reopen()) {
         m_serial_lost = false;
         Log("Serial port " + m_port + " reopened.");
+        /* A car change while the port was lost was never delivered, and the
+         * dash may have rebooted: send the car's skin again on the next frame. */
+        m_car_skins->Reset();
     } else {
         m_ticks_until_reopen = kSerialReopenTicks;
     }
@@ -277,7 +287,12 @@ bool ExporterSession::Tick() {
      * legitimately, and stopping there would end a recording mid-session. */
     const bool got_frame = m_telemetry->Tick();
     CheckSerial();  // TelemetryPump stops writing once the port has closed
+
     if (got_frame) {
+        /* Only after a frame: before the first one there is no car to read. */
+        if (const auto skin = m_car_skins->Observe(m_game->Key(), m_telemetry->Latest().car_id)) {
+            Send(*skin, "car skin");
+        }
         m_frames++;
         if (m_reported_disconnect) {
             Log(std::string(m_game->Name()) + " telemetry resumed.");

@@ -22,6 +22,7 @@
 #include "common/log_sink.h"
 #include "common/normalized_telemetry.h"
 
+class CarSkinSwitcher;
 class IGameProvider;
 class InputBindings;
 class Recorder;
@@ -115,6 +116,7 @@ class ExporterSession {
     std::unique_ptr<TelemetryPump> m_telemetry;
     std::unique_ptr<InputBindings> m_input;
     std::string m_port;
+    std::unique_ptr<CarSkinSwitcher> m_car_skins;  // built by Start(); mapping edits apply at the next one
 
     uint8_t m_command_seq = 0;
     int m_consecutive_failures = 0;
