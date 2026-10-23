@@ -128,6 +128,12 @@ add_host_test(test_render_formatters       render_engine/test_render_formatters.
 add_host_test(test_render_bindings         render_engine/test_render_bindings.c   render_engine_debug)
 add_host_test(test_render_bindings_release render_engine/test_render_bindings.c   render_engine_release)
 
+# led_strip: the LVGL-free fill/colour/blink helpers on the core, then the
+# render callback and render_engine_tick() against the stub, both configurations.
+add_host_test(test_led_strip                render_engine/test_led_strip.c        SimRacing::RenderEngineCore)
+add_host_test(test_led_strip_render         render_engine/test_led_strip_render.c render_engine_debug)
+add_host_test(test_led_strip_render_release render_engine/test_led_strip_render.c render_engine_release)
+
 # dash_app — system-command dispatch. Built from the library's own
 # dash_app_add_library(), against the engines' LVGL-free cores; the test file
 # defines the LVGL half of the engines as recording fakes.

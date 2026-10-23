@@ -20,6 +20,8 @@ typedef struct lv_obj_t {
 	struct lv_obj_t *parent; /**< NULL = the object is its own screen */
 	unsigned outline_writes; /**< Style writes the debug overlay made to it */
 	int outline_opa;		 /**< Last outline opacity written                */
+	struct { uint8_t r, g, b; } bg_color; /**< Last LV_PART_MAIN bg color written */
+	unsigned bg_writes;		 /**< LV_PART_MAIN bg color writes made to it     */
 } lv_obj_t;
 typedef struct { int _dummy; } lv_font_t;
 typedef struct { uint8_t r, g, b; } lv_color_t;
@@ -64,12 +66,30 @@ static inline lv_color_t lv_color_make(uint8_t r, uint8_t g, uint8_t b) {
 static inline void lv_binfont_destroy(lv_font_t *f) { (void)f; }
 static inline void lv_label_set_text(lv_obj_t *o, const char *t) { (void)o; (void)t; }
 static inline void lv_bar_set_value(lv_obj_t *o, int32_t v, int a) { (void)o; (void)v; (void)a; }
-static inline void lv_obj_set_style_bg_color(lv_obj_t *o, lv_color_t c, int p) { (void)o; (void)c; (void)p; }
+/* The main-part background is how a led_strip shows each LED, so writes to it
+ * are recorded on the object: a test can assert the color an LED shows and how
+ * many times it was restyled. NULL is tolerated, as the pool can run dry. */
+static inline void lv_obj_set_style_bg_color(lv_obj_t *o, lv_color_t c, int p) {
+	if (!o || p != LV_PART_MAIN) {
+		return;
+	}
+	o->bg_color.r = c.r;
+	o->bg_color.g = c.g;
+	o->bg_color.b = c.b;
+	o->bg_writes++;
+}
 
 static inline void lv_obj_set_user_data(lv_obj_t *o, void *d) { o->user_data = d; }
 static inline void *lv_obj_get_user_data(lv_obj_t *o) { return o->user_data; }
 static inline uint32_t lv_tick_get(void) { return 0; }
-static inline lv_obj_t *lv_obj_get_child(lv_obj_t *o, int32_t idx) { (void)o; (void)idx; return NULL; }
+
+/* The idx-th object created with @p o as its parent, in creation order, or
+ * NULL. Only pooled objects (lv_obj_create / lv_label_create) are children. */
+lv_obj_t *lv_obj_get_child(lv_obj_t *o, int32_t idx);
+
+/* Empty the object pool, for a test's setUp. Objects handed out before the
+ * reset must not be used after it. */
+void lv_stub_reset_pool(void);
 
 /* Screen ownership: tests treat every object as its own screen unless they
  * set `parent` explicitly, so bindings can be attributed without a real tree. */
