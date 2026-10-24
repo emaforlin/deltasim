@@ -1,14 +1,15 @@
 if(DEFINED IDF_PATH)
-    idf_component_register(SRCS "render_engine.c" "render_formatters.c" "render_debug.c"
+    idf_component_register(SRCS "render_engine.c" "render_formatters.c" "render_debug.c" "render_led_strip.c"
         INCLUDE_DIRS "include"
         REQUIRES telemetry lvgl
         PRIV_REQUIRES esp_timer
     )
 else()
-    # The formatters: telemetry structs in, text out. No LVGL, and nothing that
-    # depends on CONFIG_RENDER_ENGINE_DEBUG's struct layout, so one build serves
-    # both debug configurations.
-    add_library(render_engine_core render_formatters.c)
+    # The formatters (telemetry structs in, text out) and the led_strip fill,
+    # colour and blink helpers. No LVGL, and nothing that depends on
+    # CONFIG_RENDER_ENGINE_DEBUG's struct layout, so one build serves both
+    # debug configurations.
+    add_library(render_engine_core render_formatters.c render_led_strip.c)
     add_library(SimRacing::RenderEngineCore ALIAS render_engine_core)
     target_include_directories(render_engine_core PUBLIC include)
     target_link_libraries(render_engine_core PUBLIC SimRacing::Telemetry)
