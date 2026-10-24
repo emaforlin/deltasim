@@ -171,7 +171,7 @@ static const char *SKIN_MISSING_ASSET_JSON =
 	"{\"type\":\"led_strip\",\"x\":40,\"y\":20,\"w\":900,\"h\":30,\"binding\":\"powertrain.rpm\","                   \
 	"\"min_val\":1000,\"max_val\":8000,\"led_count\":8,\"gap\":4,\"bg_color_off\":\"#FF222222\","                    \
 	"\"thresholds\":[{\"value\":1000,\"color\":\"#FF00FF00\"},{\"value\":5000,\"color\":\"#FFFFFF00\"},"            \
-	"{\"value\":7000,\"color\":\"#FFFF0000\"}],\"blink_above\":7500,\"blink_color\":\"#FFFFFFFF\"" extra "}"
+	"{\"value\":7000,\"color\":\"#FFFF0000\"}],\"blink\":{\"blink_above\":7500,\"blink_color\":\"#FFFFFFFF\"}" extra "}"
 
 static const char *SKIN_STRIP_JSON =
 	"{\"schema_version\":1,\"name\":\"Strip\",\"resolution\":[1024,600],\"screens\":[{"

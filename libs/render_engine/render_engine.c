@@ -193,46 +193,83 @@ void render_cb_indicator(render_target_t target, const char *text) {
 	}
 }
 
+/* The color LED @p i shows with @p lit steps lit, in blink_color or its own. */
+static led_strip_rgb_t led_strip_shown(const led_strip_config_t *lsc, uint8_t i, uint8_t n, uint8_t lit,
+									   bool blink_color) {
+	if (led_strip_fill_rank(i, n, lsc->fill_mode) >= lit) {
+		return lsc->color_off;
+	}
+	return blink_color ? lsc->blink_color : lsc->colors[i];
+}
+
+/* Show lsc->last_value in the phase the last tick stored, writing only the
+ * LEDs whose shown color changes: a new lit pair costs two writes, and an
+ * on phase without blink_color costs none. */
+static void led_strip_apply(lv_obj_t *strip, led_strip_config_t *lsc) {
+	uint8_t n = lsc->led_count > LED_STRIP_MAX_LEDS ? LED_STRIP_MAX_LEDS : lsc->led_count;
+	uint8_t steps = led_strip_steps_lit(lsc->last_value, lsc->min_val, lsc->max_val, n, lsc->fill_mode);
+
+	bool blinking = lsc->blink_above_config.on_ms > 0 && lsc->last_value >= lsc->blink_above_config.value;
+	uint8_t lit = (blinking && !lsc->blink_phase_on) ? 0 : steps;
+	bool blink_color = blinking && lsc->has_blink_color;
+
+	bool unknown = lsc->applied_steps == LED_STRIP_STEPS_UNKNOWN;
+	if (!unknown && lit == lsc->applied_steps && blink_color == lsc->applied_blink_color) {
+		return;
+	}
+
+	for (uint8_t i = 0; i < n; i++) {
+		led_strip_rgb_t now = led_strip_shown(lsc, i, n, lit, blink_color);
+		if (!unknown) {
+			led_strip_rgb_t was = led_strip_shown(lsc, i, n, lsc->applied_steps, lsc->applied_blink_color);
+			if (was.r == now.r && was.g == now.g && was.b == now.b) {
+				continue;
+			}
+		}
+		lv_obj_t *led = lv_obj_get_child(strip, i);
+		if (led) {
+			lv_obj_set_style_bg_color(led, lv_color_make(now.r, now.g, now.b), LV_PART_MAIN);
+		}
+	}
+
+	lsc->applied_steps = lit;
+	lsc->applied_blink_color = blink_color;
+}
+
 void render_cb_led_strip(render_target_t target, const char *text) {
 	lv_obj_t *obj = (lv_obj_t *)target;
 	led_strip_config_t *lsc = (led_strip_config_t *)lv_obj_get_user_data(obj);
-	if (!lsc || lsc->thresholds_count == 0) {
+	if (!lsc) {
 		return;
 	}
-	float fval = strtof(text, NULL);
+	lsc->last_value = strtof(text, NULL);
+	led_strip_apply(obj, lsc);
+}
 
-	float ratio = (fval - lsc->min_val) / (lsc->max_val - lsc->min_val);
-
-	int leds_lit = LV_MAX(0, LV_MIN((int)(ratio * lsc->led_count), lsc->led_count));
-
-	float range = lsc->max_val - lsc->min_val;
-
-	bool blinking = lsc->blink_above_config.on_ms > 0 && fval >= lsc->blink_above_config.value;
-	bool blink_off = false;
-	if (blinking) {
-		uint32_t period = lsc->blink_above_config.on_ms + lsc->blink_above_config.off_ms;
-		blink_off = (lv_tick_get() % period) >= lsc->blink_above_config.on_ms;
+void render_engine_tick(render_engine_t *engine, uint32_t now_ms) {
+	if (!engine) {
+		return;
 	}
 
-	for (uint8_t i = 0; i < lsc->led_count; i++) {
-		lv_obj_t *led = lv_obj_get_child(obj, i);
-		if (!led) {
+	for (size_t i = 0; i < engine->count; i++) {
+		render_binding_t *b = &engine->bindings[i];
+		if (b->update_cb != render_cb_led_strip) {
+			continue;
+		}
+		/* Same rule as render_engine_update(): off-screen widgets wait. */
+		if (lv_obj_get_screen(b->target) != lv_screen_active()) {
 			continue;
 		}
 
-		lv_color_t color_off = lv_color_make(lsc->color_off.r, lsc->color_off.g, lsc->color_off.b);
+		led_strip_config_t *lsc = (led_strip_config_t *)lv_obj_get_user_data((lv_obj_t *)b->target);
+		if (!lsc || lsc->applied_steps == LED_STRIP_STEPS_UNKNOWN) {
+			continue;
+		}
 
-		if (i < leds_lit && !blink_off) {
-			float led_val = lsc->min_val + (range * (i + 0.5f)) / lsc->led_count;
-			lv_color_t color = lv_color_make(lsc->thresholds[0].r, lsc->thresholds[0].g, lsc->thresholds[0].b);
-			for (uint8_t t = 0; t < lsc->thresholds_count; t++) {
-				if (led_val >= lsc->thresholds[t].value) {
-					color = lv_color_make(lsc->thresholds[t].r, lsc->thresholds[t].g, lsc->thresholds[t].b);
-				}
-			}
-			lv_obj_set_style_bg_color(led, color, LV_PART_MAIN);
-		} else {
-			lv_obj_set_style_bg_color(led, color_off, LV_PART_MAIN);
+		bool on = led_strip_blink_on(now_ms, lsc->blink_above_config.on_ms, lsc->blink_above_config.off_ms);
+		if (on != lsc->blink_phase_on) {
+			lsc->blink_phase_on = on;
+			led_strip_apply((lv_obj_t *)b->target, lsc);
 		}
 	}
 }

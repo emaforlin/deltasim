@@ -261,6 +261,8 @@ int main(int argc, char **argv) {
 		}
 
 		render_updates += (uint32_t)render_engine_poll_telemetry(&render);
+		/* Keeps a led_strip above its threshold blinking between packets. */
+		render_engine_tick(&render, lv_tick_get());
 
 		lv_timer_handler();
 		frames++;
