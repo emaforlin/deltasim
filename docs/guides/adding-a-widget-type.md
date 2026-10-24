@@ -235,4 +235,4 @@ Available binding keys are defined in the `binding_table[]` array in `render_for
 | `label` | Dynamic | none | `render_cb_label` | Direct `lv_label_set_text` — simplest dynamic widget |
 | `bar` | Dynamic | `bar_thresholds_t` | `render_cb_bar` | Value + threshold-based indicator color |
 | `indicator` | Dynamic | `indicator_config_t` | `render_cb_indicator` | Bitmask or threshold → on/off color |
-| `led_strip` | Dynamic | `led_strip_config_t` | `render_cb_led_strip` | Per-LED threshold colors + blink support |
+| `led_strip` | Dynamic | `led_strip_config_t` | `render_cb_led_strip` (+ `render_engine_tick`) | Outside-in (default) or left-to-right fill, up to 20 LEDs; colors per LED (`leds`) or by threshold band; blink above a value, with optional `blink_color`, that runs without packets. Keys: [skin-widgets.md](../architecture/skin-widgets.md#led_strip) |
