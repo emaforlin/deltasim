@@ -43,6 +43,9 @@
 #define DIR_BAD_JSON ROOT "/bad_json"
 #define DIR_MISSING_ASSET ROOT "/missing_asset"
 #define DIR_NOPE ROOT "/nope"
+#define DIR_STRIP ROOT "/strip"
+#define DIR_STRIP_BAD_RANGE ROOT "/strip_bad_range"
+#define DIR_STRIP_MISSING_ASSET ROOT "/strip_missing_asset"
 
 /* ── Allocation counter ─────────────────────────────────────────────────── */
 
@@ -163,8 +166,43 @@ static const char *SKIN_MISSING_ASSET_JSON =
 	"\"font\":\"fonts/nope.bin\",\"static_text\":\"x\"}"
 	"]}]}";
 
+/* #93: an outside-in led_strip with every new key, next to a left-to-right one. */
+#define LED_STRIP_WIDGET(extra)                                                                                      \
+	"{\"type\":\"led_strip\",\"x\":40,\"y\":20,\"w\":900,\"h\":30,\"binding\":\"powertrain.rpm\","                   \
+	"\"min_val\":1000,\"max_val\":8000,\"led_count\":8,\"gap\":4,\"bg_color_off\":\"#FF222222\","                    \
+	"\"thresholds\":[{\"value\":1000,\"color\":\"#FF00FF00\"},{\"value\":5000,\"color\":\"#FFFFFF00\"},"            \
+	"{\"value\":7000,\"color\":\"#FFFF0000\"}],\"blink\":{\"blink_above\":7500,\"blink_color\":\"#FFFFFFFF\"}" extra "}"
+
+static const char *SKIN_STRIP_JSON =
+	"{\"schema_version\":1,\"name\":\"Strip\",\"resolution\":[1024,600],\"screens\":[{"
+	"\"name\":\"S0\",\"bg_color\":\"#FF000000\",\"widgets\":[" LED_STRIP_WIDGET(
+		",\"fill_mode\":\"outside_in\",\"leds\":[\"#FF00FF00\",\"#FF00FF00\",\"#FFFFFF00\",\"#FFFF0000\"]") ","
+	"{\"type\":\"led_strip\",\"x\":40,\"y\":80,\"w\":400,\"h\":20,\"binding\":\"powertrain.speed_kph\","
+	"\"min_val\":0,\"max_val\":300,\"led_count\":8,\"fill_mode\":\"left_to_right\","
+	"\"thresholds\":[{\"value\":0,\"color\":\"#FF00FF00\"}]}"
+	"]}]}";
+
+/* Rejected at stage: min_val >= max_val would divide by zero in the callback. */
+static const char *SKIN_STRIP_BAD_RANGE_JSON =
+	"{\"schema_version\":1,\"name\":\"StripBadRange\",\"resolution\":[1024,600],\"screens\":[{"
+	"\"name\":\"R0\",\"bg_color\":\"#FF000000\",\"widgets\":["
+	"{\"type\":\"led_strip\",\"x\":40,\"y\":20,\"w\":900,\"h\":30,\"binding\":\"powertrain.rpm\","
+	"\"min_val\":8000,\"max_val\":8000,\"led_count\":8,"
+	"\"thresholds\":[{\"value\":0,\"color\":\"#FF00FF00\"}]}"
+	"]}]}";
+
+/* Valid strip, so it passes staging; the font is missing, so it rolls back. */
+static const char *SKIN_STRIP_MISSING_ASSET_JSON =
+	"{\"schema_version\":1,\"name\":\"StripMissing\",\"resolution\":[1024,600],\"screens\":[{"
+	"\"name\":\"SM0\",\"bg_color\":\"#FF000000\",\"widgets\":[" LED_STRIP_WIDGET("") ","
+	"{\"type\":\"label\",\"x\":10,\"y\":100,\"w\":200,\"h\":30,\"text_color\":\"#FFFFFFFF\","
+	"\"font\":\"fonts/nope.bin\",\"static_text\":\"x\"}"
+	"]}]}";
+
 #define A_BINDINGS 1
 #define B_BINDINGS 2
+#define STRIP_BINDINGS 2
+#define STRIP_LEDS 8
 
 static void make_skin_a(void) {
 	make_dir(DIR_A);
@@ -192,6 +230,16 @@ static void make_fixtures(void) {
 	make_dir(DIR_MISSING_ASSET);
 	make_dir(DIR_MISSING_ASSET "/fonts");
 	write_file(DIR_MISSING_ASSET "/skin.json", SKIN_MISSING_ASSET_JSON);
+
+	make_dir(DIR_STRIP);
+	write_file(DIR_STRIP "/skin.json", SKIN_STRIP_JSON);
+
+	make_dir(DIR_STRIP_BAD_RANGE);
+	write_file(DIR_STRIP_BAD_RANGE "/skin.json", SKIN_STRIP_BAD_RANGE_JSON);
+
+	make_dir(DIR_STRIP_MISSING_ASSET);
+	make_dir(DIR_STRIP_MISSING_ASSET "/fonts");
+	write_file(DIR_STRIP_MISSING_ASSET "/skin.json", SKIN_STRIP_MISSING_ASSET_JSON);
 }
 
 /* Make missing_asset loadable by supplying the font it asks for. */
@@ -531,6 +579,67 @@ void test_repeated_switching_does_not_leak(void) {
 	TEST_ASSERT_EQUAL_INT32(baseline, live_allocs);
 }
 
+/* ── led_strip (#93) ────────────────────────────────────────────────────── */
+
+/* The strip skin builds both strips, one LED child each, and switching to it
+ * and back ends where it started: the strip configs die with their widgets. */
+void test_led_strip_skin_switches_without_leaking(void) {
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_STRIP));
+	assert_skin_on_screen("/strip", 1, STRIP_BINDINGS);
+	lv_obj_t *strip = lv_obj_get_child(engine.screens[0], 0);
+	TEST_ASSERT_NOT_NULL(strip);
+	TEST_ASSERT_EQUAL_UINT32(STRIP_LEDS, lv_obj_get_child_count(strip));
+	TEST_ASSERT_NOT_NULL(lv_obj_get_user_data(strip));
+	render_frame();
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
+	render_frame();
+	long baseline = live_allocs;
+
+	for (int i = 0; i < 10; i++) {
+		TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_STRIP));
+		render_engine_refresh_all(&render);
+		render_engine_tick(&render, (uint32_t)i * 200u);
+		render_frame();
+		TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
+		render_frame();
+	}
+
+	TEST_ASSERT_EQUAL_INT32(baseline, live_allocs);
+}
+
+/* min_val >= max_val fails at stage: the current skin is not touched and no
+ * error screen goes up. */
+void test_led_strip_bad_range_is_rejected_at_stage(void) {
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
+	lv_obj_t *screen_before = engine.screens[0];
+
+	esp_err_t stage_err = ESP_OK;
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_REJECTED, skin_engine_switch(&engine, DIR_STRIP_BAD_RANGE, &stage_err));
+	TEST_ASSERT_EQUAL(ESP_FAIL, stage_err);
+
+	TEST_ASSERT_EQUAL_PTR(screen_before, engine.screens[0]);
+	assert_skin_on_screen("/a", 1, A_BINDINGS);
+	render_frame();
+}
+
+/* A valid strip skin whose font is missing rolls back to the previous skin,
+ * and the strip it had already built is freed with the rest. */
+void test_led_strip_missing_asset_rolls_back_without_leaking(void) {
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_ROLLED_BACK, switch_to(DIR_STRIP_MISSING_ASSET));
+	render_frame();
+	long baseline = live_allocs;
+
+	for (int i = 0; i < 10; i++) {
+		TEST_ASSERT_EQUAL(SKIN_SWITCH_ROLLED_BACK, switch_to(DIR_STRIP_MISSING_ASSET));
+		assert_skin_on_screen("/a", 1, A_BINDINGS);
+		render_frame();
+	}
+
+	TEST_ASSERT_EQUAL_INT32(baseline, live_allocs);
+}
+
 int main(void) {
 	lv_init();
 	display = lv_display_create(1024, 600);
@@ -561,6 +670,9 @@ int main(void) {
 	RUN_TEST(test_init_rejects_half_a_lock);
 	RUN_TEST(test_load_takes_the_injected_lock_once);
 	RUN_TEST(test_repeated_switching_does_not_leak);
+	RUN_TEST(test_led_strip_skin_switches_without_leaking);
+	RUN_TEST(test_led_strip_bad_range_is_rejected_at_stage);
+	RUN_TEST(test_led_strip_missing_asset_rolls_back_without_leaking);
 
 	return UNITY_END();
 }

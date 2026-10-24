@@ -40,6 +40,10 @@ static const char *UART_TASK_TAG = "UART_READ";
 #define RENDER_TASK_PRIORITY 1 /* same as the app_main task it replaces */
 #define RENDER_TASK_CORE 0
 
+/* Every this many render iterations (~15 s at 30 ms), log the slowest
+ * poll-plus-tick of the window: where the led_strip 1 ms budget is read. */
+#define RENDER_TIMING_WINDOW 500
+
 void uart_task(void *pvParameters) {
 	// Configure a temporary buffer for the incoming data
 	uint8_t *buffer = (uint8_t *)malloc(SERIAL_BUF_SIZE);
@@ -340,6 +344,8 @@ void app_main(void) {
  * panel after a skin switch — forever. @p arg is app_main's static fw_dash_t. */
 static void render_task(void *arg) {
 	fw_dash_t *fw = (fw_dash_t *)arg;
+	int64_t poll_tick_max_us = 0;
+	uint32_t iterations = 0;
 
 	while (1) {
 		lvgl_port_lock(-1);
@@ -350,8 +356,21 @@ static void render_task(void *arg) {
 		while (telemetry_consumer_take_command(&cmd)) {
 			dash_app_dispatch(&fw->app, &cmd);
 		}
+		int64_t poll_start_us = esp_timer_get_time();
 		render_engine_poll_telemetry(fw->app.render);
+		render_engine_tick(fw->app.render, lv_tick_get());
+		int64_t poll_tick_us = esp_timer_get_time() - poll_start_us;
 		lvgl_port_unlock();
+
+		if (poll_tick_us > poll_tick_max_us) {
+			poll_tick_max_us = poll_tick_us;
+		}
+		if (++iterations >= RENDER_TIMING_WINDOW) {
+			ESP_LOGI(TAG, "poll+tick max %lld us over %d iterations", (long long)poll_tick_max_us,
+					 RENDER_TIMING_WINDOW);
+			poll_tick_max_us = 0;
+			iterations = 0;
+		}
 
 		/* After a skin switch: the same settle-and-resync as boot step 8, and
 		 * only now, with the lock released, can LVGL render the new skin into

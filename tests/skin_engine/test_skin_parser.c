@@ -642,7 +642,7 @@ void test_parse_led_strip_full(void) {
   TEST_ASSERT_EQUAL_UINT8(0x00, w->led_strip.thresholds[2].color.g);
   TEST_ASSERT_EQUAL_UINT8(0x00, w->led_strip.thresholds[2].color.b);
 
-  TEST_ASSERT_FLOAT_WITHIN(0.01f, 8000.0f, w->led_strip.blink_above);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 8000.0f, w->led_strip.blink.blink_above);
 }
 
 void test_parse_led_strip_defaults(void) {
@@ -663,7 +663,7 @@ void test_parse_led_strip_defaults(void) {
   TEST_ASSERT_EQUAL_UINT8(0, w->led_strip.gap);
   TEST_ASSERT_EQUAL_UINT8(0, w->led_strip.threshold_count);
   /* blink_above defaults to max_val when absent */
-  TEST_ASSERT_FLOAT_WITHIN(0.01f, 100.0f, w->led_strip.blink_above);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 100.0f, w->led_strip.blink.blink_above);
 }
 
 void test_parse_led_strip_no_thresholds(void) {
@@ -728,7 +728,321 @@ void test_parse_led_strip_blink_above_defaults_to_max_val(void) {
   skin_desc_t desc;
   TEST_ASSERT_EQUAL_INT(SKIN_PARSE_OK, skin_json_parse(json, &desc));
   TEST_ASSERT_FLOAT_WITHIN(0.01f, 9000.0f,
-                           desc.screens[0].widgets[0].led_strip.blink_above);
+                           desc.screens[0].widgets[0].led_strip.blink.blink_above);
+}
+
+/* ── Tests: led_strip fill_mode, leds, blink_color and validation (#93) ── */
+
+/* One screen holding one led_strip with @p fields appended after its
+ * geometry. skin_desc_t is large, so it lives in static storage. */
+static skin_desc_t strip_desc;
+
+static int parse_strip(const char *fields) {
+  char json[2048];
+  snprintf(json, sizeof(json),
+           "{\"schema_version\":1,\"name\":\"s\",\"resolution\":[1024,600],"
+           "\"screens\":[{\"name\":\"m\",\"bg_color\":\"#FF000000\","
+           "\"widgets\":[{\"type\":\"led_strip\",\"x\":0,\"y\":0,\"w\":400,"
+           "\"h\":20%s%s}]}]}",
+           fields[0] ? "," : "", fields);
+  return skin_json_parse(json, &strip_desc);
+}
+
+static const skin_widget_desc_t *strip_widget(void) {
+  return &strip_desc.screens[0].widgets[0];
+}
+
+void test_parse_led_strip_fill_mode_defaults_to_outside_in(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_OK,
+                        parse_strip("\"min_val\":1000,\"max_val\":8000,"
+                                    "\"led_count\":8"));
+  TEST_ASSERT_EQUAL_INT(LED_STRIP_FILL_OUTSIDE_IN,
+                        strip_widget()->led_strip.fill_mode);
+}
+
+void test_parse_led_strip_fill_mode_outside_in(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_OK,
+                        parse_strip("\"led_count\":8,"
+                                    "\"fill_mode\":\"outside_in\""));
+  TEST_ASSERT_EQUAL_INT(LED_STRIP_FILL_OUTSIDE_IN,
+                        strip_widget()->led_strip.fill_mode);
+}
+
+void test_parse_led_strip_fill_mode_left_to_right(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_OK,
+                        parse_strip("\"led_count\":8,"
+                                    "\"fill_mode\":\"left_to_right\""));
+  TEST_ASSERT_EQUAL_INT(LED_STRIP_FILL_LEFT_TO_RIGHT,
+                        strip_widget()->led_strip.fill_mode);
+}
+
+void test_parse_led_strip_leds_and_blink_color(void) {
+  TEST_ASSERT_EQUAL_INT(
+      SKIN_PARSE_OK,
+      parse_strip("\"led_count\":4,"
+                  "\"leds\":[\"#FFFF0000\",\"#FF00FF00\",\"#FF0000FF\","
+                  "\"#FFFFFFFF\"],"
+                  "\"blink\":{\"blink_color\":\"#FF112233\"}"));
+
+  const skin_widget_desc_t *w = strip_widget();
+  TEST_ASSERT_EQUAL_UINT8(4, w->led_strip.leds_count);
+  TEST_ASSERT_EQUAL_UINT8(0xFF, w->led_strip.leds[0].r);
+  TEST_ASSERT_EQUAL_UINT8(0x00, w->led_strip.leds[0].g);
+  TEST_ASSERT_EQUAL_UINT8(0xFF, w->led_strip.leds[1].g);
+  TEST_ASSERT_EQUAL_UINT8(0x00, w->led_strip.leds[1].r);
+  TEST_ASSERT_EQUAL_UINT8(0xFF, w->led_strip.leds[2].b);
+  TEST_ASSERT_EQUAL_UINT8(0xFF, w->led_strip.leds[3].r);
+  TEST_ASSERT_EQUAL_UINT8(0xFF, w->led_strip.leds[3].g);
+  TEST_ASSERT_EQUAL_UINT8(0xFF, w->led_strip.leds[3].b);
+
+  TEST_ASSERT_TRUE(w->led_strip.blink.has_color);
+  TEST_ASSERT_EQUAL_UINT8(0x11, w->led_strip.blink.color.r);
+  TEST_ASSERT_EQUAL_UINT8(0x22, w->led_strip.blink.color.g);
+  TEST_ASSERT_EQUAL_UINT8(0x33, w->led_strip.blink.color.b);
+}
+
+void test_parse_led_strip_without_leds_or_blink_color(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_OK, parse_strip("\"led_count\":8"));
+
+  TEST_ASSERT_EQUAL_UINT8(0, strip_widget()->led_strip.leds_count);
+  TEST_ASSERT_FALSE(strip_widget()->led_strip.blink.has_color);
+}
+
+/* blink_color is optional: without it the lit LEDs blink in their own colour.
+ * Claiming a colour here would make them blink black, the zeroed default. */
+void test_parse_led_strip_blink_without_color_keeps_own_color(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_OK,
+                        parse_strip("\"led_count\":8,"
+                                    "\"blink\":{\"blink_above\":50}"));
+  TEST_ASSERT_FALSE(strip_widget()->led_strip.blink.has_color);
+}
+
+/* ── blink object: timing, range, false, legacy key ─────────────────────── */
+
+void test_parse_led_strip_blink_defaults(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_OK,
+                        parse_strip("\"led_count\":8,\"blink\":{}"));
+  const skin_widget_desc_t *w = strip_widget();
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 100.0f, w->led_strip.blink.blink_above);
+  TEST_ASSERT_EQUAL_UINT16(LED_STRIP_BLINK_ON_MS_DEFAULT,
+                           w->led_strip.blink.on_ms);
+  TEST_ASSERT_EQUAL_UINT16(LED_STRIP_BLINK_OFF_MS_DEFAULT,
+                           w->led_strip.blink.off_ms);
+  TEST_ASSERT_EQUAL_UINT16(200, w->led_strip.blink.on_ms);
+  TEST_ASSERT_EQUAL_UINT16(225, w->led_strip.blink.off_ms);
+}
+
+void test_parse_led_strip_no_blink_key_blinks_at_max_val(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_OK,
+                        parse_strip("\"led_count\":8,\"max_val\":9000"));
+  const skin_widget_desc_t *w = strip_widget();
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 9000.0f, w->led_strip.blink.blink_above);
+  TEST_ASSERT_EQUAL_UINT16(200, w->led_strip.blink.on_ms);
+  TEST_ASSERT_EQUAL_UINT16(225, w->led_strip.blink.off_ms);
+}
+
+void test_parse_led_strip_blink_times_at_the_bounds(void) {
+  TEST_ASSERT_EQUAL_INT(
+      SKIN_PARSE_OK,
+      parse_strip("\"led_count\":8,"
+                  "\"blink\":{\"on_time\":50,\"off_time\":5000}"));
+  TEST_ASSERT_EQUAL_UINT16(50, strip_widget()->led_strip.blink.on_ms);
+  TEST_ASSERT_EQUAL_UINT16(5000, strip_widget()->led_strip.blink.off_ms);
+}
+
+/* One time given: the other keeps its default. */
+void test_parse_led_strip_blink_times_default_independently(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_OK,
+                        parse_strip("\"led_count\":8,"
+                                    "\"blink\":{\"on_time\":100}"));
+  TEST_ASSERT_EQUAL_UINT16(100, strip_widget()->led_strip.blink.on_ms);
+  TEST_ASSERT_EQUAL_UINT16(225, strip_widget()->led_strip.blink.off_ms);
+}
+
+void test_parse_led_strip_rejects_blink_times_out_of_range(void) {
+  static const char *bad[] = {"0", "49", "5001", "-1", "\"x\""};
+  static const char *keys[] = {"on_time", "off_time"};
+  char fields[128];
+  for (size_t k = 0; k < 2; k++) {
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+      snprintf(fields, sizeof(fields), "\"led_count\":8,\"blink\":{\"%s\":%s}",
+               keys[k], bad[i]);
+      TEST_ASSERT_EQUAL_INT_MESSAGE(SKIN_PARSE_ERR_INVALID_WIDGET,
+                                    parse_strip(fields), fields);
+    }
+  }
+}
+
+void test_parse_led_strip_rejects_blink_above_out_of_range(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_ERR_INVALID_WIDGET,
+                        parse_strip("\"led_count\":8,\"min_val\":1000,"
+                                    "\"max_val\":8000,"
+                                    "\"blink\":{\"blink_above\":999}"));
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_ERR_INVALID_WIDGET,
+                        parse_strip("\"led_count\":8,\"min_val\":1000,"
+                                    "\"max_val\":8000,"
+                                    "\"blink\":{\"blink_above\":8001}"));
+}
+
+void test_parse_led_strip_blink_false_never_blinks(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_OK,
+                        parse_strip("\"led_count\":8,\"blink\":false"));
+  TEST_ASSERT_EQUAL_UINT16(0, strip_widget()->led_strip.blink.on_ms);
+}
+
+void test_parse_led_strip_rejects_blink_of_another_type(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_ERR_INVALID_WIDGET,
+                        parse_strip("\"led_count\":8,\"blink\":\"x\""));
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_ERR_INVALID_WIDGET,
+                        parse_strip("\"led_count\":8,\"blink\":true"));
+}
+
+/* The pre-#93 key keeps its meaning, unchecked: above max_val, never blinks. */
+void test_parse_led_strip_legacy_blink_above_above_max_val(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_OK,
+                        parse_strip("\"led_count\":8,\"max_val\":8000,"
+                                    "\"blink_above\":9000"));
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 9000.0f,
+                           strip_widget()->led_strip.blink.blink_above);
+}
+
+/* Before the blink object, a blink_above of 0 or less turned the blink off
+ * (the builder only armed it above 0). Old skins keep that meaning. */
+void test_parse_led_strip_legacy_blink_above_zero_or_less_never_blinks(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_OK,
+                        parse_strip("\"led_count\":8,\"blink_above\":0"));
+  TEST_ASSERT_EQUAL_UINT16(0, strip_widget()->led_strip.blink.on_ms);
+
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_OK,
+                        parse_strip("\"led_count\":8,\"blink_above\":-5"));
+  TEST_ASSERT_EQUAL_UINT16(0, strip_widget()->led_strip.blink.on_ms);
+}
+
+void test_parse_led_strip_legacy_positive_blink_above_keeps_timing(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_OK,
+                        parse_strip("\"led_count\":8,\"max_val\":8000,"
+                                    "\"blink_above\":7500"));
+  const skin_widget_desc_t *w = strip_widget();
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 7500.0f, w->led_strip.blink.blink_above);
+  TEST_ASSERT_EQUAL_UINT16(200, w->led_strip.blink.on_ms);
+  TEST_ASSERT_EQUAL_UINT16(225, w->led_strip.blink.off_ms);
+}
+
+void test_parse_led_strip_rejects_non_numeric_blink_above(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_ERR_INVALID_WIDGET,
+                        parse_strip("\"led_count\":8,"
+                                    "\"blink\":{\"blink_above\":\"7500\"}"));
+}
+
+void test_parse_led_strip_blink_object_wins_over_legacy_key(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_OK,
+                        parse_strip("\"led_count\":8,\"max_val\":8000,"
+                                    "\"blink_above\":9000,"
+                                    "\"blink\":{\"blink_above\":7000}"));
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 7000.0f,
+                           strip_widget()->led_strip.blink.blink_above);
+}
+
+/* blink_color belongs inside "blink"; at the top level it is ignored. */
+void test_parse_led_strip_top_level_blink_color_is_ignored(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_OK,
+                        parse_strip("\"led_count\":8,"
+                                    "\"blink_color\":\"#FF112233\""));
+  TEST_ASSERT_FALSE(strip_widget()->led_strip.blink.has_color);
+}
+
+void test_parse_led_strip_short_leds_repeats_last_color(void) {
+  TEST_ASSERT_EQUAL_INT(
+      SKIN_PARSE_OK,
+      parse_strip("\"led_count\":5,"
+                  "\"leds\":[\"#FFFF0000\",\"#FF00FF00\"]"));
+
+  const skin_widget_desc_t *w = strip_widget();
+  TEST_ASSERT_EQUAL_UINT8(5, w->led_strip.leds_count);
+  TEST_ASSERT_EQUAL_UINT8(0xFF, w->led_strip.leds[0].r);
+  for (int i = 1; i < 5; i++) {
+    TEST_ASSERT_EQUAL_UINT8(0x00, w->led_strip.leds[i].r);
+    TEST_ASSERT_EQUAL_UINT8(0xFF, w->led_strip.leds[i].g);
+    TEST_ASSERT_EQUAL_UINT8(0x00, w->led_strip.leds[i].b);
+  }
+}
+
+/* A colour the skin cannot show is an authoring error in the new keys; the
+ * old keys keep today's silent fallback, so skins that load today still do. */
+void test_parse_led_strip_bad_threshold_color_keeps_fallback(void) {
+  TEST_ASSERT_EQUAL_INT(
+      SKIN_PARSE_OK,
+      parse_strip("\"led_count\":8,\"bg_color_off\":\"nope\","
+                  "\"thresholds\":[{\"value\":0,\"color\":\"nope\"}]"));
+  TEST_ASSERT_EQUAL_UINT8(1, strip_widget()->led_strip.threshold_count);
+}
+
+void test_parse_led_strip_led_count_21_clamped_to_20(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_OK, parse_strip("\"led_count\":21"));
+  TEST_ASSERT_EQUAL_UINT8(20, strip_widget()->led_strip.led_count);
+  TEST_ASSERT_EQUAL_UINT8(LED_STRIP_MAX_LEDS,
+                          strip_widget()->led_strip.led_count);
+}
+
+void test_parse_led_strip_absent_led_count_is_zero(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_OK,
+                        parse_strip("\"min_val\":1000,\"max_val\":8000"));
+  TEST_ASSERT_EQUAL_UINT8(0, strip_widget()->led_strip.led_count);
+}
+
+void test_parse_led_strip_rejects_unknown_fill_mode(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_ERR_INVALID_WIDGET,
+                        parse_strip("\"led_count\":8,"
+                                    "\"fill_mode\":\"zigzag\""));
+}
+
+void test_parse_led_strip_rejects_bad_leds_color(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_ERR_INVALID_WIDGET,
+                        parse_strip("\"led_count\":2,"
+                                    "\"leds\":[\"#FFFF0000\",\"nope\"]"));
+}
+
+void test_parse_led_strip_rejects_bad_blink_color(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_ERR_INVALID_WIDGET,
+                        parse_strip("\"led_count\":8,"
+                                    "\"blink\":{\"blink_color\":\"nope\"}"));
+}
+
+void test_parse_led_strip_rejects_min_equal_to_max(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_ERR_INVALID_WIDGET,
+                        parse_strip("\"led_count\":8,"
+                                    "\"min_val\":8000,\"max_val\":8000"));
+}
+
+void test_parse_led_strip_rejects_min_above_max(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_ERR_INVALID_WIDGET,
+                        parse_strip("\"led_count\":8,"
+                                    "\"min_val\":9000,\"max_val\":8000"));
+}
+
+void test_parse_led_strip_rejects_explicit_zero_led_count(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_ERR_INVALID_WIDGET,
+                        parse_strip("\"led_count\":0"));
+}
+
+void test_parse_led_strip_rejects_negative_led_count(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_ERR_INVALID_WIDGET,
+                        parse_strip("\"led_count\":-1"));
+}
+
+/* One bad strip fails the whole skin, wherever it sits. */
+void test_parse_invalid_widget_on_a_later_screen_fails_the_skin(void) {
+  const char *json =
+      "{\"schema_version\":1,\"name\":\"s\",\"resolution\":[1024,600],"
+      "\"screens\":["
+      "{\"name\":\"ok\",\"widgets\":[{\"type\":\"rect\",\"x\":0,\"y\":0,"
+      "\"w\":10,\"h\":10}]},"
+      "{\"name\":\"bad\",\"widgets\":[{\"type\":\"rect\",\"x\":0,\"y\":0,"
+      "\"w\":10,\"h\":10},{\"type\":\"led_strip\",\"x\":0,\"y\":0,\"w\":10,"
+      "\"h\":10,\"led_count\":4,\"fill_mode\":\"zigzag\"}]}]}";
+
+  TEST_ASSERT_EQUAL_INT(SKIN_PARSE_ERR_INVALID_WIDGET,
+                        skin_json_parse(json, &strip_desc));
 }
 
 /* ── Main ───────────────────────────────────────────────────────────────── */
@@ -797,6 +1111,40 @@ int main(void) {
   RUN_TEST(test_parse_led_strip_thresholds_clamped_to_8);
   RUN_TEST(test_parse_led_strip_led_count_clamped_to_20);
   RUN_TEST(test_parse_led_strip_blink_above_defaults_to_max_val);
+
+  /* LED strip: fill_mode, leds, blink_color, validation */
+  RUN_TEST(test_parse_led_strip_fill_mode_defaults_to_outside_in);
+  RUN_TEST(test_parse_led_strip_fill_mode_outside_in);
+  RUN_TEST(test_parse_led_strip_fill_mode_left_to_right);
+  RUN_TEST(test_parse_led_strip_leds_and_blink_color);
+  RUN_TEST(test_parse_led_strip_without_leds_or_blink_color);
+  RUN_TEST(test_parse_led_strip_blink_without_color_keeps_own_color);
+  RUN_TEST(test_parse_led_strip_blink_defaults);
+  RUN_TEST(test_parse_led_strip_no_blink_key_blinks_at_max_val);
+  RUN_TEST(test_parse_led_strip_blink_times_at_the_bounds);
+  RUN_TEST(test_parse_led_strip_blink_times_default_independently);
+  RUN_TEST(test_parse_led_strip_rejects_blink_times_out_of_range);
+  RUN_TEST(test_parse_led_strip_rejects_blink_above_out_of_range);
+  RUN_TEST(test_parse_led_strip_blink_false_never_blinks);
+  RUN_TEST(test_parse_led_strip_rejects_blink_of_another_type);
+  RUN_TEST(test_parse_led_strip_legacy_blink_above_above_max_val);
+  RUN_TEST(test_parse_led_strip_legacy_blink_above_zero_or_less_never_blinks);
+  RUN_TEST(test_parse_led_strip_legacy_positive_blink_above_keeps_timing);
+  RUN_TEST(test_parse_led_strip_rejects_non_numeric_blink_above);
+  RUN_TEST(test_parse_led_strip_blink_object_wins_over_legacy_key);
+  RUN_TEST(test_parse_led_strip_top_level_blink_color_is_ignored);
+  RUN_TEST(test_parse_led_strip_short_leds_repeats_last_color);
+  RUN_TEST(test_parse_led_strip_bad_threshold_color_keeps_fallback);
+  RUN_TEST(test_parse_led_strip_led_count_21_clamped_to_20);
+  RUN_TEST(test_parse_led_strip_absent_led_count_is_zero);
+  RUN_TEST(test_parse_led_strip_rejects_unknown_fill_mode);
+  RUN_TEST(test_parse_led_strip_rejects_bad_leds_color);
+  RUN_TEST(test_parse_led_strip_rejects_bad_blink_color);
+  RUN_TEST(test_parse_led_strip_rejects_min_equal_to_max);
+  RUN_TEST(test_parse_led_strip_rejects_min_above_max);
+  RUN_TEST(test_parse_led_strip_rejects_explicit_zero_led_count);
+  RUN_TEST(test_parse_led_strip_rejects_negative_led_count);
+  RUN_TEST(test_parse_invalid_widget_on_a_later_screen_fails_the_skin);
 
   return UNITY_END();
 }

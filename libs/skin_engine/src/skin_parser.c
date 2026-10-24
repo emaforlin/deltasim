@@ -55,7 +55,197 @@ static skin_align_t parse_align(const cJSON *obj, const char *field) {
 	return SKIN_ALIGN_LEFT;
 }
 
-static void parse_widget(const cJSON *jw, skin_widget_desc_t *w) {
+/* Strict, for the keys that came with #93: a color that does not parse is an
+ * authoring error, not black. */
+static bool parse_rgb_strict(const cJSON *item, led_strip_rgb_t *out) {
+	skin_color_t c;
+	if (!cJSON_IsString(item) || !item->valuestring || !skin_color_parse(item->valuestring, &c)) {
+		return false;
+	}
+	out->r = c.r;
+	out->g = c.g;
+	out->b = c.b;
+	return true;
+}
+
+/* blink.on_time / blink.off_time: @p def when absent, else a number of ms in
+ * [LED_STRIP_BLINK_MS_MIN, LED_STRIP_BLINK_MS_MAX]. False on anything else. */
+static bool parse_blink_ms(const cJSON *jblink, const char *key, uint16_t def, uint16_t *out) {
+	const cJSON *item = cJSON_GetObjectItemCaseSensitive(jblink, key);
+	if (!item) {
+		*out = def;
+		return true;
+	}
+	if (!cJSON_IsNumber(item) || item->valuedouble < LED_STRIP_BLINK_MS_MIN ||
+		item->valuedouble > LED_STRIP_BLINK_MS_MAX) {
+		return false;
+	}
+	*out = (uint16_t)item->valuedouble;
+	return true;
+}
+
+/* The blink: a "blink" object, `"blink": false`, or nothing. With nothing the
+ * strip blinks once full (blink_above = max_val), as before the object
+ * existed. A pre-#93 top-level blink_above is still honoured, unchecked, so
+ * those skins keep their meaning: 0 or less never blinks (the builder only
+ * armed the blink above 0), and neither does a value above max_val. */
+static int parse_led_strip_blink(const cJSON *jw, skin_widget_desc_t *w, int si, int wi) {
+	w->led_strip.blink.blink_above = w->led_strip.max_val;
+	w->led_strip.blink.on_ms = LED_STRIP_BLINK_ON_MS_DEFAULT;
+	w->led_strip.blink.off_ms = LED_STRIP_BLINK_OFF_MS_DEFAULT;
+	w->led_strip.blink.has_color = false;
+
+	const cJSON *jblink = cJSON_GetObjectItemCaseSensitive(jw, "blink");
+	const cJSON *jlegacy = cJSON_GetObjectItemCaseSensitive(jw, "blink_above");
+
+	if (cJSON_GetObjectItemCaseSensitive(jw, "blink_color")) {
+		ESP_LOGW(SKIN_PARSER_TAG, "screen %d widget %d: led_strip blink_color ignored, it goes in \"blink\"", si, wi);
+	}
+
+	if (!jblink) {
+		if (cJSON_IsNumber(jlegacy)) {
+			ESP_LOGW(SKIN_PARSER_TAG, "screen %d widget %d: led_strip blink_above is deprecated, use blink.blink_above",
+					 si, wi);
+			w->led_strip.blink.blink_above = (float)jlegacy->valuedouble;
+			if (w->led_strip.blink.blink_above <= 0.0f) {
+				w->led_strip.blink.on_ms = 0;
+			}
+		}
+		return SKIN_PARSE_OK;
+	}
+
+	if (jlegacy) {
+		ESP_LOGW(SKIN_PARSER_TAG, "screen %d widget %d: led_strip blink_above ignored, \"blink\" wins", si, wi);
+	}
+
+	if (cJSON_IsFalse(jblink)) {
+		w->led_strip.blink.on_ms = 0;
+		return SKIN_PARSE_OK;
+	}
+	if (!cJSON_IsObject(jblink)) {
+		ESP_LOGE(SKIN_PARSER_TAG, "screen %d widget %d: led_strip blink must be an object or false", si, wi);
+		return SKIN_PARSE_ERR_INVALID_WIDGET;
+	}
+
+	const cJSON *jabove = cJSON_GetObjectItemCaseSensitive(jblink, "blink_above");
+	if (jabove && !cJSON_IsNumber(jabove)) {
+		ESP_LOGE(SKIN_PARSER_TAG, "screen %d widget %d: led_strip blink_above must be a number", si, wi);
+		return SKIN_PARSE_ERR_INVALID_WIDGET;
+	}
+	w->led_strip.blink.blink_above = parse_field_float(jblink, "blink_above", w->led_strip.max_val);
+	if (w->led_strip.blink.blink_above < w->led_strip.min_val ||
+		w->led_strip.blink.blink_above > w->led_strip.max_val) {
+		ESP_LOGE(SKIN_PARSER_TAG,
+				 "screen %d widget %d: led_strip blink_above %.1f must be between min_val %.1f and max_val %.1f", si,
+				 wi, (double)w->led_strip.blink.blink_above, (double)w->led_strip.min_val,
+				 (double)w->led_strip.max_val);
+		return SKIN_PARSE_ERR_INVALID_WIDGET;
+	}
+
+	if (!parse_blink_ms(jblink, "on_time", LED_STRIP_BLINK_ON_MS_DEFAULT, &w->led_strip.blink.on_ms) ||
+		!parse_blink_ms(jblink, "off_time", LED_STRIP_BLINK_OFF_MS_DEFAULT, &w->led_strip.blink.off_ms)) {
+		ESP_LOGE(SKIN_PARSER_TAG, "screen %d widget %d: led_strip blink on_time/off_time must be %d..%d ms", si, wi,
+				 LED_STRIP_BLINK_MS_MIN, LED_STRIP_BLINK_MS_MAX);
+		return SKIN_PARSE_ERR_INVALID_WIDGET;
+	}
+
+	const cJSON *jcolor = cJSON_GetObjectItemCaseSensitive(jblink, "blink_color");
+	if (jcolor) {
+		if (!parse_rgb_strict(jcolor, &w->led_strip.blink.color)) {
+			ESP_LOGE(SKIN_PARSER_TAG, "screen %d widget %d: led_strip blink_color is not a #AARRGGBB color", si, wi);
+			return SKIN_PARSE_ERR_INVALID_WIDGET;
+		}
+		w->led_strip.blink.has_color = true;
+	}
+
+	return SKIN_PARSE_OK;
+}
+
+/* The led_strip keys. Old keys keep their lenient defaults so every skin that
+ * loaded before still does; a value the strip cannot show is rejected. */
+static int parse_led_strip(const cJSON *jw, skin_widget_desc_t *w, int si, int wi) {
+	w->type = SKIN_WIDGET_TYPE_LED_STRIP;
+
+	const cJSON *jbind = cJSON_GetObjectItemCaseSensitive(jw, "binding");
+	safe_strncpy(w->led_strip.binding, (cJSON_IsString(jbind) ? jbind->valuestring : ""), sizeof(w->led_strip.binding));
+
+	w->led_strip.bg_color_off = parse_color_field(jw, "bg_color_off");
+	w->led_strip.gap = (uint8_t)parse_field_int(jw, "gap", 0);
+
+	const cJSON *jcount = cJSON_GetObjectItemCaseSensitive(jw, "led_count");
+	if (!jcount) {
+		ESP_LOGW(SKIN_PARSER_TAG, "screen %d widget %d: led_strip has no led_count, no LEDs shown", si, wi);
+	} else if (!cJSON_IsNumber(jcount) || jcount->valuedouble < 1.0) {
+		ESP_LOGE(SKIN_PARSER_TAG, "screen %d widget %d: led_strip led_count must be 1..%d", si, wi, LED_STRIP_MAX_LEDS);
+		return SKIN_PARSE_ERR_INVALID_WIDGET;
+	} else {
+		w->led_strip.led_count =
+			jcount->valuedouble > LED_STRIP_MAX_LEDS ? LED_STRIP_MAX_LEDS : (uint8_t)jcount->valuedouble;
+	}
+
+	w->led_strip.min_val = parse_field_float(jw, "min_val", 0.0f);
+	w->led_strip.max_val = parse_field_float(jw, "max_val", 100.0f);
+	if (!(w->led_strip.min_val < w->led_strip.max_val)) {
+		ESP_LOGE(SKIN_PARSER_TAG, "screen %d widget %d: led_strip min_val %.1f must be below max_val %.1f", si, wi,
+				 (double)w->led_strip.min_val, (double)w->led_strip.max_val);
+		return SKIN_PARSE_ERR_INVALID_WIDGET;
+	}
+
+	const cJSON *jmode = cJSON_GetObjectItemCaseSensitive(jw, "fill_mode");
+	if (!jmode) {
+		w->led_strip.fill_mode = LED_STRIP_FILL_OUTSIDE_IN;
+	} else if (cJSON_IsString(jmode) && jmode->valuestring && strcmp(jmode->valuestring, "outside_in") == 0) {
+		w->led_strip.fill_mode = LED_STRIP_FILL_OUTSIDE_IN;
+	} else if (cJSON_IsString(jmode) && jmode->valuestring && strcmp(jmode->valuestring, "left_to_right") == 0) {
+		w->led_strip.fill_mode = LED_STRIP_FILL_LEFT_TO_RIGHT;
+	} else {
+		ESP_LOGE(SKIN_PARSER_TAG,
+				 "screen %d widget %d: led_strip fill_mode must be \"outside_in\" or \"left_to_right\"", si, wi);
+		return SKIN_PARSE_ERR_INVALID_WIDGET;
+	}
+
+	const cJSON *jthresh = cJSON_GetObjectItemCaseSensitive(jw, "thresholds");
+	int nthresh = cJSON_IsArray(jthresh) ? cJSON_GetArraySize(jthresh) : 0;
+	if (nthresh > LED_STRIP_MAX_THRESHOLDS)
+		nthresh = LED_STRIP_MAX_THRESHOLDS;
+	w->led_strip.threshold_count = (uint8_t)nthresh;
+
+	for (int i = 0; i < nthresh; i++) {
+		const cJSON *jt = cJSON_GetArrayItem(jthresh, i);
+		w->led_strip.thresholds[i].value = parse_field_float(jt, "value", 0.0f);
+		w->led_strip.thresholds[i].color = parse_color_field(jt, "color");
+	}
+
+	/* One color per LED; a short list repeats its last entry. */
+	const cJSON *jleds = cJSON_GetObjectItemCaseSensitive(jw, "leds");
+	if (jleds) {
+		if (!cJSON_IsArray(jleds)) {
+			ESP_LOGE(SKIN_PARSER_TAG, "screen %d widget %d: led_strip leds must be a list of colors", si, wi);
+			return SKIN_PARSE_ERR_INVALID_WIDGET;
+		}
+		int nleds = cJSON_GetArraySize(jleds);
+		for (int i = 0; i < nleds; i++) {
+			led_strip_rgb_t c;
+			if (!parse_rgb_strict(cJSON_GetArrayItem(jleds, i), &c)) {
+				ESP_LOGE(SKIN_PARSER_TAG, "screen %d widget %d: led_strip leds[%d] is not a #AARRGGBB color", si, wi,
+						 i);
+				return SKIN_PARSE_ERR_INVALID_WIDGET;
+			}
+			if (i < w->led_strip.led_count) {
+				w->led_strip.leds[i] = c;
+			}
+		}
+		if (nleds > 0) {
+			for (int i = nleds; i < w->led_strip.led_count; i++) {
+				w->led_strip.leds[i] = w->led_strip.leds[nleds - 1];
+			}
+			w->led_strip.leds_count = w->led_strip.led_count;
+		}
+	}
+	return parse_led_strip_blink(jw, w, si, wi);
+}
+
+static int parse_widget(const cJSON *jw, skin_widget_desc_t *w, int si, int wi) {
 	memset(w, 0, sizeof(*w));
 
 	/* Geometry */
@@ -157,37 +347,10 @@ static void parse_widget(const cJSON *jw, skin_widget_desc_t *w) {
 		}
 	} else if (strcmp(tstr, "led_strip") == 0) {
 		ESP_LOGD(SKIN_PARSER_TAG, "Parsing LED strip widget");
-		w->type = SKIN_WIDGET_TYPE_LED_STRIP;
-
-		const cJSON *jbind = cJSON_GetObjectItemCaseSensitive(jw, "binding");
-		safe_strncpy(w->led_strip.binding, (cJSON_IsString(jbind) ? jbind->valuestring : ""),
-					 sizeof(w->led_strip.binding));
-
-		w->led_strip.min_val = parse_field_float(jw, "min_val", 0.0f);
-		w->led_strip.max_val = parse_field_float(jw, "max_val", 100.0f);
-		w->led_strip.bg_color_off = parse_color_field(jw, "bg_color_off");
-
-		int led_count = parse_field_int(jw, "led_count", 0);
-		if (led_count > 20)
-			led_count = 20;
-		w->led_strip.led_count = (uint8_t)led_count;
-
-		w->led_strip.gap = (uint8_t)parse_field_int(jw, "gap", 0);
-
-		const cJSON *jthresh = cJSON_GetObjectItemCaseSensitive(jw, "thresholds");
-		int nthresh = cJSON_IsArray(jthresh) ? cJSON_GetArraySize(jthresh) : 0;
-		if (nthresh > 8)
-			nthresh = 8;
-		w->led_strip.threshold_count = (uint8_t)nthresh;
-
-		for (int i = 0; i < nthresh; i++) {
-			const cJSON *jt = cJSON_GetArrayItem(jthresh, i);
-			w->led_strip.thresholds[i].value = parse_field_float(jt, "value", 0.0f);
-			w->led_strip.thresholds[i].color = parse_color_field(jt, "color");
-		}
-
-		w->led_strip.blink_above = parse_field_float(jw, "blink_above", w->led_strip.max_val);
+		return parse_led_strip(jw, w, si, wi);
 	}
+
+	return SKIN_PARSE_OK;
 }
 
 /* ── Public function ────────────────────────────────────────────────────── */
@@ -264,7 +427,11 @@ int skin_json_parse(const char *json_str, skin_desc_t *out) {
 		sc->widget_count = (uint8_t)nwidgets;
 
 		for (int wi = 0; wi < nwidgets; wi++) {
-			parse_widget(cJSON_GetArrayItem(jwidgets, wi), &sc->widgets[wi]);
+			int ret = parse_widget(cJSON_GetArrayItem(jwidgets, wi), &sc->widgets[wi], si, wi);
+			if (ret != SKIN_PARSE_OK) {
+				cJSON_Delete(root);
+				return ret;
+			}
 		}
 	}
 

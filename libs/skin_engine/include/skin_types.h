@@ -10,6 +10,7 @@
 #ifndef SKIN_TYPES_H
 #define SKIN_TYPES_H
 
+#include "render_led_strip.h" /* LVGL-free: LED_STRIP_MAX_LEDS, fill mode, RGB */
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -107,16 +108,30 @@ typedef struct {
 			skin_color_t color_on, color_off;
 		} indicator;
 
-		/** Fields specifics to type == SKIN_WIDGET_TYPE_LED_STRIP */
+		/** Fields specifics to type == SKIN_WIDGET_TYPE_LED_STRIP. The colors
+		 * the new keys add are 3-byte RGB, which keeps this member no larger
+		 * than label's, so the union does not grow. */
 		struct {
 			char binding[64];
-			float min_val, max_val;
-			uint8_t led_count;  /* max 20 */
+			float min_val, max_val; /* min_val < max_val, checked by the parser */
+			uint8_t led_count;		/* 0 when absent, else 1..LED_STRIP_MAX_LEDS */
 			uint8_t gap;
 			skin_color_t bg_color_off;
 			uint8_t threshold_count;
-			struct { float value; skin_color_t color; } thresholds[8];
-			float blink_above;
+			struct {
+				float value;
+				skin_color_t color;
+			} thresholds[LED_STRIP_MAX_THRESHOLDS];
+			led_strip_fill_t fill_mode;
+			uint8_t leds_count; /* 0, or led_count: the list's last entry repeats */
+			led_strip_rgb_t leds[LED_STRIP_MAX_LEDS];
+			/** The "blink" object, or its defaults: max_val, 200/225 ms, no color. */
+			struct {
+				float blink_above;
+				uint16_t on_ms, off_ms; /* on_ms == 0: never blinks ("blink": false) */
+				bool has_color;			/* else the lit LEDs blink in their own color */
+				led_strip_rgb_t color;
+			} blink;
 		} led_strip;
 	};
 } skin_widget_desc_t;

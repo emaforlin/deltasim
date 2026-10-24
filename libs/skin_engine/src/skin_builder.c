@@ -196,41 +196,50 @@ void build_led_strip_widget(skin_engine_t *engine, const skin_widget_desc_t *des
 		lv_obj_set_style_pad_all(led, 0, 0);
 		lv_obj_set_scrollbar_mode(led, LV_SCROLLBAR_MODE_OFF);
 	}
-	
-	if (desc->led_strip.threshold_count > 0) {
+
+	if (desc->led_strip.threshold_count > 0 || desc->led_strip.leds_count > 0) {
 		led_strip_config_t *lsc = (led_strip_config_t *)lv_malloc(sizeof(led_strip_config_t));
 		if (lsc) {
-			lsc->thresholds_count = desc->led_strip.threshold_count;
+			memset(lsc, 0, sizeof(*lsc));
+			lsc->led_count = desc->led_strip.led_count;
+			lsc->fill_mode = desc->led_strip.fill_mode;
 			lsc->min_val = desc->led_strip.min_val;
 			lsc->max_val = desc->led_strip.max_val;
-			lsc->led_count = desc->led_strip.led_count;
 			lsc->color_off.r = desc->led_strip.bg_color_off.r;
 			lsc->color_off.g = desc->led_strip.bg_color_off.g;
 			lsc->color_off.b = desc->led_strip.bg_color_off.b;
-			for (uint8_t i = 0; i < lsc->thresholds_count; i++) {
-				lsc->thresholds[i].value = desc->led_strip.thresholds[i].value;
-				lsc->thresholds[i].r = desc->led_strip.thresholds[i].color.r;
-				lsc->thresholds[i].g = desc->led_strip.thresholds[i].color.g;
-				lsc->thresholds[i].b = desc->led_strip.thresholds[i].color.b;
+
+			/* Each LED's lit color is fixed by the skin: resolve it once here
+			 * rather than per update. */
+			led_strip_band_t bands[LED_STRIP_MAX_THRESHOLDS];
+			for (uint8_t i = 0; i < desc->led_strip.threshold_count; i++) {
+				bands[i].value = desc->led_strip.thresholds[i].value;
+				bands[i].color.r = desc->led_strip.thresholds[i].color.r;
+				bands[i].color.g = desc->led_strip.thresholds[i].color.g;
+				bands[i].color.b = desc->led_strip.thresholds[i].color.b;
 			}
-			/** If blink_above is set, configure the blink settings 
-			 * NOTE: the blink color is currently hardcoded to white; this could be made configurable in the future
-			*/
-			if (desc->led_strip.blink_above > 0.0f) {
-				lsc->blink_above_config.value = desc->led_strip.blink_above;
-				lsc->blink_above_config.on_ms = 200;
-				lsc->blink_above_config.off_ms = 225;
-				lsc->blink_above_config.color.r = 255;
-				lsc->blink_above_config.color.g = 255;
-				lsc->blink_above_config.color.b = 255;
-			}
+			led_strip_resolve_colors(lsc->colors, desc->led_strip.led_count, desc->led_strip.fill_mode,
+									 desc->led_strip.min_val, desc->led_strip.max_val, bands,
+									 desc->led_strip.threshold_count, desc->led_strip.leds, desc->led_strip.leds_count);
+
+			/* The parser always fills the blink: defaults, or on_ms 0 for
+			 * "blink": false, which the render reads as never blinking. */
+			lsc->blink_above_config.value = desc->led_strip.blink.blink_above;
+			lsc->blink_above_config.on_ms = desc->led_strip.blink.on_ms;
+			lsc->blink_above_config.off_ms = desc->led_strip.blink.off_ms;
+			lsc->has_blink_color = desc->led_strip.blink.has_color;
+			lsc->blink_color = desc->led_strip.blink.color;
+
+			/* No value yet: render_engine_tick() leaves it alone, and the
+			 * first update writes every LED. */
+			lsc->applied_steps = LED_STRIP_STEPS_UNKNOWN;
 
 			skin_bind_user_data(obj, lsc);
 		} else {
-			ESP_LOGW("skin_builder", "Failed to allocate memory for LED strip thresholds");
+			ESP_LOGW("skin_builder", "Failed to allocate memory for LED strip config");
 		}
 	} else {
-		ESP_LOGW("skin_builder", "LED strip has no thresholds defined");
+		ESP_LOGW("skin_builder", "LED strip has neither thresholds nor leds defined");
 	}
 
 	if (desc->led_strip.binding[0] != '\0' && engine->render) {

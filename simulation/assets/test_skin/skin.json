@@ -881,6 +881,114 @@
           "format": "uint8"
         }
       ]
+    },
+    {
+      "name": "LED strips",
+      "bg_color": "#FF111111",
+      "widgets": [
+        {
+          "type": "label",
+          "x": 40,
+          "y": 30,
+          "w": 600,
+          "h": 30,
+          "text_color": "#FFFFCC00",
+          "align": "left",
+          "static_text": "LED STRIPS  (powertrain.rpm 1000..8000)"
+        },
+        {
+          "type": "label",
+          "x": 40,
+          "y": 70,
+          "w": 190,
+          "h": 26,
+          "text_color": "#FFAAAAAA",
+          "align": "left",
+          "static_text": "RPM"
+        },
+        {
+          "type": "label",
+          "x": 240,
+          "y": 70,
+          "w": 150,
+          "h": 26,
+          "text_color": "#FFFFFFFF",
+          "align": "left",
+          "binding": "powertrain.rpm",
+          "static_text": "0",
+          "format": "uint16"
+        },
+        {
+          "type": "label",
+          "x": 40,
+          "y": 130,
+          "w": 600,
+          "h": 26,
+          "text_color": "#FFAAAAAA",
+          "align": "left",
+          "static_text": "outside_in, 20 LEDs, leds list, blink above 7500 in blue"
+        },
+        {
+          "type": "led_strip",
+          "x": 40,
+          "y": 170,
+          "w": 944,
+          "h": 36,
+          "binding": "powertrain.rpm",
+          "min_val": 1000,
+          "max_val": 8000,
+          "led_count": 20,
+          "gap": 8,
+          "bg_color_off": "#FF222222",
+          "fill_mode": "outside_in",
+          "thresholds": [
+            { "value": 1000, "color": "#FF00FF00" },
+            { "value": 5000, "color": "#FFFFFF00" },
+            { "value": 7000, "color": "#FFFF0000" }
+          ],
+          "leds": [
+            "#FF00FF00", "#FF00FF00", "#FF00FF00", "#FF00FF00",
+            "#FFFFFF00", "#FFFFFF00", "#FFFFFF00",
+            "#FFFF0000", "#FFFF0000", "#FFFF0000",
+            "#FFFF0000", "#FFFF0000", "#FFFF0000",
+            "#FFFFFF00", "#FFFFFF00", "#FFFFFF00",
+            "#FF00FF00", "#FF00FF00", "#FF00FF00", "#FF00FF00"
+          ],
+          "blink": {
+            "blink_above": 7500,
+            "blink_color": "#FF3399FF"
+          }
+        },
+        {
+          "type": "label",
+          "x": 40,
+          "y": 250,
+          "w": 600,
+          "h": 26,
+          "text_color": "#FFAAAAAA",
+          "align": "left",
+          "static_text": "left_to_right, 8 LEDs, thresholds, blinks at max_val"
+        },
+        {
+          "type": "led_strip",
+          "x": 40,
+          "y": 290,
+          "w": 400,
+          "h": 36,
+          "binding": "powertrain.rpm",
+          "min_val": 1000,
+          "max_val": 8000,
+          "led_count": 8,
+          "gap": 8,
+          "bg_color_off": "#FF222222",
+          "fill_mode": "left_to_right",
+          "thresholds": [
+            { "value": 1000, "color": "#FF00FF00" },
+            { "value": 5000, "color": "#FFFFFF00" },
+            { "value": 7000, "color": "#FFFF0000" }
+          ]
+        }
+      ]
     }
   ]
 }

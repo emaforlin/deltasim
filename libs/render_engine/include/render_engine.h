@@ -1,6 +1,7 @@
 #ifndef RENDER_ENGINE_H
 #define RENDER_ENGINE_H
 
+#include "render_led_strip.h"
 #include "telemetry_protocol.h"
 #ifdef ESP_PLATFORM
 /* CONFIG_RENDER_ENGINE_DEBUG lives here. Without it the flag below depends on
@@ -62,27 +63,30 @@ typedef struct {
 
 void render_cb_indicator(render_target_t target, const char *text);
 
-#define LED_STRIP_MAX_THRESHOLDS 8
-
+/* Built by skin_builder, zero-filled first: zero runtime state means nothing
+ * lit, every LED at color_off, which is how the builder creates them. */
 typedef struct {
-	uint8_t thresholds_count, led_count;
+	uint8_t led_count; /**< Clamped to LED_STRIP_MAX_LEDS before indexing */
+	led_strip_fill_t fill_mode;
 	float min_val, max_val;
+	led_strip_rgb_t color_off;
+	led_strip_rgb_t colors[LED_STRIP_MAX_LEDS]; /**< Each LED's lit color, resolved once */
 	struct {
-		uint8_t r, g, b;
-	} color_off;
-	struct {
+		uint16_t on_ms, off_ms; /**< on_ms == 0: never blinks */
 		float value;
-		uint8_t r, g, b;
-	} thresholds[LED_STRIP_MAX_THRESHOLDS];
-	struct {
-		uint16_t on_ms, off_ms;
-		float value;
-		struct {
-			uint8_t r, g, b;
-		} color;
 	} blink_above_config;
+	bool has_blink_color;
+	led_strip_rgb_t blink_color; /**< Lit LEDs in the on phase; else their own color */
+
+	/* Runtime state, owned by render_cb_led_strip() and render_engine_tick(). */
+	float last_value;		  /**< Last value the binding delivered */
+	bool blink_phase_on;	  /**< Phase the last tick computed */
+	uint8_t applied_steps;	  /**< Steps shown lit; LED_STRIP_STEPS_UNKNOWN before the first value */
+	bool applied_blink_color; /**< The lit LEDs show blink_color */
 } led_strip_config_t;
 
+/* Lights the LEDs for the value in @p text, writing only those whose shown
+ * color changes. Reads no clock: the blink phase is the last tick's. */
 void render_cb_led_strip(render_target_t target, const char *text);
 
 /* internal functions */
@@ -193,6 +197,17 @@ int render_engine_poll_telemetry(render_engine_t *engine);
  * @return Number of packet types that were pushed (0–5).
  */
 int render_engine_refresh_all(render_engine_t *engine);
+
+/**
+ * @brief Advance the time-driven widgets to @p now_ms: the led_strip blink.
+ *
+ * Re-applies every led_strip on the active screen whose blink phase flipped,
+ * from its last value, so a strip above its blink threshold keeps blinking
+ * when no packet arrives. Strips that have no value yet are skipped. Call it
+ * once per loop iteration right after render_engine_poll_telemetry(), with
+ * lv_tick_get(); same threading rules as the poll.
+ */
+void render_engine_tick(render_engine_t *engine, uint32_t now_ms);
 
 /* ── Debug instrumentation ──────────────────────────────────────────────
  * All of these are no-ops unless RENDER_ENGINE_DEBUG is enabled, so callers
