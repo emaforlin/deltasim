@@ -108,7 +108,7 @@ const char *skin_switch_result_str(skin_switch_result_t result) {
 
 void skin_engine_show_screen(skin_engine_t *engine, uint8_t screen_index) {
 	record("show:%u", screen_index);
-	engine->active_screen = screen_index;
+	engine->active_page = screen_index;
 }
 
 int render_engine_refresh_all(render_engine_t *engine) {
@@ -263,7 +263,7 @@ void setUp(void) {
 	memset(&s_skin, 0, sizeof(s_skin));
 	memset(&s_render, 0, sizeof(s_render));
 	snprintf(s_skin.skin_dir, sizeof(s_skin.skin_dir), ROOT "/current");
-	s_skin.screen_count = 3;
+	s_skin.page_count = 3;
 	s_skin.loaded = true;
 	dash_app_init(&s_app, &s_skin, &s_render, ROOT, &k_hooks);
 }
@@ -625,26 +625,26 @@ static void test_set_screen_out_of_range_is_ignored(void) {
 }
 
 static void test_cycle_screen_forward_wraps(void) {
-	s_skin.active_screen = 2;
+	s_skin.active_page = 2;
 	dispatch_u8(SYS_CMD_CYCLE_SCREEN, 1);
 	TEST_ASSERT_EQUAL_STRING("show:0", s_log);
 }
 
 static void test_cycle_screen_backward_wraps(void) {
-	s_skin.active_screen = 0;
+	s_skin.active_page = 0;
 	dispatch_u8(SYS_CMD_CYCLE_SCREEN, (uint8_t)-1);
 	TEST_ASSERT_EQUAL_STRING("show:2", s_log);
 }
 
 static void test_cycle_screen_delta_larger_than_count(void) {
-	s_skin.active_screen = 1;
+	s_skin.active_page = 1;
 	dispatch_u8(SYS_CMD_CYCLE_SCREEN, (uint8_t)-5); /* (1 - 5) mod 3 = 2 */
 	dispatch_u8(SYS_CMD_CYCLE_SCREEN, 7);			 /* (2 + 7) mod 3 = 0 */
 	TEST_ASSERT_EQUAL_STRING("show:2,show:0", s_log);
 }
 
 static void test_cycle_screen_without_screens_is_ignored(void) {
-	s_skin.screen_count = 0;
+	s_skin.page_count = 0;
 	dispatch_u8(SYS_CMD_CYCLE_SCREEN, 1);
 	TEST_ASSERT_EQUAL_STRING("", s_log);
 }

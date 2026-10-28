@@ -137,7 +137,7 @@ static void copy_file(const char *from, const char *to) {
 }
 
 /* Screen 0: a font-backed label bound to RPM and an image. */
-static const char *SKIN_A_JSON = "{\"schema_version\":1,\"name\":\"A\",\"resolution\":[1024,600],\"screens\":[{"
+static const char *SKIN_A_JSON = "{\"schema_version\":1,\"name\":\"A\",\"resolution\":[1024,600],\"pages\":[{"
 								 "\"name\":\"A0\",\"bg_color\":\"#FF000000\",\"widgets\":["
 								 "{\"type\":\"label\",\"x\":10,\"y\":10,\"w\":200,\"h\":30,\"text_color\":\"#FFFFFFFF\","
 								 "\"font\":\"fonts/inter_14.bin\",\"binding\":\"powertrain.rpm\",\"format\":\"uint16\","
@@ -145,8 +145,8 @@ static const char *SKIN_A_JSON = "{\"schema_version\":1,\"name\":\"A\",\"resolut
 								 "{\"type\":\"image\",\"x\":10,\"y\":60,\"w\":100,\"h\":100,\"src\":\"assets/logo.bin\"}"
 								 "]}]}";
 
-/* Two screens, a different font, two bindings. */
-static const char *SKIN_B_JSON = "{\"schema_version\":1,\"name\":\"B\",\"resolution\":[1024,600],\"screens\":["
+/* Two pages, a different font, two bindings. */
+static const char *SKIN_B_JSON = "{\"schema_version\":1,\"name\":\"B\",\"resolution\":[1024,600],\"pages\":["
 								 "{\"name\":\"B0\",\"bg_color\":\"#FF202020\",\"widgets\":["
 								 "{\"type\":\"label\",\"x\":10,\"y\":10,\"w\":200,\"h\":30,\"text_color\":\"#FFFFCC00\","
 								 "\"font\":\"fonts/inter_16.bin\",\"binding\":\"powertrain.gear\",\"format\":\"gear\","
@@ -160,7 +160,7 @@ static const char *SKIN_B_JSON = "{\"schema_version\":1,\"name\":\"B\",\"resolut
 
 /* Parses fine, so it passes staging; fails only once assets load. */
 static const char *SKIN_MISSING_ASSET_JSON =
-	"{\"schema_version\":1,\"name\":\"Missing\",\"resolution\":[1024,600],\"screens\":[{"
+	"{\"schema_version\":1,\"name\":\"Missing\",\"resolution\":[1024,600],\"pages\":[{"
 	"\"name\":\"M0\",\"bg_color\":\"#FF000000\",\"widgets\":["
 	"{\"type\":\"label\",\"x\":10,\"y\":10,\"w\":200,\"h\":30,\"text_color\":\"#FFFFFFFF\","
 	"\"font\":\"fonts/nope.bin\",\"static_text\":\"x\"}"
@@ -174,7 +174,7 @@ static const char *SKIN_MISSING_ASSET_JSON =
 	"{\"value\":7000,\"color\":\"#FFFF0000\"}],\"blink\":{\"blink_above\":7500,\"blink_color\":\"#FFFFFFFF\"}" extra "}"
 
 static const char *SKIN_STRIP_JSON =
-	"{\"schema_version\":1,\"name\":\"Strip\",\"resolution\":[1024,600],\"screens\":[{"
+	"{\"schema_version\":1,\"name\":\"Strip\",\"resolution\":[1024,600],\"pages\":[{"
 	"\"name\":\"S0\",\"bg_color\":\"#FF000000\",\"widgets\":[" LED_STRIP_WIDGET(
 		",\"fill_mode\":\"outside_in\",\"leds\":[\"#FF00FF00\",\"#FF00FF00\",\"#FFFFFF00\",\"#FFFF0000\"]") ","
 	"{\"type\":\"led_strip\",\"x\":40,\"y\":80,\"w\":400,\"h\":20,\"binding\":\"powertrain.speed_kph\","
@@ -184,7 +184,7 @@ static const char *SKIN_STRIP_JSON =
 
 /* Rejected at stage: min_val >= max_val would divide by zero in the callback. */
 static const char *SKIN_STRIP_BAD_RANGE_JSON =
-	"{\"schema_version\":1,\"name\":\"StripBadRange\",\"resolution\":[1024,600],\"screens\":[{"
+	"{\"schema_version\":1,\"name\":\"StripBadRange\",\"resolution\":[1024,600],\"pages\":[{"
 	"\"name\":\"R0\",\"bg_color\":\"#FF000000\",\"widgets\":["
 	"{\"type\":\"led_strip\",\"x\":40,\"y\":20,\"w\":900,\"h\":30,\"binding\":\"powertrain.rpm\","
 	"\"min_val\":8000,\"max_val\":8000,\"led_count\":8,"
@@ -193,7 +193,7 @@ static const char *SKIN_STRIP_BAD_RANGE_JSON =
 
 /* Valid strip, so it passes staging; the font is missing, so it rolls back. */
 static const char *SKIN_STRIP_MISSING_ASSET_JSON =
-	"{\"schema_version\":1,\"name\":\"StripMissing\",\"resolution\":[1024,600],\"screens\":[{"
+	"{\"schema_version\":1,\"name\":\"StripMissing\",\"resolution\":[1024,600],\"pages\":[{"
 	"\"name\":\"SM0\",\"bg_color\":\"#FF000000\",\"widgets\":[" LED_STRIP_WIDGET("") ","
 	"{\"type\":\"label\",\"x\":10,\"y\":100,\"w\":200,\"h\":30,\"text_color\":\"#FFFFFFFF\","
 	"\"font\":\"fonts/nope.bin\",\"static_text\":\"x\"}"
@@ -225,7 +225,7 @@ static void make_fixtures(void) {
 	copy_file(TEST_ASSETS_DIR "/fonts/inter_16.bin", DIR_B "/fonts/inter_16.bin");
 
 	make_dir(DIR_BAD_JSON);
-	write_file(DIR_BAD_JSON "/skin.json", "{ \"schema_version\": 1, \"screens\": [ ");
+	write_file(DIR_BAD_JSON "/skin.json", "{ \"schema_version\": 1, \"pages\": [ ");
 
 	make_dir(DIR_MISSING_ASSET);
 	make_dir(DIR_MISSING_ASSET "/fonts");
@@ -297,13 +297,13 @@ void tearDown(void) {
 
 static skin_switch_result_t switch_to(const char *dir) { return skin_engine_switch(&engine, dir, NULL); }
 
-static void assert_skin_on_screen(const char *dir_suffix, uint8_t screens, size_t bindings) {
+static void assert_skin_on_screen(const char *dir_suffix, uint8_t pages, size_t bindings) {
 	TEST_ASSERT_TRUE(engine.loaded);
 	TEST_ASSERT_FALSE(engine.fallback_active);
 	TEST_ASSERT_TRUE_MESSAGE(ends_with(engine.skin_dir, dir_suffix), engine.skin_dir);
-	TEST_ASSERT_EQUAL_UINT8(screens, engine.screen_count);
-	TEST_ASSERT_EQUAL_UINT8(0, engine.active_screen);
-	TEST_ASSERT_EQUAL_PTR(engine.screens[0], lv_screen_active());
+	TEST_ASSERT_EQUAL_UINT8(pages, engine.page_count);
+	TEST_ASSERT_EQUAL_UINT8(0, engine.active_page);
+	TEST_ASSERT_EQUAL_PTR(engine.pages[0], lv_screen_active());
 	TEST_ASSERT_EQUAL_size_t(bindings, render.count);
 	TEST_ASSERT_NULL(engine.desc);
 }
@@ -325,7 +325,7 @@ void test_switch_from_nothing_then_a_to_b(void) {
 void test_switch_resets_to_screen_zero(void) {
 	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_B));
 	skin_engine_show_screen(&engine, 1);
-	TEST_ASSERT_EQUAL_UINT8(1, engine.active_screen);
+	TEST_ASSERT_EQUAL_UINT8(1, engine.active_page);
 
 	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
 	assert_skin_on_screen("/a", 1, A_BINDINGS);
@@ -334,25 +334,25 @@ void test_switch_resets_to_screen_zero(void) {
 /* FR-4: rejected at stage time, the current skin is not even touched. */
 void test_bad_json_is_rejected_and_current_skin_untouched(void) {
 	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
-	lv_obj_t *screen_before = engine.screens[0];
+	lv_obj_t *screen_before = engine.pages[0];
 
 	esp_err_t stage_err = ESP_OK;
 	TEST_ASSERT_EQUAL(SKIN_SWITCH_REJECTED, skin_engine_switch(&engine, DIR_BAD_JSON, &stage_err));
 	TEST_ASSERT_EQUAL(ESP_FAIL, stage_err);
 
-	TEST_ASSERT_EQUAL_PTR(screen_before, engine.screens[0]);
+	TEST_ASSERT_EQUAL_PTR(screen_before, engine.pages[0]);
 	assert_skin_on_screen("/a", 1, A_BINDINGS);
 	render_frame();
 }
 
 void test_missing_dir_is_rejected(void) {
 	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
-	lv_obj_t *screen_before = engine.screens[0];
+	lv_obj_t *screen_before = engine.pages[0];
 
 	esp_err_t stage_err = ESP_OK;
 	TEST_ASSERT_EQUAL(SKIN_SWITCH_REJECTED, skin_engine_switch(&engine, DIR_NOPE, &stage_err));
 	TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, stage_err);
-	TEST_ASSERT_EQUAL_PTR(screen_before, engine.screens[0]);
+	TEST_ASSERT_EQUAL_PTR(screen_before, engine.pages[0]);
 }
 
 /* FR-5: passes staging, fails on the asset, and A comes back. */
@@ -372,7 +372,7 @@ void test_failed_rollback_shows_error_screen(void) {
 	TEST_ASSERT_EQUAL(SKIN_SWITCH_FAILED, switch_to(DIR_MISSING_ASSET));
 	TEST_ASSERT_TRUE(engine.fallback_active);
 	TEST_ASSERT_FALSE(engine.loaded);
-	TEST_ASSERT_EQUAL_UINT8(0, engine.screen_count);
+	TEST_ASSERT_EQUAL_UINT8(0, engine.page_count);
 	TEST_ASSERT_EQUAL_size_t(0, render.count);
 	TEST_ASSERT_NOT_NULL(engine.placeholder);
 	TEST_ASSERT_EQUAL_PTR(engine.placeholder, lv_screen_active());
@@ -397,10 +397,10 @@ void test_failure_from_empty_engine_shows_error_screen(void) {
 /* FR-7 */
 void test_same_skin_is_a_noop(void) {
 	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_B));
-	lv_obj_t *screen_before = engine.screens[0];
+	lv_obj_t *screen_before = engine.pages[0];
 
 	TEST_ASSERT_EQUAL(SKIN_SWITCH_NOOP, switch_to(DIR_B));
-	TEST_ASSERT_EQUAL_PTR(screen_before, engine.screens[0]);
+	TEST_ASSERT_EQUAL_PTR(screen_before, engine.pages[0]);
 	assert_skin_on_screen("/b", 2, B_BINDINGS);
 }
 
@@ -430,13 +430,13 @@ void test_reload_picks_up_edits(void) {
 /* Broken edit: the JSON check keeps the current skin up. */
 void test_reload_with_broken_json_keeps_skin(void) {
 	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
-	lv_obj_t *screen_before = engine.screens[0];
+	lv_obj_t *screen_before = engine.pages[0];
 	write_file(DIR_A "/skin.json", "{ broken");
 
 	esp_err_t stage_err = ESP_OK;
 	TEST_ASSERT_EQUAL(SKIN_SWITCH_REJECTED, skin_engine_reload(&engine, &stage_err));
 	TEST_ASSERT_EQUAL(ESP_FAIL, stage_err);
-	TEST_ASSERT_EQUAL_PTR(screen_before, engine.screens[0]);
+	TEST_ASSERT_EQUAL_PTR(screen_before, engine.pages[0]);
 	assert_skin_on_screen("/a", 1, A_BINDINGS);
 }
 
@@ -587,7 +587,7 @@ void test_led_strip_skin_switches_without_leaking(void) {
 	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
 	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_STRIP));
 	assert_skin_on_screen("/strip", 1, STRIP_BINDINGS);
-	lv_obj_t *strip = lv_obj_get_child(engine.screens[0], 0);
+	lv_obj_t *strip = lv_obj_get_child(engine.pages[0], 0);
 	TEST_ASSERT_NOT_NULL(strip);
 	TEST_ASSERT_EQUAL_UINT32(STRIP_LEDS, lv_obj_get_child_count(strip));
 	TEST_ASSERT_NOT_NULL(lv_obj_get_user_data(strip));
@@ -612,13 +612,13 @@ void test_led_strip_skin_switches_without_leaking(void) {
  * error screen goes up. */
 void test_led_strip_bad_range_is_rejected_at_stage(void) {
 	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
-	lv_obj_t *screen_before = engine.screens[0];
+	lv_obj_t *screen_before = engine.pages[0];
 
 	esp_err_t stage_err = ESP_OK;
 	TEST_ASSERT_EQUAL(SKIN_SWITCH_REJECTED, skin_engine_switch(&engine, DIR_STRIP_BAD_RANGE, &stage_err));
 	TEST_ASSERT_EQUAL(ESP_FAIL, stage_err);
 
-	TEST_ASSERT_EQUAL_PTR(screen_before, engine.screens[0]);
+	TEST_ASSERT_EQUAL_PTR(screen_before, engine.pages[0]);
 	assert_skin_on_screen("/a", 1, A_BINDINGS);
 	render_frame();
 }
