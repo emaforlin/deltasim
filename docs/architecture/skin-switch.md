@@ -41,7 +41,7 @@ sequenceDiagram
         App->>SE: skin_engine_commit(staged)
         SE->>SE: placeholder screen up, unload old
         SE->>SD: load assets (PSRAM)
-        SE->>SE: build UI, show screen 0
+        SE->>SE: build UI, show page 0
         alt failure
             SE->>SD: rebuild the previous skin (rollback)
             SE->>SE: or show the error screen
@@ -68,7 +68,7 @@ sequenceDiagram
   as well.
 - **The switch runs inside the drain loop, with the LVGL lock held.** Commands queued
   after a `SET_SKIN` therefore apply to the new skin: `SET_SKIN dark` then `SET_SCREEN 1`
-  ends on screen 1 of `dark`. While the lock is held, LVGL renders no frames, so the CPU
+  ends on page 1 of `dark`. While the lock is held, LVGL renders no frames, so the CPU
   adds no PSRAM traffic while the SD DMA is busy. The frozen frame is behind the backlight.
 - **The LCD resync runs after unlock**, once per loop iteration, however many switches
   were drained.
@@ -127,7 +127,7 @@ sequenceDiagram
 
 | Result | Meaning |
 |---|---|
-| `SKIN_SWITCH_OK` | New skin built, screen 0 shown. |
+| `SKIN_SWITCH_OK` | New skin built, page 0 shown. |
 | `SKIN_SWITCH_NOOP` | Same directory, loaded, not on the error screen, not forced. `dash_app` catches this first with `skin_engine_is_current()`, so no hook runs. |
 | `SKIN_SWITCH_REJECTED` | Only from `skin_engine_switch()` / `reload()`: staging failed, nothing touched. |
 | `SKIN_SWITCH_ROLLED_BACK` | The new skin failed after the old one was gone; the previous one is rebuilt. |
@@ -137,7 +137,7 @@ The order inside a commit:
 
 1. Show the built-in **placeholder screen**. LVGL must never be left with the active
    screen deleted: deleting it sets `disp->act_scr = NULL`. The placeholder is created
-   once, uses only `LV_FONT_DEFAULT` (no SD), and is never in `screens[]`, so unloading
+   once, uses only `LV_FONT_DEFAULT` (no SD), and is never in `pages[]`, so unloading
    a skin never deletes it.
 2. Unload the old skin (bindings, then widgets, then assets, #48).
 3. Load the staged skin's assets and build its UI.
@@ -147,7 +147,7 @@ The order inside a commit:
 The error screen says which skin failed and why: asset loads return the real
 `skin_asset_load()` error, or `ESP_ERR_NO_MEM` when the registry is full. A later
 `SET_SKIN` or `RELOAD_SKIN` recovers from it without a reboot. While it is up,
-`screen_count == 0`, so `SET_SCREEN` and `CYCLE_SCREEN` warn and do nothing.
+`page_count == 0`, so `SET_SCREEN` and `CYCLE_SCREEN` warn and do nothing.
 `RELOAD_SKIN` of a skin whose assets broke cannot roll back (same directory) and ends on
 the error screen. A JSON that broke is still caught at stage time and the skin stays up.
 
@@ -206,7 +206,7 @@ SD reads into PSRAM contend with the RGB DMA and desync or tear the panel
 | Address skins by directory name | an index into a listing | The wire already carries a 32-char name (#46). Indices shift when a skin is added, and the host cannot list skins. |
 | Backlight off during the switch | a "Loading…" screen | Anything drawn would tear during the SD reads, and boot already proved the backlight-off + resync sequence. |
 | Persist to `.active` on the SD card | NVS | NVS writes go to internal flash and suspend the PSRAM cache the RGB LCD needs (`CONFIG_SPIRAM_XIP_FROM_PSRAM` is off). |
-| Reset to screen 0 | keep the screen index | Screen N of one skin has nothing to do with screen N of another. |
+| Reset to page 0 | keep the page index | Page N of one skin has nothing to do with page N of another. |
 | Host trigger is the exporter's stdin console (and GUI) | a one-shot CLI | The COM port is exclusive on Windows: a second process cannot open it while the exporter streams. |
 
 ## Tests and limits
@@ -214,7 +214,7 @@ SD reads into PSRAM contend with the RGB DMA and desync or tear the panel
 - Host, no LVGL: `tests/skin_engine/` (`skin_catalog`), `tests/render_engine/`
   (`refresh_all` applies valid groups without consuming dirty bits), `tests/dash_app/`.
 - Real LVGL: `simulation/tests/test_skin_switch.c` (`test_skin_switch`) builds throwaway
-  skins and covers OK, rejection (pointer-equal screens afterwards), rollback, error
+  skins and covers OK, rejection (pointer-equal pages afterwards), rollback, error
   screen and recovery, NOOP and reload. It also runs 100 mixed switches and checks that
   live heap blocks return to the baseline, counted by wrapping `malloc`/`free` at link
   time so it works on MinGW too.

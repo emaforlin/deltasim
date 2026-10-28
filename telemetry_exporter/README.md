@@ -60,9 +60,9 @@ command is sent three times with the same sequence number, which the dash uses
 to apply it once; commands work even with no game running. Without `--port`
 they are only parsed and logged (or recorded, with `--record`).
 
-### Screen switching from a key or a wheel button
+### Page switching from a key or a wheel button
 
-The next / previous dash screen can be bound to a keyboard key or to a button
+The next / previous dash page can be bound to a keyboard key or to a button
 on the wheel, button box or any game controller Windows lists in `joy.cpl`:
 
 ```bash
@@ -130,7 +130,7 @@ first to the front.
     publishing;
   - whether it is recording.
 - **Dash:** one button for every command the console has.
-  - **< Prev** / **Next >**, and a screen number with **Go**.
+  - **< Prev** / **Next >**, and a page number with **Go**.
   - A skin name with **Apply**, the skins used before in its drop-down, and
     **Reload skin**.
   - Backlight on/off and the debug overlay.

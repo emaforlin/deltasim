@@ -157,14 +157,14 @@ it runs:
 | :--- | :--- | :--- |
 | `skin <name>` | `SET_SKIN` | Switch to the skin in `<skins root>/<name>` |
 | `reload` | `RELOAD_SKIN` | Rebuild the active skin from the SD card |
-| `screen <n>` | `SET_SCREEN` | Show screen `n` of the active skin (0-based) |
-| `next` / `prev` | `CYCLE_SCREEN ±1` | Show the next / previous screen |
+| `screen <n>` | `SET_SCREEN` | Show page `n` of the active skin (0-based) |
+| `next` / `prev` | `CYCLE_SCREEN ±1` | Show the next / previous page |
 | `backlight on\|off\|<0-100>` | `SET_BACKLIGHT` | Switch the backlight (no dimming yet: any level above 0 is on) |
 | `overlay show\|hide\|toggle` | `DEBUG_OVERLAY` | The render debug overlay (debug firmware builds only) |
 | `reboot` | `REBOOT` | Restart the dash |
 | `help` | — | List the commands |
 
-The next / previous screen can also be bound to a key or a wheel button, which
+The next / previous page can also be bound to a key or a wheel button, which
 works while the sim has the focus: `--key-next F9 --key-prev F10` or
 `--button-next 5 --button-prev 6`.
 
@@ -237,7 +237,7 @@ Binary packet format over serial: `[0xAA 0x55] [TYPE] [LEN] [PAYLOAD] [CRC8]`
 | Electronics | `0x03` | ABS, TC, engine map, brake temps, flags |
 | Tyres | `0x04` | Tyre pressures, temperatures, compound |
 | Session ID | `0x05` | Track name, car model, session type |
-| System | `0x10` | Command for the dash: screen, skin, backlight, reboot |
+| System | `0x10` | Command for the dash: page, skin, backlight, reboot |
 | Heartbeat | `0xFE` | Keep-alive, zero-length payload |
 
 CRC-8/MAXIM over TYPE + LENGTH + PAYLOAD.
@@ -253,7 +253,7 @@ The skin engine loads dashboard layouts from a JSON file at runtime. See below f
   "schema_version": 1,
   "name": "Skin Name",
   "resolution": [800, 480],
-  "screens": [...]
+  "pages": [...]
 }
 ```
 
@@ -262,13 +262,13 @@ The skin engine loads dashboard layouts from a JSON file at runtime. See below f
 | `schema_version` | **Number** | **Required**. Must be exactly `1`. |
 | `name` | **String** | Optional. Descriptive name (max 64 characters). |
 | `resolution` | **Number Array** | Optional. `[width, height]` in pixels. |
-| `screens` | **Object Array** | **Required**. Screen definitions (max 4). |
+| `pages` | **Object Array** | **Required**. Page definitions (max 4). |
 
-### Screens
+### Pages
 
 ```json
 {
-  "name": "Main Screen",
+  "name": "Main Page",
   "bg_color": "#FF000000",
   "widgets": [...]
 }
@@ -278,7 +278,7 @@ The skin engine loads dashboard layouts from a JSON file at runtime. See below f
 | :--- | :--- | :--- |
 | `name` | **String** | Optional. Internal name (max 64 characters). |
 | `bg_color` | **String (Color)** | Optional. Background color (see Colors). |
-| `widgets` | **Object Array** | Graphical elements to render (max 64 per screen). |
+| `widgets` | **Object Array** | Graphical elements to render (max 64 per page). |
 
 ### Widgets
 
@@ -330,7 +330,7 @@ Colors use ARGB hex strings: **`#AARRGGBB`**
 
 Examples: `#FF000000` (opaque black), `#80FF0000` (50% transparent red).
 
-> Omitted properties use safe defaults (0, empty strings, etc.), except `schema_version` and `screens` which are required.
+> Omitted properties use safe defaults (0, empty strings, etc.), except `schema_version` and `pages` which are required.
 
 ## Additional Resources
 
