@@ -315,21 +315,20 @@ bool skin_builder_build_ui(skin_engine_t *engine, skin_desc_t *desc) {
 	engine->page_count = desc->page_count;
 
 	for (uint8_t sc = 0; sc < desc->page_count; sc++) {
-		lv_obj_t *screen = lv_obj_create(NULL);
-		engine->pages[sc] = screen;
+		lv_obj_t *page = lv_obj_create(NULL);
+		engine->pages[sc] = page;
 
-		/* Name the screen before its widgets bind, so debug output can
+		/* Name the page before its widgets bind, so debug output can
 		 * attribute each binding to its owner. No-op unless the render
 		 * engine was built with debug instrumentation. */
-		render_engine_register_screen(engine->render, (render_target_t)screen, desc->pages[sc].name);
-
+		render_engine_register_screen(engine->render, (render_target_t)page, desc->pages[sc].name);
 
 		// Build the page
-		build_page(&desc->pages[sc], screen, desc->res_w, desc->res_h);
+		build_page(&desc->pages[sc], page, desc->res_w, desc->res_h);
 
 		// Build the widgets
 		for (uint8_t wd = 0; wd < desc->pages[sc].widget_count; wd++) {
-			build_widget(engine, &desc->pages[sc].widgets[wd], screen);
+			build_widget(engine, &desc->pages[sc].widgets[wd], page);
 		}
 	}
 

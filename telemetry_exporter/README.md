@@ -54,7 +54,7 @@ session loads, and leaving for the garage or pausing doesn't end the run.
 ### Console commands
 
 While it runs, type a command and press Enter to send it to the dash:
-`skin <name>`, `reload`, `screen <n>`, `next`, `prev`, `backlight on|off|<0-100>`,
+`skin <name>`, `reload`, `page <n>`, `next`, `prev`, `backlight on|off|<0-100>`,
 `overlay show|hide|toggle`, `reboot`. `help` lists them. Each
 command is sent three times with the same sequence number, which the dash uses
 to apply it once; commands work even with no game running. Without `--port`

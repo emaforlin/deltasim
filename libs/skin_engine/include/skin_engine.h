@@ -277,12 +277,12 @@ bool skin_engine_is_current(const skin_engine_t *engine, const char *skin_dir);
 const char *skin_switch_result_str(skin_switch_result_t result);
 
 /**
- * @brief Display a specific screen.
+ * @brief Display a specific page.
  *
  * @param engine  The engine context.
- * @param screen_index  The index of the screen to display.
+ * @param page_index  The index of the page to display.
  */
-void skin_engine_show_screen(skin_engine_t *engine, uint8_t screen_index);
+void skin_engine_show_page(skin_engine_t *engine, uint8_t page_index);
 
 /**
  * @brief Retrieve a loaded image descriptor by its relative path ID.

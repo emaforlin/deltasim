@@ -97,13 +97,13 @@ ConsoleLine ParseConsoleLine(std::string_view line) {
         return Command(MakeSetSkin(arg));
     }
 
-    if (verb == "screen") {
+    if (verb == "page") {
         if (arg.empty()) {
-            return Error("'screen' needs a 0-based index, e.g. 'screen 1'");
+            return Error("'page' needs a 0-based index, e.g. 'page 1'");
         }
         unsigned int index = 0;
         if (!ParseUnsigned(arg, &index) || index > UINT8_MAX) {
-            return Error("screen index must be a number from 0 to 255, got '" + std::string(arg) + "'");
+            return Error("page index must be a number from 0 to 255, got '" + std::string(arg) + "'");
         }
         return Command(MakeSetScreen(static_cast<uint8_t>(index)));
     }
@@ -189,8 +189,8 @@ const char* ConsoleHelpText() {
     return "Console commands (sent to the dash, 3x each):\n"
            "  skin <name>   switch to the skin in <skins root>/<name> on the SD card\n"
            "  reload        rebuild the active skin from the SD card\n"
-           "  screen <n>    show screen n of the active skin (0-based)\n"
-           "  next | prev   show the next / previous screen\n"
+           "  page <n>      show page n of the active skin (0-based)\n"
+           "  next | prev   show the next / previous page\n"
            "  backlight on | off | <0-100>\n"
            "                switch the backlight (any level above 0 is on for now)\n"
            "  overlay show | hide | toggle\n"

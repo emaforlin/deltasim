@@ -135,26 +135,27 @@ void test_argless_verbs_reject_an_argument(void) {
     assert_error("prev x");
 }
 
-/* ── screen ──────────────────────────────────────────────────────────────── */
+/* ── page ────────────────────────────────────────────────────────────────── */
 
-void test_screen_index(void) {
-    PendingCommand zero = parse_ok("screen 0");
+void test_page_index(void) {
+    PendingCommand zero = parse_ok("page 0");
     TEST_ASSERT_EQUAL(SYS_CMD_SET_SCREEN, zero.cmd);
     TEST_ASSERT_EQUAL_size_t(1, zero.args.size());
     TEST_ASSERT_EQUAL_UINT8(0, zero.args[0]);
 
-    TEST_ASSERT_EQUAL_UINT8(255, parse_ok("screen 255").args[0]);
+    TEST_ASSERT_EQUAL_UINT8(255, parse_ok("page 255").args[0]);
 }
 
-void test_screen_rejects_bad_indices(void) {
-    assert_error("screen");
-    assert_error("screen 256");
-    assert_error("screen -1");
-    assert_error("screen +1");
-    assert_error("screen abc");
-    assert_error("screen 1x");
-    assert_error("screen 1 2");
-    assert_error("screen 99999999999999999999");
+void test_page_rejects_bad_indices(void) {
+    assert_error("page");
+    assert_error("page 256");
+    assert_error("page -1");
+    assert_error("page +1");
+    assert_error("page abc");
+    assert_error("page 1x");
+    assert_error("page 1 2");
+    assert_error("page 99999999999999999999");
+    assert_error("screen 1"); /* the old verb is gone */
 }
 
 /* ── backlight ───────────────────────────────────────────────────────────── */
@@ -218,7 +219,7 @@ void test_builders_match_the_parser(void) {
     } cases[] = {
         {MakeSetSkin("dark"), "skin dark"},
         {MakeReloadSkin(), "reload"},
-        {MakeSetScreen(3), "screen 3"},
+        {MakeSetScreen(3), "page 3"},
         {MakeCycleScreen(1), "next"},
         {MakeCycleScreen(-1), "prev"},
         {MakeSetBacklight(100), "backlight on"},
@@ -237,7 +238,7 @@ void test_builders_match_the_parser(void) {
 void test_describe_command(void) {
     TEST_ASSERT_EQUAL_STRING("SET_SKIN dark", DescribeCommand(parse_ok("skin dark")).c_str());
     TEST_ASSERT_EQUAL_STRING("RELOAD_SKIN", DescribeCommand(parse_ok("reload")).c_str());
-    TEST_ASSERT_EQUAL_STRING("SET_SCREEN 2", DescribeCommand(parse_ok("screen 2")).c_str());
+    TEST_ASSERT_EQUAL_STRING("SET_SCREEN 2", DescribeCommand(parse_ok("page 2")).c_str());
     TEST_ASSERT_EQUAL_STRING("CYCLE_SCREEN +1", DescribeCommand(parse_ok("next")).c_str());
     TEST_ASSERT_EQUAL_STRING("CYCLE_SCREEN -1", DescribeCommand(parse_ok("prev")).c_str());
     TEST_ASSERT_EQUAL_STRING("SET_BACKLIGHT 0%", DescribeCommand(parse_ok("backlight off")).c_str());
@@ -295,11 +296,11 @@ void test_reboot_round_trips(void) {
     TEST_ASSERT_EQUAL_UINT8(0, out.arg_len);
 }
 
-/* Scenario S7 from the host side: "skin dark" then "screen 1" typed back to
+/* Scenario S7 from the host side: "skin dark" then "page 1" typed back to
  * back get consecutive seqs and reach the dash in order. */
-void test_skin_then_screen_arrive_in_order(void) {
+void test_skin_then_page_arrive_in_order(void) {
     telemetry_command_t first = send_to_dash(parse_ok("skin dark"), 255);
-    telemetry_command_t second = send_to_dash(parse_ok("screen 1"), 0); /* seq wraps */
+    telemetry_command_t second = send_to_dash(parse_ok("page 1"), 0); /* seq wraps */
     TEST_ASSERT_EQUAL_UINT8(SYS_CMD_SET_SKIN, first.command);
     TEST_ASSERT_EQUAL_UINT8(SYS_CMD_SET_SCREEN, second.command);
     TEST_ASSERT_EQUAL_UINT8(1, second.args[0]);
@@ -318,8 +319,8 @@ int main(void) {
     RUN_TEST(test_reload_has_no_args);
     RUN_TEST(test_next_and_prev_cycle_by_one);
     RUN_TEST(test_argless_verbs_reject_an_argument);
-    RUN_TEST(test_screen_index);
-    RUN_TEST(test_screen_rejects_bad_indices);
+    RUN_TEST(test_page_index);
+    RUN_TEST(test_page_rejects_bad_indices);
     RUN_TEST(test_backlight_on_off_and_percent);
     RUN_TEST(test_backlight_rejects_bad_values);
     RUN_TEST(test_overlay_modes);
@@ -334,6 +335,6 @@ int main(void) {
     RUN_TEST(test_backlight_round_trips);
     RUN_TEST(test_overlay_round_trips);
     RUN_TEST(test_reboot_round_trips);
-    RUN_TEST(test_skin_then_screen_arrive_in_order);
+    RUN_TEST(test_skin_then_page_arrive_in_order);
     return UNITY_END();
 }

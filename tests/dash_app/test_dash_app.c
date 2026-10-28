@@ -106,9 +106,9 @@ const char *skin_switch_result_str(skin_switch_result_t result) {
 	return "result";
 }
 
-void skin_engine_show_screen(skin_engine_t *engine, uint8_t screen_index) {
-	record("show:%u", screen_index);
-	engine->active_page = screen_index;
+void skin_engine_show_page(skin_engine_t *engine, uint8_t page_index) {
+	record("show:%u", page_index);
+	engine->active_page = page_index;
 }
 
 int render_engine_refresh_all(render_engine_t *engine) {

@@ -324,7 +324,7 @@ void test_switch_from_nothing_then_a_to_b(void) {
  * showing another one. */
 void test_switch_resets_to_screen_zero(void) {
 	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_B));
-	skin_engine_show_screen(&engine, 1);
+	skin_engine_show_page(&engine, 1);
 	TEST_ASSERT_EQUAL_UINT8(1, engine.active_page);
 
 	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));

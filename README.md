@@ -157,7 +157,7 @@ it runs:
 | :--- | :--- | :--- |
 | `skin <name>` | `SET_SKIN` | Switch to the skin in `<skins root>/<name>` |
 | `reload` | `RELOAD_SKIN` | Rebuild the active skin from the SD card |
-| `screen <n>` | `SET_SCREEN` | Show page `n` of the active skin (0-based) |
+| `page <n>` | `SET_SCREEN` | Show page `n` of the active skin (0-based) |
 | `next` / `prev` | `CYCLE_SCREEN ±1` | Show the next / previous page |
 | `backlight on\|off\|<0-100>` | `SET_BACKLIGHT` | Switch the backlight (no dimming yet: any level above 0 is on) |
 | `overlay show\|hide\|toggle` | `DEBUG_OVERLAY` | The render debug overlay (debug firmware builds only) |
