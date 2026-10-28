@@ -97,6 +97,9 @@ TODO.md
 # Simulation's persisted boot skin (written by SET_SKIN, see skin_catalog.h)
 simulation/assets/.active
 simulation/assets/.active.tmpnul
+simulation/assets/**
+simulation/skins/**
+
 
 # ticket-analysis skill: run state, briefs, drafts and the pinned worktree
 .ticket-analysis/
