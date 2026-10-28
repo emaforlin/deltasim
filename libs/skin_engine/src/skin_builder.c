@@ -51,7 +51,7 @@ static void skin_bind_user_data(lv_obj_t *obj, void *cfg) {
 	lv_obj_add_event_cb(obj, lv_event_free_user_data_cb, LV_EVENT_DELETE, cfg);
 }
 
-void build_screen(const skin_screen_desc_t *desc, lv_obj_t *parent, uint16_t res_w, uint16_t res_h) {
+void build_screen(const skin_page_desc_t *desc, lv_obj_t *parent, uint16_t res_w, uint16_t res_h) {
 	lv_obj_set_size(parent, res_w, res_h);
 	lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_OFF);
 	lv_obj_set_style_pad_all(parent, 0, 0);

@@ -32,8 +32,8 @@ extern "C" {
  * Widget fields that are absent in the JSON are left at their zero-initialised
  * values; the caller should treat them as optional.
  *
- * Widget and screen counts are clamped to SKIN_MAX_WIDGETS_DESC and
- * SKIN_MAX_SCREENS_DESC respectively; excess entries are silently dropped.
+ * Widget and pages counts are clamped to SKIN_MAX_WIDGETS_DESC and
+ * SKIN_MAX_PAGES_DESC respectively; excess entries are silently dropped.
  *
  * @param json_str  NUL-terminated UTF-8 JSON text.
  * @param out       Pre-allocated descriptor. Valid only on success; on an

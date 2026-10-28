@@ -226,7 +226,7 @@ static esp_err_t parse_skin_json(const char *dir, skin_desc_t **out) {
 static esp_err_t load_assets_from_desc(skin_engine_t *engine, skin_desc_t *desc) {
 	esp_err_t asset_err = ESP_OK;
 	for (uint8_t si = 0; si < desc->screen_count && asset_err == ESP_OK; si++) {
-		const skin_screen_desc_t *sc = &desc->screens[si];
+		const skin_page_desc_t *sc = &desc->screens[si];
 		for (uint8_t wi = 0; wi < sc->widget_count && asset_err == ESP_OK; wi++) {
 			const skin_widget_desc_t *w = &sc->widgets[wi];
 			if (w->type == SKIN_WIDGET_TYPE_LABEL && w->label.font_id[0] != '\0') {
