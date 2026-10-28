@@ -95,7 +95,7 @@ class GuiApp {
     std::vector<ComPortInfo> m_ports;
     float m_label_width = 0.0f;
 
-    int m_screen_index = 0;     // the Screen # box
+    int m_page_index = 0;       // the Page # box
     std::string m_skin;         // the skin box; starts at the most recent skin
     bool m_ask_reboot = false;  // open the confirmation this frame
 

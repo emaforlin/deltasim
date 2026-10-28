@@ -4,9 +4,9 @@
  *
  * On Windows a COM port is exclusive, so while the exporter streams no other
  * process can reach the dash. The console is the host-side trigger for skin
- * and screen switching (docs/architecture/skin-switch.md):
+ * and page switching (docs/architecture/skin-switch.md):
  *
- *   skin <name>   SET_SKIN       screen <n>    SET_SCREEN
+ *   skin <name>   SET_SKIN       page <n>      SET_SCREEN
  *   reload        RELOAD_SKIN    next / prev   CYCLE_SCREEN +1 / -1
  *   backlight ... SET_BACKLIGHT  overlay ...   DEBUG_OVERLAY
  *   reboot        REBOOT
@@ -47,7 +47,7 @@ enum class OverlayMode : uint8_t {
 };
 
 /* Builders for every command the dash acts on. They only lay out the bytes;
- * range checks on user input (skin name length, screen index) are the
+ * range checks on user input (skin name length, page index) are the
  * parser's, and the GUI's. */
 PendingCommand MakeSetSkin(std::string_view name);
 PendingCommand MakeReloadSkin();

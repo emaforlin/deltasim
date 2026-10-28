@@ -167,17 +167,17 @@ void dash_app_dispatch(dash_app_t *app, const telemetry_command_t *cmd) {
 	case SYS_CMD_SET_SCREEN:
 		REQUIRE_ARGS(1);
 		if (cmd->args[0] >= skin->page_count) {
-			ESP_LOGW(TAG, "SET_SCREEN %u out of range (skin has %u screen(s))", cmd->args[0], skin->page_count);
+			ESP_LOGW(TAG, "SET_SCREEN %u out of range (skin has %u page(s))", cmd->args[0], skin->page_count);
 			break;
 		}
 		ESP_LOGI(TAG, "SET_SCREEN %u", cmd->args[0]);
-		skin_engine_show_screen(skin, cmd->args[0]);
+		skin_engine_show_page(skin, cmd->args[0]);
 		break;
 
 	case SYS_CMD_CYCLE_SCREEN: {
 		REQUIRE_ARGS(1);
 		if (skin->page_count == 0) {
-			ESP_LOGW(TAG, "CYCLE_SCREEN with no screens loaded");
+			ESP_LOGW(TAG, "CYCLE_SCREEN with no pages loaded");
 			break;
 		}
 		/* C's % keeps the sign of the dividend, so a negative delta needs the
@@ -189,7 +189,7 @@ void dash_app_dispatch(dash_app_t *app, const telemetry_command_t *cmd) {
 			next += count;
 		}
 		ESP_LOGI(TAG, "CYCLE_SCREEN %+d: %u -> %d", delta, skin->active_page, next);
-		skin_engine_show_screen(skin, (uint8_t)next);
+		skin_engine_show_page(skin, (uint8_t)next);
 		break;
 	}
 

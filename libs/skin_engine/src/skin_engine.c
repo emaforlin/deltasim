@@ -213,7 +213,7 @@ static esp_err_t parse_skin_json(const char *dir, skin_desc_t **out) {
 		return ESP_FAIL;
 	}
 
-	ESP_LOGI(TAG, "Parsed skin '%s': %u screen(s)", desc->name, desc->page_count);
+	ESP_LOGI(TAG, "Parsed skin '%s': %u page(s)", desc->name, desc->page_count);
 	*out = desc;
 	return ESP_OK;
 }
@@ -311,7 +311,7 @@ esp_err_t skin_engine_build_ui(skin_engine_t *engine) {
 		skin_engine_unload(engine);
 		return ESP_FAIL;
 	}
-	skin_engine_show_screen(engine, engine->active_page);
+	skin_engine_show_page(engine, engine->active_page);
 
 	free(engine->desc);
 	engine->desc = NULL;
@@ -550,12 +550,12 @@ const char *skin_switch_result_str(skin_switch_result_t result) {
 	return "?";
 }
 
-void skin_engine_show_screen(skin_engine_t *engine, uint8_t screen_index) {
-	if (!engine || screen_index >= engine->page_count) {
+void skin_engine_show_page(skin_engine_t *engine, uint8_t page_index) {
+	if (!engine || page_index >= engine->page_count) {
 		return;
 	}
-	lv_screen_load(engine->pages[screen_index]);
-	engine->active_page = screen_index;
+	lv_screen_load(engine->pages[page_index]);
+	engine->active_page = page_index;
 }
 
 const lv_image_dsc_t *skin_engine_get_image(skin_engine_t *engine, const char *path) {

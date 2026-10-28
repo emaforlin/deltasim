@@ -350,21 +350,21 @@ void GuiApp::DrawCommands() {
     ImGui::BeginDisabled(!running);
     const float spacing = ImGui::GetStyle().ItemSpacing.x;
 
-    // Screens: the two big buttons are the ones used mid-session.
+    // Pages: the two big buttons are the ones used mid-session.
     const float tall = ImGui::GetFrameHeight() * 1.6f;
     if (ImGui::Button("< Prev", ImVec2(ShareWidth(2), tall))) Send(MakeCycleScreen(-1));
     ImGui::SameLine();
     if (ImGui::Button("Next >", ImVec2(-FLT_MIN, tall))) Send(MakeCycleScreen(+1));
 
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Screen");
+    ImGui::TextUnformatted("Page");
     ImGui::SameLine(m_label_width);
     ImGui::SetNextItemWidth(-(ButtonWidth("Go") + spacing));
-    if (ImGui::InputInt("##screen", &m_screen_index)) {
-        m_screen_index = std::clamp(m_screen_index, 0, 255);
+    if (ImGui::InputInt("##page", &m_page_index)) {
+        m_page_index = std::clamp(m_page_index, 0, 255);
     }
     ImGui::SameLine();
-    if (ImGui::Button("Go")) Send(MakeSetScreen(static_cast<uint8_t>(m_screen_index)));
+    if (ImGui::Button("Go")) Send(MakeSetScreen(static_cast<uint8_t>(m_page_index)));
 
     // Skin: typed, or picked from the ones used before. The dash can't list
     // its skins (there is no way back from it), so these are the only hints.

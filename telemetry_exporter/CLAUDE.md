@@ -118,7 +118,7 @@ given car actually publishes.
 ### Console commands
 
 While it runs, the exporter reads stdin (`app/console/console_commands.{h,cpp}`):
-`skin <name>`, `reload`, `screen <n>`, `next`, `prev`, `backlight on|off|<0-100>`,
+`skin <name>`, `reload`, `page <n>`, `next`, `prev`, `backlight on|off|<0-100>`,
 `overlay show|hide|toggle`, `reboot`, `help`. The COM port is exclusive, so this
 is the only way to reach the dash while it streams. A reader thread parses lines
 into a queue; the main loop drains it into `ExporterSession::Send()` before each

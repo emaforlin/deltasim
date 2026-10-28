@@ -189,7 +189,7 @@ How the switch works: [architecture/skin-switch.md](../architecture/skin-switch.
 Setup: `tools/make_hwtest_skins.ps1 -Destination <sd>:\skins` writes `test_skin`,
 `dark` (valid, two pages, a 230 KB font and an image), `broken` (invalid JSON) and
 `halfbroken` (a missing font). Commands go through the exporter console (`skin <name>`,
-`reload`, `screen <n>`, `backlight off`) or the GUI. Below, `default` stands for
+`reload`, `page <n>`, `backlight off`) or the GUI. Below, `default` stands for
 whichever skin is active at the start.
 
 The dash logs on UART0, which is also its telemetry port: the exporter, its console and
@@ -207,7 +207,7 @@ stopwatch instead; say so in the report.
 | L4s-4  | `default` active                                 | `skin halfbroken`                          | Brief blackout, then `default` is back (rollback). Error logged. `.active` unchanged.                               |
 | L4s-5  | As L4s-4, SD card pulled mid-switch              | `skin halfbroken`                          | Rollback fails: error screen with a reason. After reinserting, `skin default` recovers.                             |
 | L4s-6  | `default` active                                 | `skin ../../etc`                           | Rejected by name validation. Nothing touched.                                                                       |
-| L4s-7  | `default` active, on page 2                      | `skin dark` and `screen 1` back to back    | Ends on `dark`, page 1.                                                                                             |
+| L4s-7  | `default` active, on page 2                      | `skin dark` and `page 1` back to back      | Ends on `dark`, page 1.                                                                                             |
 | L4s-8  | `dark` active                                    | `skin dark`                                | No-op, logged. No backlight flash.                                                                                  |
 | L4s-9  | `.active` names a skin deleted from the SD       | Boot                                       | Falls back to the configured default, then the first valid skin, then the error screen.                             |
 | L4s-10 | No SD card                                       | Boot                                       | Error screen "No SD card". Reinserting needs a reboot (no hot-mount).                                               |
