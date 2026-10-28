@@ -97,10 +97,10 @@ say why), `SKIP` (deliberately not run this session).
 | ---- | --------------------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | L1-1 | Default skin boots                      | `make sim`                                                          | SDL window opens at configured resolution, default skin renders, no LVGL/log errors                |
 | L1-2 | Synthetic drive cycle updates labels    | Watch for ~30s                                                      | RPM/speed/gear ramp and loop plausibly (idle → shift points → redline), no frozen values           |
-| L1-3 | Screen navigation                       | Trigger `next_screen_cb` (button/touch per skin)                    | Cycles through all screens in the skin, wraps back to screen 0                                     |
+| L1-3 | Page navigation                         | Trigger `next_screen_cb` (button/touch per skin)                    | Cycles through all pages in the skin, wraps back to page 0                                         |
 | L1-4 | Custom skin loads                       | `make sim SKIN=path/to/skin`                                        | Skin loads without falling back to defaults; malformed skin logs a clear error instead of crashing |
 | L1-5 | Render cache doesn't redundantly redraw | Inspect logs/CPU while values are static (e.g. neutral, stationary) | No repeated redraw of unchanged label text (per `render_engine`'s change-detection)                |
-| L1-6 | Skin reload hotkey (F5)                 | Edit the active skin's `skin.json`, press F5 in the window          | Edits appear; still on the same skin, screen 0 ([skin switching](../architecture/skin-switch.md))  |
+| L1-6 | Skin reload hotkey (F5)                 | Edit the active skin's `skin.json`, press F5 in the window          | Edits appear; still on the same skin, page 0 ([skin switching](../architecture/skin-switch.md))    |
 
 ### L2 — Simulation, real serial framing
 
@@ -160,7 +160,7 @@ conversions, so what's left here is what only a live sim can show.
 | L3i-3 | Variable table per car                | `telemetry_exporter --dump-vars` for a GT3 and for a Skip Barber       | Both list `RPM`/`Speed`/`Gear`/`FuelLevel`/`LFpressure`/`LFtempCM`/`LapDeltaToSessionBestLap`. `dcABS`/`dcTractionControl` appear only on the car that has them; on the other, `abs_level`/`tc_level` read 0 rather than garbage |
 | L3i-4 | Field mapping against the in-game HUD | Compare speed, gear, RPM, fuel, tyre pressures live                    | Speed in km/h (a value ~3.6× low means the m/s conversion was lost); neutral reads gear 0, reverse −1; pressures 20–35 psi (150–240 means the kPa conversion was lost)                                                           |
 | L3i-5 | Session identity                      | Load a known track/car                                                 | `track_name` / `car_model` match; `session_type` follows practice → qualify → race across the weekend without restarting the exporter                                                                                            |
-| L3i-6 | Fields iRacing doesn't publish        | Watch the electronics/tyres screens                                    | `brake_temp`, `tc_working`, `headlights_on`, sector times read as zero/false and stay there — never garbage, never stale values from another field                                                                               |
+| L3i-6 | Fields iRacing doesn't publish        | Watch the electronics/tyres pages                                      | `brake_temp`, `tc_working`, `headlights_on`, sector times read as zero/false and stay there — never garbage, never stale values from another field                                                                               |
 | L3i-7 | Garage / menu transitions             | Leave for the garage, pause, return to track                           | Exporter stays alive, logs one "Waiting for iRacing telemetry…" per transition rather than per frame, resumes on its own                                                                                                         |
 | L3i-8 | iRacing closed mid-run                | Close the sim while the exporter runs                                  | Frozen tick counter is detected (~5 s), mapping dropped; relaunching iRacing reconnects without restarting the exporter                                                                                                          |
 | L3i-9 | Recording captures a real session     | `telemetry_exporter --game iracing --record iracing.trec` for 2–3 laps | All five packet types (`0x01`–`0x05`) present in the file; replaying into `make sim` shows track, car, pressures and delta populated, none frozen at zero                                                                        |
@@ -174,8 +174,8 @@ via USB-UART to the Windows machine running the exporter, ACC session active.
 | ---- | ------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | L4-1 | Cold boot to dashboard                | Power on board with exporter already running                   | LCD boots, connects, and starts showing live telemetry within a few seconds                                                    |
 | L4-2 | Live values match in-game HUD         | Drive a few laps, compare LCD against ACC's own HUD            | RPM, gear, speed, fuel, temps all track correctly with no visible lag                                                          |
-| L4-3 | Screen navigation on hardware         | Use the physical button/touch (GT911) to cycle screens         | Same behavior as L1-3, confirmed on real touch/IO-expander hardware                                                            |
-| L4-4 | Electronics/tyres screens             | Navigate to any skin screens bound to electronics/tyres fields | ABS/TC levels, brake temps, tyre pressures/temps update live                                                                   |
+| L4-3 | Page navigation on hardware           | Use the physical button/touch (GT911) to cycle pages           | Same behavior as L1-3, confirmed on real touch/IO-expander hardware                                                            |
+| L4-4 | Electronics/tyres pages               | Navigate to any skin pages bound to electronics/tyres fields   | ABS/TC levels, brake temps, tyre pressures/temps update live                                                                   |
 | L4-5 | Cable disconnect/reconnect            | Unplug USB-UART mid-session, replug                            | Board doesn't crash/hang; telemetry resumes updating after reconnect (bounded by L2-8's known no-timeout caveat)               |
 | L4-6 | Exporter restart mid-session          | Restart the exporter process without touching the board        | Board recovers once exporter reconnects and resumes sending                                                                    |
 | L4-7 | Soak / long-session stability         | Run a 30–60 min continuous session (practice/race)             | No crash, no watchdog reset, no visible memory growth (heap stats via `idf.py monitor` if available), display stays responsive |
@@ -187,7 +187,7 @@ via USB-UART to the Windows machine running the exporter, ACC session active.
 How the switch works: [architecture/skin-switch.md](../architecture/skin-switch.md).
 
 Setup: `tools/make_hwtest_skins.ps1 -Destination <sd>:\skins` writes `test_skin`,
-`dark` (valid, two screens, a 230 KB font and an image), `broken` (invalid JSON) and
+`dark` (valid, two pages, a 230 KB font and an image), `broken` (invalid JSON) and
 `halfbroken` (a missing font). Commands go through the exporter console (`skin <name>`,
 `reload`, `screen <n>`, `backlight off`) or the GUI. Below, `default` stands for
 whichever skin is active at the start.
@@ -201,13 +201,13 @@ stopwatch instead; say so in the report.
 
 | ID     | Given                                            | When                                       | Expected result                                                                                                     |
 | ------ | ------------------------------------------------ | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| L4s-1  | `default` active, `dark` valid on SD             | `skin dark`                                | Backlight off, then on showing `dark`, screen 0, with current values. `dark` is persisted (`.active`).              |
+| L4s-1  | `default` active, `dark` valid on SD             | `skin dark`                                | Backlight off, then on showing `dark`, page 0, with current values. `dark` is persisted (`.active`).                |
 | L4s-2  | `default` active                                 | `skin nope` (no such dir)                  | Warning logged. `default` stays with no flicker. `.active` unchanged.                                               |
 | L4s-3  | `default` active                                 | `skin broken`                              | Same as L4s-2: rejected at staging.                                                                                 |
 | L4s-4  | `default` active                                 | `skin halfbroken`                          | Brief blackout, then `default` is back (rollback). Error logged. `.active` unchanged.                               |
 | L4s-5  | As L4s-4, SD card pulled mid-switch              | `skin halfbroken`                          | Rollback fails: error screen with a reason. After reinserting, `skin default` recovers.                             |
 | L4s-6  | `default` active                                 | `skin ../../etc`                           | Rejected by name validation. Nothing touched.                                                                       |
-| L4s-7  | `default` active, on screen 2                    | `skin dark` and `screen 1` back to back    | Ends on `dark`, screen 1.                                                                                           |
+| L4s-7  | `default` active, on page 2                      | `skin dark` and `screen 1` back to back    | Ends on `dark`, page 1.                                                                                             |
 | L4s-8  | `dark` active                                    | `skin dark`                                | No-op, logged. No backlight flash.                                                                                  |
 | L4s-9  | `.active` names a skin deleted from the SD       | Boot                                       | Falls back to the configured default, then the first valid skin, then the error screen.                             |
 | L4s-10 | No SD card                                       | Boot                                       | Error screen "No SD card". Reinserting needs a reboot (no hot-mount).                                               |

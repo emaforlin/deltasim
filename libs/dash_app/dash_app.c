@@ -181,7 +181,7 @@ void dash_app_dispatch(dash_app_t *app, const telemetry_command_t *cmd) {
 			break;
 		}
 		/* C's % keeps the sign of the dividend, so a negative delta needs the
-		 * extra wrap to land back inside [0, screen_count). */
+		 * extra wrap to land back inside [0, page_count). */
 		int count = skin->page_count;
 		int delta = (int8_t)cmd->args[0];
 		int next = ((int)skin->active_page + delta) % count;

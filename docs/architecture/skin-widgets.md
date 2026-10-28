@@ -21,7 +21,7 @@ A row of round LEDs bound to one telemetry value, typically `powertrain.rpm`.
              "on_time": 200, "off_time": 225 } }
 ```
 
-`simulation/assets/test_skin` has a screen with this strip and an 8-LED `left_to_right` one.
+`simulation/assets/test_skin` has a page with this strip and an 8-LED `left_to_right` one.
 
 ### Keys
 
@@ -76,13 +76,13 @@ For example, with 8 LEDs over 1000..8000 and the bands 1000 green / 5000 yellow 
 - The blink is driven by `render_engine_tick()`, which both render loops call after every
   telemetry poll. A strip whose last value is above `blink_above` therefore keeps blinking
   when packets stop.
-- A strip on a screen that is not shown is not updated. It picks the blink up again when its
-  screen comes back.
+- A strip on a page that is not shown is not updated. It picks the blink up again when its
+  page comes back.
 
 ### Validation
 
 `skin_json_parse()` rejects the whole skin with `SKIN_PARSE_ERR_INVALID_WIDGET`, and logs
-the screen index, the widget index and the field, when a strip has:
+the page index, the widget index and the field, when a strip has:
 
 - an unknown `fill_mode`;
 - a `leds` value that is not a list, or an entry in it that is not a `#AARRGGBB` color;
