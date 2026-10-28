@@ -30,7 +30,7 @@ extern "C" {
 /* ── Capacity constants ────────────────────────────────────────────────── */
 
 #define SKIN_MAX_ASSETS 16
-#define SKIN_MAX_SCREENS 4
+#define SKIN_MAX_PAGES 4
 #define SKIN_DIR_MAX 128 /**< Buffer size for a skin directory path, NUL included */
 
 /* ── Firmware asset runtime ────────────────────────────────────────────────
@@ -71,9 +71,9 @@ typedef struct {
 	render_engine_t *render;	/**< Borrowed; not owned           */
 	skin_engine_lock_ops_t lock; /**< Copied at init; empty = no lock */
 	char skin_dir[SKIN_DIR_MAX]; /**< e.g. /sdcard/skins/default    */
-	lv_obj_t *screens[SKIN_MAX_SCREENS];
-	uint8_t screen_count;
-	uint8_t active_screen;
+	lv_obj_t *pages[SKIN_MAX_PAGES];
+	uint8_t page_count;
+	uint8_t active_page;
 	skin_asset_runtime_t assets[SKIN_MAX_ASSETS];
 	uint8_t asset_count;
 	skin_desc_t *desc; /**< Parsed descriptor between load phases */
@@ -81,9 +81,9 @@ typedef struct {
 	bool fallback_active; /**< Error screen is up instead of a skin */
 
 	/* Built-in screen that needs no SD asset. Shown while a skin is being
-	 * swapped — LVGL must never be left with its active screen deleted — and
+	 * swapped — LVGL must never be left with its active page deleted — and
 	 * as the error screen when no skin can be loaded. Created on first use,
-	 * lives as long as the engine, and is never part of screens[], so
+	 * lives as long as the engine, and is never part of pages[], so
 	 * skin_engine_unload() never deletes it. */
 	lv_obj_t *placeholder;
 	lv_obj_t *placeholder_label;

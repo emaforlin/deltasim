@@ -388,27 +388,26 @@ int skin_json_parse(const char *json_str, skin_desc_t *out) {
 		}
 	}
 
-
 	/* pages array ── required */
 	const cJSON *jpages = cJSON_GetObjectItemCaseSensitive(root, "pages");
 	if (!cJSON_IsArray(jpages) || cJSON_GetArraySize(jpages) == 0) {
 		cJSON_Delete(root);
-		return SKIN_PARSE_ERR_NO_SCREEN;
+		return SKIN_PARSE_ERR_NO_PAGE;
 	}
 
-	int nscreens = cJSON_GetArraySize(jpages);
-	if (nscreens > SKIN_MAX_PAGES_DESC) {
-		nscreens = SKIN_MAX_PAGES_DESC;
+	int npages = cJSON_GetArraySize(jpages);
+	if (npages > SKIN_MAX_PAGES_DESC) {
+		npages = SKIN_MAX_PAGES_DESC;
 	}
 
-	out->screen_count = (uint8_t)nscreens;
+	out->page_count = (uint8_t)npages;
 
-	for (int si = 0; si < nscreens; si++) {
+	for (int si = 0; si < npages; si++) {
 		const cJSON *js = cJSON_GetArrayItem(jpages, si);
-		skin_page_desc_t *sc = &out->screens[si];
+		skin_page_desc_t *sc = &out->pages[si];
 		memset(sc, 0, sizeof(*sc));
 
-		/* Screen name */
+		/* Page name */
 		const cJSON *jsn = cJSON_GetObjectItemCaseSensitive(js, "name");
 		safe_strncpy(sc->name, (cJSON_IsString(jsn) ? jsn->valuestring : ""), sizeof(sc->name));
 

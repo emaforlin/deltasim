@@ -149,12 +149,12 @@ typedef struct {
 
 typedef struct {
 	uint8_t widget_count;
-	uint8_t screen_count;
+	uint8_t page_count;
 	uint16_t res_w;
 	uint16_t res_h;
 	uint32_t schema_version;
 	char name[SKIN_NAME_MAX];
-	skin_page_desc_t screens[SKIN_MAX_PAGES_DESC];
+	skin_page_desc_t pages[SKIN_MAX_PAGES_DESC];
 } skin_desc_t;
 
 /* ── Loaded asset entry (host-safe) ───────────────────────────────────────
