@@ -51,7 +51,7 @@ static void skin_bind_user_data(lv_obj_t *obj, void *cfg) {
 	lv_obj_add_event_cb(obj, lv_event_free_user_data_cb, LV_EVENT_DELETE, cfg);
 }
 
-void build_screen(const skin_page_desc_t *desc, lv_obj_t *parent, uint16_t res_w, uint16_t res_h) {
+void build_page(const skin_page_desc_t *desc, lv_obj_t *parent, uint16_t res_w, uint16_t res_h) {
 	lv_obj_set_size(parent, res_w, res_h);
 	lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_OFF);
 	lv_obj_set_style_pad_all(parent, 0, 0);
@@ -312,23 +312,24 @@ bool skin_builder_build_ui(skin_engine_t *engine, skin_desc_t *desc) {
 		return false;
 	}
 
-	engine->screen_count = desc->screen_count;
+	engine->page_count = desc->page_count;
 
-	for (uint8_t sc = 0; sc < desc->screen_count; sc++) {
+	for (uint8_t sc = 0; sc < desc->page_count; sc++) {
 		lv_obj_t *screen = lv_obj_create(NULL);
-		engine->screens[sc] = screen;
+		engine->pages[sc] = screen;
 
 		/* Name the screen before its widgets bind, so debug output can
 		 * attribute each binding to its owner. No-op unless the render
 		 * engine was built with debug instrumentation. */
-		render_engine_register_screen(engine->render, (render_target_t)screen, desc->screens[sc].name);
+		render_engine_register_screen(engine->render, (render_target_t)screen, desc->pages[sc].name);
 
-		// Build the screen
-		build_screen(&desc->screens[sc], screen, desc->res_w, desc->res_h);
+
+		// Build the page
+		build_page(&desc->pages[sc], screen, desc->res_w, desc->res_h);
 
 		// Build the widgets
-		for (uint8_t wd = 0; wd < desc->screens[sc].widget_count; wd++) {
-			build_widget(engine, &desc->screens[sc].widgets[wd], screen);
+		for (uint8_t wd = 0; wd < desc->pages[sc].widget_count; wd++) {
+			build_widget(engine, &desc->pages[sc].widgets[wd], screen);
 		}
 	}
 

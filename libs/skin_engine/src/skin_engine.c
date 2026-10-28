@@ -84,20 +84,20 @@ void skin_engine_unload(skin_engine_t *engine) {
 
 	/* 2. Delete the widgets. LV_EVENT_DELETE fires per object, so the configs
 	 * attached with skin_bind_user_data() are freed here rather than leaked.
-	 * Guarded on screen_count so the rollback path makes zero LVGL calls: the
-	 * caller only has to hold the LVGL lock when screens actually exist. */
-	for (uint8_t i = 0; i < engine->screen_count; i++) {
-		if (engine->screens[i]) {
-			lv_obj_delete(engine->screens[i]);
-			engine->screens[i] = NULL;
+	 * Guarded on page_count so the rollback path makes zero LVGL calls: the
+	 * caller only has to hold the LVGL lock when pages actually exist. */
+	for (uint8_t i = 0; i < engine->page_count; i++) {
+		if (engine->pages[i]) {
+			lv_obj_delete(engine->pages[i]);
+			engine->pages[i] = NULL;
 		}
 	}
 
 	/* 3. Release the assets, now that no widget references them. */
 	release_assets(engine);
 
-	engine->active_screen = 0;
-	engine->screen_count = 0;
+	engine->active_page = 0;
+	engine->page_count = 0;
 	engine->loaded = false;
 	if (engine->desc) {
 		free(engine->desc);
@@ -107,7 +107,7 @@ void skin_engine_unload(skin_engine_t *engine) {
 	/* fallback_active is cleared here so that a subsequent load starts from a
 	 * clean state; skin_engine_show_error() sets it when the built-in error
 	 * screen replaces the skin. The placeholder itself is not deleted — it is
-	 * not in screens[] and outlives every skin. */
+	 * not in pages[] and outlives every skin. */
 	engine->fallback_active = false;
 	ESP_LOGI(TAG, "Engine unloaded; all assets freed");
 }
@@ -213,7 +213,7 @@ static esp_err_t parse_skin_json(const char *dir, skin_desc_t **out) {
 		return ESP_FAIL;
 	}
 
-	ESP_LOGI(TAG, "Parsed skin '%s': %u screen(s)", desc->name, desc->screen_count);
+	ESP_LOGI(TAG, "Parsed skin '%s': %u screen(s)", desc->name, desc->page_count);
 	*out = desc;
 	return ESP_OK;
 }
@@ -225,8 +225,8 @@ static esp_err_t parse_skin_json(const char *dir, skin_desc_t **out) {
  * assets had been loaded so far. */
 static esp_err_t load_assets_from_desc(skin_engine_t *engine, skin_desc_t *desc) {
 	esp_err_t asset_err = ESP_OK;
-	for (uint8_t si = 0; si < desc->screen_count && asset_err == ESP_OK; si++) {
-		const skin_page_desc_t *sc = &desc->screens[si];
+	for (uint8_t si = 0; si < desc->page_count && asset_err == ESP_OK; si++) {
+		const skin_page_desc_t *sc = &desc->pages[si];
 		for (uint8_t wi = 0; wi < sc->widget_count && asset_err == ESP_OK; wi++) {
 			const skin_widget_desc_t *w = &sc->widgets[wi];
 			if (w->type == SKIN_WIDGET_TYPE_LABEL && w->label.font_id[0] != '\0') {
@@ -311,7 +311,7 @@ esp_err_t skin_engine_build_ui(skin_engine_t *engine) {
 		skin_engine_unload(engine);
 		return ESP_FAIL;
 	}
-	skin_engine_show_screen(engine, engine->active_screen);
+	skin_engine_show_screen(engine, engine->active_page);
 
 	free(engine->desc);
 	engine->desc = NULL;
@@ -551,11 +551,11 @@ const char *skin_switch_result_str(skin_switch_result_t result) {
 }
 
 void skin_engine_show_screen(skin_engine_t *engine, uint8_t screen_index) {
-	if (!engine || screen_index >= engine->screen_count) {
+	if (!engine || screen_index >= engine->page_count) {
 		return;
 	}
-	lv_screen_load(engine->screens[screen_index]);
-	engine->active_screen = screen_index;
+	lv_screen_load(engine->pages[screen_index]);
+	engine->active_page = screen_index;
 }
 
 const lv_image_dsc_t *skin_engine_get_image(skin_engine_t *engine, const char *path) {
