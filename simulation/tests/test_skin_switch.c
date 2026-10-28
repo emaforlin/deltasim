@@ -6,7 +6,7 @@
  * tests/ is LVGL-free by design, so this lives in the simulation build:
  * a headless display (no SDL), the real skin_engine, render_engine and
  * telemetry libraries, and throwaway skins built in the working directory
- * from the fonts and image of simulation/assets/test_skin.
+ * from the fonts and image of simulation/skins/test_skin.
  *
  * Leaks (NFR-2) are counted by wrapping malloc/calloc/realloc/free at link
  * time (-Wl,--wrap, see simulation/CMakeLists.txt). LVGL is configured with
@@ -34,7 +34,7 @@
 #endif
 
 #ifndef TEST_ASSETS_DIR
-#error "TEST_ASSETS_DIR must point at simulation/assets/test_skin"
+#error "TEST_ASSETS_DIR must point at simulation/skins/test_skin"
 #endif
 
 #define ROOT "skin_switch_fixture"
