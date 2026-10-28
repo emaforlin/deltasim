@@ -20,7 +20,7 @@ extern "C" {
 
 /* ── Capacity constants ────────────────────────────────────────────────── */
 
-#define SKIN_MAX_SCREENS_DESC 4
+#define SKIN_MAX_PAGES_DESC 4
 #define SKIN_MAX_WIDGETS_DESC 64
 #define SKIN_ASSET_PATH_MAX 64
 #define SKIN_BINDING_KEY_MAX 64
@@ -136,14 +136,14 @@ typedef struct {
 	};
 } skin_widget_desc_t;
 
-/* ── Screen descriptor ─────────────────────────────────────────── */
+/* ── Page descriptor ─────────────────────────────────────────── */
 
 typedef struct {
 	char name[SKIN_NAME_MAX];
 	skin_color_t bg_color;
 	uint8_t widget_count;
 	skin_widget_desc_t widgets[SKIN_MAX_WIDGETS_DESC];
-} skin_screen_desc_t;
+} skin_page_desc_t;
 
 /* ── Top-level skin descriptor ────────────────────────────────────*/
 
@@ -154,7 +154,7 @@ typedef struct {
 	uint16_t res_h;
 	uint32_t schema_version;
 	char name[SKIN_NAME_MAX];
-	skin_screen_desc_t screens[SKIN_MAX_SCREENS_DESC];
+	skin_page_desc_t screens[SKIN_MAX_PAGES_DESC];
 } skin_desc_t;
 
 /* ── Loaded asset entry (host-safe) ───────────────────────────────────────
