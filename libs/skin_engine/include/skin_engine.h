@@ -81,7 +81,7 @@ typedef struct {
 	bool fallback_active; /**< Error screen is up instead of a skin */
 
 	/* Built-in screen that needs no SD asset. Shown while a skin is being
-	 * swapped — LVGL must never be left with its active page deleted — and
+	 * swapped — LVGL must never be left with its active screen deleted — and
 	 * as the error screen when no skin can be loaded. Created on first use,
 	 * lives as long as the engine, and is never part of pages[], so
 	 * skin_engine_unload() never deletes it. */
