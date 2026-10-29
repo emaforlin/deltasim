@@ -38,6 +38,9 @@ CONFIG_ESPTOOLPY_MONITOR_BAUD=115200
 # LVGL Configuration
 # Disable Kconfig to use lv_conf.h instead
 CONFIG_LV_CONF_SKIP=n
+# Examples and demos: the firmware calls neither
+CONFIG_LV_BUILD_EXAMPLES=n
+CONFIG_LV_BUILD_DEMOS=n
 
 # ESP LCD Configuration
 CONFIG_LCD_RGB_ISR_IRAM_SAFE=y
