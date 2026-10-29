@@ -91,7 +91,7 @@ make sim SERIAL=/dev/pts/3   # serial telemetry mode
 `make config DEBUG_RENDER=1` (or `cmake --preset sim -DRENDER_ENGINE_DEBUG=ON`)
 builds the render engine's binding instrumentation in.
 
-Skins are the sub-directories of the skins root (`simulation/assets` by default).
+Skins are the sub-directories of the skins root (`simulation/skins` by default).
 The simulation boots the skin named in `<root>/.active`, then `test_skin`, then
 the first skin found. A `SET_SKIN <name>` system command switches skins at
 runtime and records the choice in `.active`. Press **F5** in the window to reload

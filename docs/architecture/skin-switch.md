@@ -104,10 +104,10 @@ sequenceDiagram
     `CONFIG_SKIN_ENGINE_DEFAULT_SKIN` (`test_skin`). `prepare` runs before LCD init, so the
     SD reads happen in the safe window (see [LCD boot investigation](../investigations/lcd-boot-investigation.md));
     `finish` runs after `lvgl_port_init()`. The LCD and LVGL bring-up stay in `app_main`, between the two.
-  - Simulation: `--skins-root <dir>`. `make sim` passes `simulation/assets`; the binary alone defaults to `./assets`, relative to the working directory. `--skin <dir>` boots
+  - Simulation: `--skins-root <dir>`. `make sim` passes `simulation/skins`; the binary alone defaults to `./skins`, relative to the working directory. `--skin <dir>` boots
     that directory, makes its parent the root and ignores `.active`. A `--skins-root` too long
     for `SKIN_DIR_MAX` is logged and ignored: the root becomes `--skin`'s parent, else
-    `./assets`. It calls `prepare` and `finish`
+    `./skins`. It calls `prepare` and `finish`
     back to back. F5 sends `RELOAD_SKIN` through the same dispatch.
   - Error screens, all produced in `libs/dash_app/dash_app.c`:
 

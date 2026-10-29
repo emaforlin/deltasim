@@ -31,7 +31,7 @@ static void toggle_overlay_cb(lv_event_t *e) {
 #define SIM_LOGE(fmt, ...) fprintf(stderr, "[E][" LOG_TAG "] " fmt "\n", ##__VA_ARGS__)
 #define STATS_INTERVAL_MS 5000
 #define SIM_TICK_US 10000
-#define DEFAULT_SKINS_ROOT "./assets"
+#define DEFAULT_SKINS_ROOT "./skins"
 #define DEFAULT_SKIN "test_skin"
 
 static uint64_t now_ms(void) {
@@ -65,7 +65,7 @@ static int reload_hotkey_watch(void *userdata, SDL_Event *event) {
 	return 0;
 }
 
-/* Directory part of @p path, into @p out: "./assets/test_skin" -> "./assets".
+/* Directory part of @p path, into @p out: "./skins/test_skin" -> "./skins".
  * Trailing slashes on @p path are ignored; a bare name yields ".".
  * Caller guarantees @p path fits in @p out_len. */
 static void parent_dir(const char *path, char *out, size_t out_len) {

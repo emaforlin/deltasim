@@ -21,8 +21,6 @@ A row of round LEDs bound to one telemetry value, typically `powertrain.rpm`.
              "on_time": 200, "off_time": 225 } }
 ```
 
-`simulation/assets/test_skin` has a page with this strip and an 8-LED `left_to_right` one.
-
 ### Keys
 
 | Key | Default | Meaning |
