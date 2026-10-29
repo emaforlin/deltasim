@@ -94,12 +94,10 @@ Desktop.ini
 TODO.md
 *.env
 
-# Simulation's persisted boot skin (written by SET_SKIN, see skin_catalog.h)
-simulation/assets/.active
-simulation/assets/.active.tmpnul
+# Simulation skins root: local only, including the .active written by SET_SKIN
+# (see skin_catalog.h). test_skin_switch's fixtures live in simulation/tests/fixtures.
 simulation/assets/**
 simulation/skins/**
-
 
 # ticket-analysis skill: run state, briefs, drafts and the pinned worktree
 .ticket-analysis/

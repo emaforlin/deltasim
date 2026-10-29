@@ -249,7 +249,7 @@ if(ENABLE_TESTING)
     add_executable(test_skin_switch tests/test_skin_switch.c)
     target_compile_definitions(test_skin_switch PRIVATE
         LV_CONF_INCLUDE_SIMPLE
-        TEST_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/skins/test_skin"
+        TEST_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/test_skin"
     )
     target_include_directories(test_skin_switch PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_link_libraries(test_skin_switch PRIVATE

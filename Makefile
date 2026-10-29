@@ -38,14 +38,14 @@ distclean:
 	cmake -E rm -rf build/sim
 
 # Run the simulation
-#   make sim                          — boot skin from simulation/assets (.active, else test_skin)
+#   make sim                          — boot skin from simulation/skins (.active, else test_skin)
 #   make sim SKIN=path/to/skin        — boot this skin directory (its parent is the skins root)
 #   make sim SKINS_ROOT=path/to/skins — use another skins root
 #   make sim SERIAL=/dev/pts/3        — serial telemetry mode
 #   make sim TRACE=1                  — log every binding update (needs DEBUG_RENDER build)
 #   make sim OVERLAY=1                — show the on-screen binding overlay
 #   F5 in the window reloads the current skin from disk.
-SKINS_ROOT ?= simulation/assets
+SKINS_ROOT ?= simulation/skins
 
 sim:
 	./build/sim/bin/simulation_main $(if $(SKIN),--skin $(SKIN),--skins-root $(SKINS_ROOT)) \
