@@ -228,6 +228,8 @@ Available binding keys are defined in the `binding_table[]` array in `render_for
 
 ## Reference: existing widget types
 
+The keys each type accepts are in [skin-widgets.md](../architecture/skin-widgets.md). A new type gets its section there too.
+
 | Type | Static/Dynamic | Config struct | Callback | Key features |
 |------|:-:|---|---|---|
 | `rect` | Static | none | none | Background + border styling |
