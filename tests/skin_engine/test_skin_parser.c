@@ -492,7 +492,7 @@ void test_parse_indicator_threshold_mode(void) {
 	const char *json = "{\"schema_version\":1,\"name\":\"s\",\"resolution\":[1024,600],"
 					   "\"pages\":[{\"name\":\"m\",\"bg_color\":\"#000000FF\","
 					   "\"widgets\":[{\"type\":\"indicator\",\"x\":10,\"y\":20,\"w\":30,\"h\":30,"
-					   "\"binding\":\"powertrain.gear\",\"bit_mask\":0,\"threshold_on\":1,"
+					   "\"binding\":\"powertrain.gear\",\"bitmask\":0,\"threshold_on\":1,"
 					   "\"color_on\":\"#00FF00FF\",\"color_off\":\"#FF0000FF\","
 					   "\"blink_when_on\":1}]}]}";
 
@@ -522,7 +522,7 @@ void test_parse_indicator_bitmask_mode(void) {
 	const char *json = "{\"schema_version\":1,\"name\":\"s\",\"resolution\":[1024,600],"
 					   "\"pages\":[{\"name\":\"m\",\"bg_color\":\"#FF000000\","
 					   "\"widgets\":[{\"type\":\"indicator\",\"x\":0,\"y\":0,\"w\":20,\"h\":20,"
-					   "\"binding\":\"electronics.flags\",\"bit_mask\":4,\"threshold_on\":99,"
+					   "\"binding\":\"electronics.flags\",\"bitmask\":4,\"threshold_on\":99,"
 					   "\"color_on\":\"#FF00FF00\",\"color_off\":\"#FF333333\"}]}]}";
 
 	skin_desc_t desc;
