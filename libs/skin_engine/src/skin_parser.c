@@ -365,12 +365,12 @@ int skin_json_parse(const char *json_str, skin_desc_t *out) {
 	}
 
 	cJSON *sver = cJSON_GetObjectItemCaseSensitive(root, "schema_version");
-	if (!cJSON_IsNumber(sver) || (int)sver->valuedouble != 1) {
+	if (!cJSON_IsNumber(sver) || (int)sver->valuedouble != SKIN_SCHEMA_VERSION) {
 		cJSON_Delete(root);
 		return SKIN_PARSE_ERR_VERSION;
 	}
 
-	out->schema_version = 1;
+	out->schema_version = SKIN_SCHEMA_VERSION;
 
 	/* Top Level metadata */
 	const cJSON *jname = cJSON_GetObjectItemCaseSensitive(root, "name");
