@@ -78,17 +78,25 @@ void build_label_widget(skin_engine_t *engine, const skin_widget_desc_t *desc, l
 	lv_label_set_text(parent, desc->label.static_text);
 }
 
+/* The rect's shape, shared by rect and indicator: fill, border and radius
+ * replace the LVGL theme's, and the padding and scrollbar go. */
+static void apply_rect_style(lv_obj_t *obj, skin_color_t bg_color, lv_opa_t bg_opa, skin_color_t border_color,
+							 uint8_t border_width, uint8_t border_radius) {
+	lv_obj_set_scrollbar_mode(obj, LV_SCROLLBAR_MODE_OFF);
+	lv_obj_set_style_pad_all(obj, 0, 0);
+	lv_obj_set_style_bg_color(obj, skin_color_to_lv(bg_color), 0);
+	lv_obj_set_style_bg_opa(obj, bg_opa, 0);
+
+	lv_obj_set_style_border_color(obj, skin_color_to_lv(border_color), 0);
+	lv_obj_set_style_border_opa(obj, border_color.a, 0);
+
+	lv_obj_set_style_border_width(obj, border_width, 0);
+	lv_obj_set_style_radius(obj, border_radius, 0);
+}
+
 void build_rect_widget(const skin_widget_desc_t *desc, lv_obj_t *parent) {
-	lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_OFF);
-	lv_obj_set_style_pad_all(parent, 0, 0);
-	lv_obj_set_style_bg_color(parent, skin_color_to_lv(desc->rect.bg_color), 0);
-	lv_obj_set_style_bg_opa(parent, desc->rect.bg_color.a, 0);
-
-	lv_obj_set_style_border_color(parent, skin_color_to_lv(desc->rect.border_color), 0);
-	lv_obj_set_style_border_opa(parent, desc->rect.border_color.a, 0);
-
-	lv_obj_set_style_border_width(parent, desc->rect.border_width, 0);
-	lv_obj_set_style_radius(parent, desc->rect.border_radius, 0);
+	apply_rect_style(parent, desc->rect.bg_color, desc->rect.bg_color.a, desc->rect.border_color,
+					 desc->rect.border_width, desc->rect.border_radius);
 }
 
 void build_image_widget(skin_engine_t *engine, const skin_widget_desc_t *desc, lv_obj_t *parent) {
@@ -142,8 +150,9 @@ void build_bar_widget(skin_engine_t *engine, const skin_widget_desc_t *desc, lv_
 }
 
 void build_indicator_widget(skin_engine_t *engine, const skin_widget_desc_t *desc, lv_obj_t *obj) {
-	lv_obj_set_style_bg_color(obj, skin_color_to_lv(desc->indicator.color_off), LV_PART_MAIN);
-	lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_MAIN);
+	/* render_cb_indicator() switches only the fill color, so it stays opaque. */
+	apply_rect_style(obj, desc->indicator.color_off, LV_OPA_COVER, desc->indicator.border_color,
+					 desc->indicator.border_width, desc->indicator.border_radius);
 
 	indicator_config_t *cfg = (indicator_config_t *)lv_malloc(sizeof(indicator_config_t));
 	if (cfg) {
@@ -163,8 +172,8 @@ void build_indicator_widget(skin_engine_t *engine, const skin_widget_desc_t *des
 		if (entry) {
 			render_engine_bind(engine->render, (render_target_t)obj, entry->packet_type, entry->formatter,
 							   (const void *)(size_t)entry->field_offset, render_cb_indicator, entry->key);
-			ESP_LOGI("skin_builder", "Bound indicator to '%s' (pkt=0x%02X, mask=0x%02X)",
-					 desc->indicator.binding, entry->packet_type, desc->indicator.bit_mask);
+			ESP_LOGI("skin_builder", "Bound indicator to '%s' (pkt=0x%02X, mask=0x%02X)", desc->indicator.binding,
+					 entry->packet_type, desc->indicator.bit_mask);
 		} else {
 			ESP_LOGW("skin_builder", "Unknown binding key: '%s'", desc->indicator.binding);
 		}
@@ -247,12 +256,12 @@ void build_led_strip_widget(skin_engine_t *engine, const skin_widget_desc_t *des
 		if (entry) {
 			render_engine_bind(engine->render, (render_target_t)obj, entry->packet_type, entry->formatter,
 							   (const void *)(size_t)entry->field_offset, render_cb_led_strip, entry->key);
-			ESP_LOGI("skin_builder", "Bound LED strip to '%s' (pkt=0x%02X)", desc->led_strip.binding, entry->packet_type);
+			ESP_LOGI("skin_builder", "Bound LED strip to '%s' (pkt=0x%02X)", desc->led_strip.binding,
+					 entry->packet_type);
 		} else {
 			ESP_LOGW("skin_builder", "Unknown binding key: '%s'", desc->led_strip.binding);
 		}
 	}
-
 }
 
 void build_widget(skin_engine_t *engine, const skin_widget_desc_t *desc, lv_obj_t *parent) {

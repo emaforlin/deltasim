@@ -100,12 +100,16 @@ typedef struct {
 			} thresholds[8];
 		} bar;
 
-		/** Fields specifics to type == SKIN_WIDGET_TYPE_INDICATOR */
+		/** Fields specifics to type == SKIN_WIDGET_TYPE_INDICATOR: a rect whose
+		 * fill switches between color_off and color_on. */
 		struct {
 			char binding[64];
 			uint8_t bit_mask;	/* >0: ON when (value & bit_mask) != 0 */
 			float threshold_on; /* bit_mask==0: ON when value >= threshold_on */
 			skin_color_t color_on, color_off;
+			skin_color_t border_color;
+			uint8_t border_width;
+			uint8_t border_radius;
 		} indicator;
 
 		/** Fields specifics to type == SKIN_WIDGET_TYPE_LED_STRIP. The colors

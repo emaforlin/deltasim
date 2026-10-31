@@ -335,6 +335,11 @@ static int parse_widget(const cJSON *jw, skin_widget_desc_t *w, int si, int wi) 
 		w->indicator.color_off = parse_color_field(jw, "color_off");
 		w->indicator.color_on = parse_color_field(jw, "color_on");
 
+		/* The rect's border keys */
+		w->indicator.border_color = parse_color_field(jw, "border_color");
+		w->indicator.border_width = (uint8_t)parse_field_int(jw, "border_width", 0);
+		w->indicator.border_radius = (uint8_t)parse_field_int(jw, "radius", 0);
+
 		int mask = parse_field_int(jw, "bit_mask", 0);
 		if (mask > 0) {
 			w->indicator.bit_mask = (uint8_t)mask;

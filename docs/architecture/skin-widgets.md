@@ -54,9 +54,10 @@ is in [skin-switch.md](skin-switch.md); how to add a new widget type is in
 
 Colors are **`#RRGGBBAA`** strings: `#000000FF` is opaque black, `#FF000080` is red at 50 %.
 
-- The alpha is honoured by `rect` (fill and border), `label` (text), the `bar` background
-  and the page background. `indicator`, the `bar` fill and every `led_strip` color are
-  drawn opaque: their alpha is ignored. Use `opacity` to fade those.
+- The alpha is honoured by `rect` (fill and border), the `indicator` border, `label`
+  (text), the `bar` background and the page background. The `indicator` fill colors, the
+  `bar` fill and every `led_strip` color are drawn opaque: their alpha is ignored. Use
+  `opacity` to fade those.
 - **A missing or invalid color** in the keys below is not an error. It decodes to
   `#FF000000`, red with alpha 0: invisible where the alpha is honoured, solid red where it
   is not (`indicator` colors, `bar` thresholds, `led_strip` `bg_color_off` and
@@ -215,7 +216,8 @@ the fill keeps the LVGL theme's color.
 
 ## `indicator`
 
-A block that switches between two colors: on a bit of a bitmask, or on a threshold.
+A [`rect`](#rect) whose fill switches between two colors: on a bit of a bitmask, or on a
+threshold.
 
 ```jsonc
 {
@@ -225,6 +227,9 @@ A block that switches between two colors: on a bit of a bitmask, or on a thresho
   "bit_mask": 4,                // TELEM_FLAG_PIT_LIMITER
   "color_on": "#3B82F6FF",
   "color_off": "#222222FF",
+  "border_color": "#FFFFFFFF",
+  "border_width": 2,
+  "radius": 8,
 }
 ```
 
@@ -235,13 +240,19 @@ A block that switches between two colors: on a bit of a bitmask, or on a thresho
 | `threshold_on` | 0       | With `bit_mask` 0 or absent: **threshold mode**, on when `value >= threshold_on`. Ignored in bitmask mode.     |
 | `color_on`     | see [Colors](#colors) | Color when on. Its alpha is ignored.                                                            |
 | `color_off`    | see [Colors](#colors) | Color when off, and before the first value. Its alpha is ignored.                               |
+| `border_color` | see [Colors](#colors) | Border, as in `rect`; its alpha is honoured.                                                    |
+| `border_width` | 0       | Border width in pixels, 0 to 255, as in `rect`.                                                                |
+| `radius`       | 0       | Corner radius in pixels, 0 to 255, as in `rect`. Half of `w` and `h` on a square gives a round light.          |
 
 - A `bit_mask` with several bits set is on when **any** of them is set: `24` (8 + 16) is on
   while ABS or TC is working.
 - In bitmask mode the value is cut to its low byte. `bit_mask` is too: 256 becomes 0, and
   the indicator then is always on (threshold mode at 0).
 - In threshold mode with no `threshold_on`, any value of 0 or more is on.
-- The block keeps the LVGL theme's border and corner radius.
+- The shape is the `rect`'s: without `border_width` and `radius` it is a plain, square
+  block. Only the fill color changes with the value.
+- Before these keys existed the block showed the LVGL theme's border and rounded
+  corners; an older skin now shows a square block without a border.
 
 ## `led_strip`
 
