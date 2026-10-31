@@ -46,12 +46,12 @@ typedef enum {
 
 /* ── Color ─────────────────────────────────────────────────────────────── */
 
-/** ARGB colour decoded from a "#AARRGGBB" hex string. */
+/** RGBA colour decoded from a "#RRGGBBAA" hex string. */
 typedef struct {
-	uint8_t a; /**< Alpha: 0 = transparent, 255 = opaque */
 	uint8_t r;
 	uint8_t g;
 	uint8_t b;
+	uint8_t a; /**< Alpha: 0 = transparent, 255 = opaque */
 } skin_color_t;
 
 /* ── Widget descriptor ─────────────────────────────────────────── */
