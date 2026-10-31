@@ -20,8 +20,7 @@ bool skin_color_parse(const char *hex, skin_color_t *out) {
 	/* Reject non-hex characters before calling strtoul */
 	for (size_t i = 0; i < 8; i++) {
 		char c = digits[i];
-		if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
-			  (c >= 'A' && c <= 'F'))) {
+		if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) {
 			return false;
 		}
 	}
@@ -32,9 +31,9 @@ bool skin_color_parse(const char *hex, skin_color_t *out) {
 		return false;
 	}
 
-	out->a = (uint8_t)((val >> 24) & 0xFFU);
-	out->r = (uint8_t)((val >> 16) & 0xFFU);
-	out->g = (uint8_t)((val >> 8) & 0xFFU);
-	out->b = (uint8_t)((val >> 0) & 0xFFU);
+	out->r = (uint8_t)((val >> 24) & 0xFFU);
+	out->g = (uint8_t)((val >> 16) & 0xFFU);
+	out->b = (uint8_t)((val >> 8) & 0xFFU);
+	out->a = (uint8_t)((val >> 0) & 0xFFU);
 	return true;
 }
