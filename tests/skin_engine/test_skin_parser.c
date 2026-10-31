@@ -548,6 +548,28 @@ void test_parse_indicator_defaults(void) {
 	TEST_ASSERT_EQUAL_STRING("", w->indicator.binding);
 	TEST_ASSERT_EQUAL_UINT8(0, w->indicator.bit_mask);
 	TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, w->indicator.threshold_on);
+	TEST_ASSERT_EQUAL_UINT8(0, w->indicator.border_width);
+	TEST_ASSERT_EQUAL_UINT8(0, w->indicator.border_radius);
+	TEST_ASSERT_EQUAL_UINT8(0x00, w->indicator.border_color.a);
+}
+
+void test_parse_indicator_rect_keys(void) {
+	const char *json = "{\"schema_version\":1,\"name\":\"s\",\"resolution\":[1024,600],"
+					   "\"pages\":[{\"name\":\"m\",\"bg_color\":\"#000000FF\","
+					   "\"widgets\":[{\"type\":\"indicator\",\"x\":0,\"y\":0,\"w\":40,\"h\":40,"
+					   "\"border_color\":\"#3B82F6FF\",\"border_width\":2,\"radius\":20}]}]}";
+
+	skin_desc_t desc;
+	TEST_ASSERT_EQUAL_INT(SKIN_PARSE_OK, skin_json_parse(json, &desc));
+
+	const skin_widget_desc_t *w = &desc.pages[0].widgets[0];
+	TEST_ASSERT_EQUAL_INT(SKIN_WIDGET_TYPE_INDICATOR, w->type);
+	TEST_ASSERT_EQUAL_UINT8(0x3B, w->indicator.border_color.r);
+	TEST_ASSERT_EQUAL_UINT8(0x82, w->indicator.border_color.g);
+	TEST_ASSERT_EQUAL_UINT8(0xF6, w->indicator.border_color.b);
+	TEST_ASSERT_EQUAL_UINT8(0xFF, w->indicator.border_color.a);
+	TEST_ASSERT_EQUAL_UINT8(2, w->indicator.border_width);
+	TEST_ASSERT_EQUAL_UINT8(20, w->indicator.border_radius);
 }
 
 /* ── Tests: led_strip widget ─────────────────────────────────────────── */
@@ -1021,6 +1043,7 @@ int main(void) {
 	RUN_TEST(test_parse_indicator_threshold_mode);
 	RUN_TEST(test_parse_indicator_bitmask_mode);
 	RUN_TEST(test_parse_indicator_defaults);
+	RUN_TEST(test_parse_indicator_rect_keys);
 
 	/* LED strip */
 	RUN_TEST(test_parse_led_strip_full);
