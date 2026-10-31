@@ -340,7 +340,7 @@ static int parse_widget(const cJSON *jw, skin_widget_desc_t *w, int si, int wi) 
 		w->indicator.border_width = (uint8_t)parse_field_int(jw, "border_width", 0);
 		w->indicator.border_radius = (uint8_t)parse_field_int(jw, "radius", 0);
 
-		int mask = parse_field_int(jw, "bit_mask", 0);
+		int mask = parse_field_int(jw, "bitmask", 0);
 		if (mask > 0) {
 			w->indicator.bit_mask = (uint8_t)mask;
 			w->indicator.threshold_on = 0.0f;
