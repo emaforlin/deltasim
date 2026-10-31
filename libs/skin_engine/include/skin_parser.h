@@ -24,10 +24,16 @@ extern "C" {
 #define SKIN_PARSE_ERR_NO_PAGE (-4)
 #define SKIN_PARSE_ERR_INVALID_WIDGET (-5)
 
+/* ── Schema ───────────────────────────────────────────────────────────── */
+
+/* The only schema_version this parser understands. Bump it when the skin.json
+ * format changes in a way the parser handles differently. */
+#define SKIN_SCHEMA_VERSION 1
+
 /**
  * @brief Parse a NUL-terminated skin.json string into @p out.
  *
- * Supported schema_version: 1 only.
+ * Supported schema_version: SKIN_SCHEMA_VERSION only.
  *
  * Widget fields that are absent in the JSON are left at their zero-initialised
  * values; the caller should treat them as optional.
@@ -41,7 +47,8 @@ extern "C" {
  * @return SKIN_PARSE_OK (0) on success.
  *         SKIN_PARSE_ERR_NULL_ARG   (-1) if either argument is NULL.
  *         SKIN_PARSE_ERR_MALFORMED  (-2) if cJSON cannot parse the string.
- *         SKIN_PARSE_ERR_VERSION    (-3) if schema_version is missing or != 1.
+ *         SKIN_PARSE_ERR_VERSION    (-3) if schema_version is missing or !=
+ *             SKIN_SCHEMA_VERSION.
  *         SKIN_PARSE_ERR_NO_PAGE    (-4) if the pages array is missing/empty.
  *         SKIN_PARSE_ERR_INVALID_WIDGET (-5) if a widget has a value it cannot
  *             show (logged with its page and widget index): today a
