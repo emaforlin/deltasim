@@ -9,31 +9,47 @@ What a widget in `skin.json` accepts and how the dash shows it. Today this page 
 A row of round LEDs bound to one telemetry value, typically `powertrain.rpm`.
 
 ```jsonc
-{ "type": "led_strip", "x": 40, "y": 170, "w": 944, "h": 36,
-  "binding": "powertrain.rpm", "min_val": 1000, "max_val": 8000,
-  "led_count": 20, "gap": 8, "bg_color_off": "#FF222222",
+{
+  "type": "led_strip",
+  "x": 40,
+  "y": 170,
+  "w": 944,
+  "h": 36,
+  "binding": "powertrain.rpm",
+  "min_val": 1000,
+  "max_val": 8000,
+  "led_count": 20,
+  "gap": 8,
+  "bg_color_off": "#FF222222",
   "fill_mode": "outside_in",
-  "thresholds": [ { "value": 1000, "color": "#FF00FF00" },
-                  { "value": 5000, "color": "#FFFFFF00" },
-                  { "value": 7000, "color": "#FFFF0000" } ],
-  "leds": [ "#FF00FF00", "...one per LED..." ],
-  "blink": { "blink_above": 7500, "blink_color": "#FF3399FF",
-             "on_time": 200, "off_time": 225 } }
+  "thresholds": [
+    { "value": 1000, "color": "#FF00FF00" },
+    { "value": 5000, "color": "#FFFFFF00" },
+    { "value": 7000, "color": "#FFFF0000" },
+  ],
+  "leds": ["#FF00FF00", "...one per LED..."],
+  "blink": {
+    "blink_above": 7500,
+    "blink_color": "#FF3399FF",
+    "on_time": 200,
+    "off_time": 225,
+  },
+}
 ```
 
 ### Keys
 
-| Key | Default | Meaning |
-|---|---|---|
-| `binding` | none | Telemetry key. Without it the strip never lights. |
-| `min_val`, `max_val` | 0, 100 | Value range. At or below `min_val` nothing is lit; at `max_val` and above every LED is lit. `min_val` must be below `max_val`. |
-| `led_count` | 0 | Number of LEDs, 1 to 20 (`LED_STRIP_MAX_LEDS`); above 20 it is clamped. If it is absent, the strip has no LEDs and the parser logs a warning. |
-| `gap` | 0 | Pixels between LEDs. The LED diameter is the widget's `h`. |
-| `bg_color_off` | `#FF000000` | Color of an unlit LED. A bad color falls back to black. |
-| `fill_mode` | `"outside_in"` | `"outside_in"`: LEDs light in pairs from both ends toward the center, and for an odd count the center LED lights last, at `max_val`. `"left_to_right"`: one LED at a time from the left. |
-| `thresholds` | none | Up to 8 `{value, color}` bands, in ascending order. They color the lit LEDs when there is no `leds` list. A bad color falls back to black. |
-| `leds` | none | One color per LED, from left to right, whatever the fill order. A list shorter than `led_count` repeats its last entry. It takes precedence over `thresholds`. |
-| `blink` | see below | An object that sets the blink, or `false` for a strip that never blinks. Without it the strip still blinks once full: at `max_val`, 200 ms on, 225 ms off, in the LEDs' own colors. |
+| Key                  | Default        | Meaning                                                                                                                                                                                  |
+| -------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `binding`            | none           | Telemetry key. Without it the strip never lights.                                                                                                                                        |
+| `min_val`, `max_val` | 0, 100         | Value range. At or below `min_val` nothing is lit; at `max_val` and above every LED is lit. `min_val` must be below `max_val`.                                                           |
+| `led_count`          | 0              | Number of LEDs, 1 to 20 (`LED_STRIP_MAX_LEDS`); above 20 it is clamped. If it is absent, the strip has no LEDs and the parser logs a warning.                                            |
+| `gap`                | 0              | Pixels between LEDs. The LED diameter is the widget's `h`.                                                                                                                               |
+| `bg_color_off`       | `#FF000000`    | Color of an unlit LED. A bad color falls back to black.                                                                                                                                  |
+| `fill_mode`          | `"outside_in"` | `"outside_in"`: LEDs light in pairs from both ends toward the center, and for an odd count the center LED lights last, at `max_val`. `"left_to_right"`: one LED at a time from the left. |
+| `thresholds`         | none           | Up to 8 `{value, color}` bands, in ascending order. They color the lit LEDs when there is no `leds` list. A bad color falls back to black.                                               |
+| `leds`               | none           | One color per LED, from left to right, whatever the fill order. A list shorter than `led_count` repeats its last entry. It takes precedence over `thresholds`.                           |
+| `blink`              | see below      | An object that sets the blink, or `false` for a strip that never blinks. Without it the strip still blinks once full: at `max_val`, 200 ms on, 225 ms off, in the LEDs' own colors.      |
 
 A strip with neither `thresholds` nor `leds` is built, but it never lights.
 
@@ -41,12 +57,12 @@ A strip with neither `thresholds` nor `leds` is built, but it never lights.
 
 All its keys are optional; `"blink": {}` is the same as no `blink` key.
 
-| Key | Default | Meaning |
-|---|---|---|
+| Key           | Default   | Meaning                                                                              |
+| ------------- | --------- | ------------------------------------------------------------------------------------ |
 | `blink_above` | `max_val` | At or above this value the lit LEDs blink. Must lie between `min_val` and `max_val`. |
-| `blink_color` | none | Color of the lit LEDs during the on phase. Without it they blink in their own color. |
-| `on_time` | 200 | Milliseconds of the on phase, 50 to 5000. |
-| `off_time` | 225 | Milliseconds of the off phase, 50 to 5000. |
+| `blink_color` | none      | Color of the lit LEDs during the on phase. Without it they blink in their own color. |
+| `on_time`     | 200       | Milliseconds of the on phase, 50 to 5000.                                            |
+| `off_time`    | 225       | Milliseconds of the off phase, 50 to 5000.                                           |
 
 The limits are `LED_STRIP_BLINK_MS_MIN` and `LED_STRIP_BLINK_MS_MAX` in `render_led_strip.h`.
 The board's render loop ticks about every 30 ms and the panel draws a frame about every
@@ -83,13 +99,13 @@ For example, with 8 LEDs over 1000..8000 and the bands 1000 green / 5000 yellow 
 the page index, the widget index and the field, when a strip has:
 
 - an unknown `fill_mode`;
-- a `leds` value that is not a list, or an entry in it that is not a `#AARRGGBB` color;
+- a `leds` value that is not a list, or an entry in it that is not a `#RRGGBBAA` color;
 - `min_val >= max_val`;
 - an explicit `led_count` of 0 or less, or one that is not a number;
 - a `blink` that is neither an object nor `false`;
 - a `blink.blink_above` that is not a number, or lies outside `min_val`..`max_val`;
 - a `blink.on_time` or `blink.off_time` that is not a number from 50 to 5000;
-- a `blink.blink_color` that is not a `#AARRGGBB` color.
+- a `blink.blink_color` that is not a `#RRGGBBAA` color.
 
 On a `SET_SKIN` this fails at stage, so the current skin stays up (see
 [skin-switch.md](skin-switch.md)). Bad colors in the older keys (`bg_color_off`,
@@ -111,12 +127,12 @@ On a `SET_SKIN` this fails at stage, so the current skin stays up (see
 
 ### Code
 
-| Piece | Where |
-|---|---|
-| Fill order, rank, colors, blink phase (LVGL-free) | `libs/render_engine/render_led_strip.c`, `include/render_led_strip.h` |
-| Runtime config, callback, tick | `led_strip_config_t`, `render_cb_led_strip()`, `render_engine_tick()` in `libs/render_engine/` |
-| Parsing and validation | `parse_led_strip()` and `parse_led_strip_blink()` in `libs/skin_engine/src/skin_parser.c` |
-| Building the LEDs and resolving their colors | `build_led_strip_widget()` in `libs/skin_engine/src/skin_builder.c` |
+| Piece                                             | Where                                                                                          |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Fill order, rank, colors, blink phase (LVGL-free) | `libs/render_engine/render_led_strip.c`, `include/render_led_strip.h`                          |
+| Runtime config, callback, tick                    | `led_strip_config_t`, `render_cb_led_strip()`, `render_engine_tick()` in `libs/render_engine/` |
+| Parsing and validation                            | `parse_led_strip()` and `parse_led_strip_blink()` in `libs/skin_engine/src/skin_parser.c`      |
+| Building the LEDs and resolving their colors      | `build_led_strip_widget()` in `libs/skin_engine/src/skin_builder.c`                            |
 
 When a value changes, the callback writes only the LEDs whose shown color changes: two per
 pair that lights up, one for an odd center. A value change that keeps the same LEDs lit

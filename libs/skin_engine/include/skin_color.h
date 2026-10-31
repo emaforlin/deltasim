@@ -1,6 +1,6 @@
 /**
  * @file skin_color.h
- * @brief Parse "#AARRGGBB" colour strings into skin_color_t.
+ * @brief Parse "#RRGGBBAA" colour strings into skin_color_t.
  *
  * Pure C, no LVGL or ESP-IDF dependencies — usable in host unit-test builds.
  */
@@ -16,7 +16,7 @@ extern "C" {
 #endif
 
 /**
- * @brief Parse a colour string in "#AARRGGBB" format.
+ * @brief Parse a colour string in "#RRGGBBAA" format.
  *
  * Accepts both upper- and lower-case hex digits.
  * The '#' prefix is mandatory and the total string length must be exactly 9

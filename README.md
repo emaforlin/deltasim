@@ -33,13 +33,13 @@ commands work from PowerShell, bash or zsh, from VS Code's CMake Tools, and in C
 Each preset configures the root project with Ninja and GCC (MinGW on Windows)
 into `build/<preset>/`.
 
-| Preset | Builds | Needs |
-| :--- | :--- | :--- |
-| `sim` | `simulation_main` | SDL2 |
-| `sim-test` | `simulation_main`, its LVGL test `test_skin_switch`, and every host test | SDL2 |
-| `sim-test-asan` | `sim-test` with AddressSanitizer | SDL2, libasan (Linux) |
-| `host-tests` | every test in `tests/` | a compiler, nothing else |
-| `exporter` | `telemetry_exporter` and `telemetry_exporter_gui` on Windows; elsewhere only the exporter's portable libraries | static SDL2 from vcpkg, for the GUI |
+| Preset          | Builds                                                                                                         | Needs                               |
+| :-------------- | :------------------------------------------------------------------------------------------------------------- | :---------------------------------- |
+| `sim`           | `simulation_main`                                                                                              | SDL2                                |
+| `sim-test`      | `simulation_main`, its LVGL test `test_skin_switch`, and every host test                                       | SDL2                                |
+| `sim-test-asan` | `sim-test` with AddressSanitizer                                                                               | SDL2, libasan (Linux)               |
+| `host-tests`    | every test in `tests/`                                                                                         | a compiler, nothing else            |
+| `exporter`      | `telemetry_exporter` and `telemetry_exporter_gui` on Windows; elsewhere only the exporter's portable libraries | static SDL2 from vcpkg, for the GUI |
 
 ```bash
 cmake --preset sim                    # configure
@@ -49,6 +49,7 @@ cmake --workflow --preset host-tests  # configure, build and test in one go
 ```
 
 Two settings come from outside the presets:
+
 - `SDL2_DIR` points the `sim*` and `exporter` builds at an SDL2 install. On
   Windows that is vcpkg's static build,
   `<vcpkg>/installed/x64-mingw-static/share/sdl2`. Set it as an environment
@@ -118,7 +119,7 @@ idf.py monitor                  # serial monitor at 115200 baud
 The dash loads its layout from the SD card. Put each skin in its own directory
 under `/sdcard/skins` (a `skin.json` plus its fonts and images); the directory
 name is the skin's name. Both the root and the default skin are set in
-`idf.py menuconfig` → *Skin engine* (`CONFIG_SKIN_ENGINE_ROOT`,
+`idf.py menuconfig` → _Skin engine_ (`CONFIG_SKIN_ENGINE_ROOT`,
 `CONFIG_SKIN_ENGINE_DEFAULT_SKIN`).
 
 At boot the dash loads the skin named in `/sdcard/skins/.active`, then the
@@ -141,6 +142,7 @@ cmake --build --preset exporter    # or: make build-exporter
 The executables land in `build/exporter/bin/`.
 
 It comes in two forms that share the same code:
+
 - `telemetry_exporter`: a command-line program, described below.
 - `telemetry_exporter_gui`: a window with the same features as buttons, plus
   device pickers and settings that are remembered between runs.
@@ -153,16 +155,16 @@ While it streams, the command-line exporter reads commands for the dash from its
 The COM port is exclusive on Windows, so this is how you reach the dash while
 it runs:
 
-| Command | Sends | Effect on the dash |
-| :--- | :--- | :--- |
-| `skin <name>` | `SET_SKIN` | Switch to the skin in `<skins root>/<name>` |
-| `reload` | `RELOAD_SKIN` | Rebuild the active skin from the SD card |
-| `page <n>` | `SET_SCREEN` | Show page `n` of the active skin (0-based) |
-| `next` / `prev` | `CYCLE_SCREEN ±1` | Show the next / previous page |
-| `backlight on\|off\|<0-100>` | `SET_BACKLIGHT` | Switch the backlight (no dimming yet: any level above 0 is on) |
-| `overlay show\|hide\|toggle` | `DEBUG_OVERLAY` | The render debug overlay (debug firmware builds only) |
-| `reboot` | `REBOOT` | Restart the dash |
-| `help` | — | List the commands |
+| Command                      | Sends             | Effect on the dash                                             |
+| :--------------------------- | :---------------- | :------------------------------------------------------------- |
+| `skin <name>`                | `SET_SKIN`        | Switch to the skin in `<skins root>/<name>`                    |
+| `reload`                     | `RELOAD_SKIN`     | Rebuild the active skin from the SD card                       |
+| `page <n>`                   | `SET_SCREEN`      | Show page `n` of the active skin (0-based)                     |
+| `next` / `prev`              | `CYCLE_SCREEN ±1` | Show the next / previous page                                  |
+| `backlight on\|off\|<0-100>` | `SET_BACKLIGHT`   | Switch the backlight (no dimming yet: any level above 0 is on) |
+| `overlay show\|hide\|toggle` | `DEBUG_OVERLAY`   | The render debug overlay (debug firmware builds only)          |
+| `reboot`                     | `REBOOT`          | Restart the dash                                               |
+| `help`                       | —                 | List the commands                                              |
 
 The next / previous page can also be bound to a key or a wheel button, which
 works while the sim has the focus: `--key-next F9 --key-prev F10` or
@@ -191,26 +193,26 @@ its own (`cmake -S tests -B build/tests`).
 
 [`.github/workflows/ci.yaml`](.github/workflows/ci.yaml) runs on every pull
 request to `main` and every push to `main`, and can be started by hand from the
-Actions tab. *Host tests* and *Firmware* are required checks: a PR can only be
+Actions tab. _Host tests_ and _Firmware_ are required checks: a PR can only be
 merged once both pass on a branch that is up to date with `main`.
 
-On a pull request, a first *Changes* job
+On a pull request, a first _Changes_ job
 ([`.github/scripts/ci_filter.sh`](.github/scripts/ci_filter.sh)) reads the
 paths the PR changes and runs only the jobs whose inputs they touch; the last
 column below lists them. A change under `.github/workflows/` or
 `.github/scripts/` runs every job, and so does any path no list names, or a
 diff that fails. Docs, `.claude/`, the issue templates, `README.md`,
 `CLAUDE.md`, the `Makefile` and the editor and format config files run none.
-A job skipped this way reports *skipped*, which GitHub counts as passing, so
+A job skipped this way reports _skipped_, which GitHub counts as passing, so
 the required checks still clear. Pushes to `main` and manual runs always run
 every job.
 
-| Job | Runner | What it covers | Runs on a PR that changes |
-| :--- | :--- | :--- | :--- |
-| Host tests | `ubuntu-latest` | Workflow preset `host-tests`: every test in `tests/`, including the exporter-to-firmware round trips (`test_telemetry_packer`, `test_console_commands`) that check both halves of `telemetry_protocol.h` against each other | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `tests/`, `tools/`, `telemetry_exporter/` |
-| Simulation | `ubuntu-latest` | Workflow presets `sim-test` and `sim-test-asan`: builds `simulation_main`, runs `test_skin_switch` headless against real LVGL and the host tests, once plain and once with ASan | The host tests' paths, plus `simulation/` |
-| Firmware | `espressif/idf:v5.5.3` | `idf.py build` in `fw/`, with the IDF version from `fw/dependencies.lock`. Uploads the binaries as the `fw-<sha>` artifact | `fw/`, `libs/` |
-| Exporter | `windows-latest` | Builds the CLI and the GUI with MinGW GCC 15.2 and static SDL2 from vcpkg | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `telemetry_exporter/` |
+| Job        | Runner                 | What it covers                                                                                                                                                                                                              | Runs on a PR that changes                                                                           |
+| :--------- | :--------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------- |
+| Host tests | `ubuntu-latest`        | Workflow preset `host-tests`: every test in `tests/`, including the exporter-to-firmware round trips (`test_telemetry_packer`, `test_console_commands`) that check both halves of `telemetry_protocol.h` against each other | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `tests/`, `tools/`, `telemetry_exporter/` |
+| Simulation | `ubuntu-latest`        | Workflow presets `sim-test` and `sim-test-asan`: builds `simulation_main`, runs `test_skin_switch` headless against real LVGL and the host tests, once plain and once with ASan                                             | The host tests' paths, plus `simulation/`                                                           |
+| Firmware   | `espressif/idf:v5.5.3` | `idf.py build` in `fw/`, with the IDF version from `fw/dependencies.lock`. Uploads the binaries as the `fw-<sha>` artifact                                                                                                  | `fw/`, `libs/`                                                                                      |
+| Exporter   | `windows-latest`       | Builds the CLI and the GUI with MinGW GCC 15.2 and static SDL2 from vcpkg                                                                                                                                                   | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `telemetry_exporter/`                     |
 
 The firmware job keeps IDF's ccache between runs (capped at 500 MB, restored
 from the newest run, so a PR starts from `main`'s) and prints its hit rate
@@ -230,15 +232,15 @@ All three targets (firmware, simulation, exporter) share a single `telemetry_pro
 
 Binary packet format over serial: `[0xAA 0x55] [TYPE] [LEN] [PAYLOAD] [CRC8]`
 
-| Packet Type | ID | Description |
-| :--- | :--- | :--- |
-| Powertrain | `0x01` | RPM, gear, speed, fuel, temps, pedals |
-| Session | `0x02` | Lap times, sector times, delta, position |
-| Electronics | `0x03` | ABS, TC, engine map, brake temps, flags |
-| Tyres | `0x04` | Tyre pressures, temperatures, compound |
-| Session ID | `0x05` | Track name, car model, session type |
-| System | `0x10` | Command for the dash: page, skin, backlight, reboot |
-| Heartbeat | `0xFE` | Keep-alive, zero-length payload |
+| Packet Type | ID     | Description                                         |
+| :---------- | :----- | :-------------------------------------------------- |
+| Powertrain  | `0x01` | RPM, gear, speed, fuel, temps, pedals               |
+| Session     | `0x02` | Lap times, sector times, delta, position            |
+| Electronics | `0x03` | ABS, TC, engine map, brake temps, flags             |
+| Tyres       | `0x04` | Tyre pressures, temperatures, compound              |
+| Session ID  | `0x05` | Track name, car model, session type                 |
+| System      | `0x10` | Command for the dash: page, skin, backlight, reboot |
+| Heartbeat   | `0xFE` | Keep-alive, zero-length payload                     |
 
 CRC-8/MAXIM over TYPE + LENGTH + PAYLOAD.
 
@@ -257,12 +259,12 @@ The skin engine loads dashboard layouts from a JSON file at runtime. See below f
 }
 ```
 
-| Property | Type | Description |
-| :--- | :--- | :--- |
-| `schema_version` | **Number** | **Required**. Must be exactly `1`. |
-| `name` | **String** | Optional. Descriptive name (max 64 characters). |
-| `resolution` | **Number Array** | Optional. `[width, height]` in pixels. |
-| `pages` | **Object Array** | **Required**. Page definitions (max 4). |
+| Property         | Type             | Description                                     |
+| :--------------- | :--------------- | :---------------------------------------------- |
+| `schema_version` | **Number**       | **Required**. Must be exactly `1`.              |
+| `name`           | **String**       | Optional. Descriptive name (max 64 characters). |
+| `resolution`     | **Number Array** | Optional. `[width, height]` in pixels.          |
+| `pages`          | **Object Array** | **Required**. Page definitions (max 4).         |
 
 ### Pages
 
@@ -274,11 +276,11 @@ The skin engine loads dashboard layouts from a JSON file at runtime. See below f
 }
 ```
 
-| Property | Type | Description |
-| :--- | :--- | :--- |
-| `name` | **String** | Optional. Internal name (max 64 characters). |
-| `bg_color` | **String (Color)** | Optional. Background color (see Colors). |
-| `widgets` | **Object Array** | Graphical elements to render (max 64 per page). |
+| Property   | Type               | Description                                     |
+| :--------- | :----------------- | :---------------------------------------------- |
+| `name`     | **String**         | Optional. Internal name (max 64 characters).    |
+| `bg_color` | **String (Color)** | Optional. Background color (see Colors).        |
+| `widgets`  | **Object Array**   | Graphical elements to render (max 64 per page). |
 
 ### Widgets
 
@@ -286,49 +288,49 @@ All widgets share common geometry properties. Specific attributes depend on `typ
 
 #### Common Properties
 
-| Property | Type | Description |
-| :--- | :--- | :--- |
-| `type` | **String** | **Required**. `"label"`, `"rect"`, or `"image"`. |
-| `x` | **Number** | X position (default `0`). |
-| `y` | **Number** | Y position (default `0`). |
-| `w` | **Number** | Width in pixels (default `0`). |
-| `h` | **Number** | Height in pixels (default `0`). |
+| Property  | Type       | Description                                         |
+| :-------- | :--------- | :-------------------------------------------------- |
+| `type`    | **String** | **Required**. `"label"`, `"rect"`, or `"image"`.    |
+| `x`       | **Number** | X position (default `0`).                           |
+| `y`       | **Number** | Y position (default `0`).                           |
+| `w`       | **Number** | Width in pixels (default `0`).                      |
+| `h`       | **Number** | Height in pixels (default `0`).                     |
 | `opacity` | **Number** | `0` (transparent) to `255` (opaque). Default `255`. |
 
 #### Label (`"label"`)
 
-| Property | Type | Description |
-| :--- | :--- | :--- |
-| `font` | **String** | Path to font `.bin` file. |
-| `text_color` | **String (Color)** | Text color. |
-| `align` | **String** | `"left"` (default), `"center"`, or `"right"`. |
-| `binding` | **String** | Telemetry data binding key (max 64 chars). |
-| `format` | **String** | `printf` format string, e.g. `%03d` (max 32 chars). |
-| `static_text` | **String** | Fallback text when binding is unavailable (default `"---"`, max 64 chars). |
+| Property      | Type               | Description                                                                |
+| :------------ | :----------------- | :------------------------------------------------------------------------- |
+| `font`        | **String**         | Path to font `.bin` file.                                                  |
+| `text_color`  | **String (Color)** | Text color.                                                                |
+| `align`       | **String**         | `"left"` (default), `"center"`, or `"right"`.                              |
+| `binding`     | **String**         | Telemetry data binding key (max 64 chars).                                 |
+| `format`      | **String**         | `printf` format string, e.g. `%03d` (max 32 chars).                        |
+| `static_text` | **String**         | Fallback text when binding is unavailable (default `"---"`, max 64 chars). |
 
 #### Rectangle (`"rect"`)
 
-| Property | Type | Description |
-| :--- | :--- | :--- |
-| `bg_color` | **String (Color)** | Fill color. |
-| `border_color` | **String (Color)** | Border color. |
-| `border_width` | **Number** | Border width in pixels (default `0`). |
-| `radius` | **Number** | Corner radius (default `0`). |
+| Property       | Type               | Description                           |
+| :------------- | :----------------- | :------------------------------------ |
+| `bg_color`     | **String (Color)** | Fill color.                           |
+| `border_color` | **String (Color)** | Border color.                         |
+| `border_width` | **Number**         | Border width in pixels (default `0`). |
+| `radius`       | **Number**         | Corner radius (default `0`).          |
 
 #### Image (`"image"`)
 
-| Property | Type | Description |
-| :--- | :--- | :--- |
-| `src` | **String** | Path to image `.bin` file (max 64 chars). |
+| Property | Type       | Description                               |
+| :------- | :--------- | :---------------------------------------- |
+| `src`    | **String** | Path to image `.bin` file (max 64 chars). |
 
 ### Color Format
 
-Colors use ARGB hex strings: **`#AARRGGBB`**
+Colors use RGBA hex strings: **`#RRGGBBAA`**
 
-- `AA` — Alpha (`FF` = opaque, `00` = transparent)
 - `RR` / `GG` / `BB` — Red, Green, Blue channels
+- `AA` — Alpha (`FF` = opaque, `00` = transparent)
 
-Examples: `#FF000000` (opaque black), `#80FF0000` (50% transparent red).
+Examples: `#000000FF` (opaque black), `#FF000080` (50% transparent red).
 
 > Omitted properties use safe defaults (0, empty strings, etc.), except `schema_version` and `pages` which are required.
 

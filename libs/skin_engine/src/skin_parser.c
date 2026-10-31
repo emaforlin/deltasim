@@ -136,9 +136,8 @@ static int parse_led_strip_blink(const cJSON *jw, skin_widget_desc_t *w, int si,
 	if (w->led_strip.blink.blink_above < w->led_strip.min_val ||
 		w->led_strip.blink.blink_above > w->led_strip.max_val) {
 		ESP_LOGE(SKIN_PARSER_TAG,
-				 "page %d widget %d: led_strip blink_above %.1f must be between min_val %.1f and max_val %.1f", si,
-				 wi, (double)w->led_strip.blink.blink_above, (double)w->led_strip.min_val,
-				 (double)w->led_strip.max_val);
+				 "page %d widget %d: led_strip blink_above %.1f must be between min_val %.1f and max_val %.1f", si, wi,
+				 (double)w->led_strip.blink.blink_above, (double)w->led_strip.min_val, (double)w->led_strip.max_val);
 		return SKIN_PARSE_ERR_INVALID_WIDGET;
 	}
 
@@ -152,7 +151,7 @@ static int parse_led_strip_blink(const cJSON *jw, skin_widget_desc_t *w, int si,
 	const cJSON *jcolor = cJSON_GetObjectItemCaseSensitive(jblink, "blink_color");
 	if (jcolor) {
 		if (!parse_rgb_strict(jcolor, &w->led_strip.blink.color)) {
-			ESP_LOGE(SKIN_PARSER_TAG, "page %d widget %d: led_strip blink_color is not a #AARRGGBB color", si, wi);
+			ESP_LOGE(SKIN_PARSER_TAG, "page %d widget %d: led_strip blink_color is not a #RRGGBBAA color", si, wi);
 			return SKIN_PARSE_ERR_INVALID_WIDGET;
 		}
 		w->led_strip.blink.has_color = true;
@@ -199,8 +198,8 @@ static int parse_led_strip(const cJSON *jw, skin_widget_desc_t *w, int si, int w
 	} else if (cJSON_IsString(jmode) && jmode->valuestring && strcmp(jmode->valuestring, "left_to_right") == 0) {
 		w->led_strip.fill_mode = LED_STRIP_FILL_LEFT_TO_RIGHT;
 	} else {
-		ESP_LOGE(SKIN_PARSER_TAG,
-				 "page %d widget %d: led_strip fill_mode must be \"outside_in\" or \"left_to_right\"", si, wi);
+		ESP_LOGE(SKIN_PARSER_TAG, "page %d widget %d: led_strip fill_mode must be \"outside_in\" or \"left_to_right\"",
+				 si, wi);
 		return SKIN_PARSE_ERR_INVALID_WIDGET;
 	}
 
@@ -227,8 +226,7 @@ static int parse_led_strip(const cJSON *jw, skin_widget_desc_t *w, int si, int w
 		for (int i = 0; i < nleds; i++) {
 			led_strip_rgb_t c;
 			if (!parse_rgb_strict(cJSON_GetArrayItem(jleds, i), &c)) {
-				ESP_LOGE(SKIN_PARSER_TAG, "page %d widget %d: led_strip leds[%d] is not a #AARRGGBB color", si, wi,
-						 i);
+				ESP_LOGE(SKIN_PARSER_TAG, "page %d widget %d: led_strip leds[%d] is not a #RRGGBBAA color", si, wi, i);
 				return SKIN_PARSE_ERR_INVALID_WIDGET;
 			}
 			if (i < w->led_strip.led_count) {
