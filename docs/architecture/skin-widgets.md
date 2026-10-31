@@ -1,8 +1,247 @@
 # Skin widgets
 
-What a widget in `skin.json` accepts and how the dash shows it. Today this page covers
-`led_strip`. The other types are summarised in
-[adding-a-widget-type.md](../guides/adding-a-widget-type.md#reference-existing-widget-types).
+What each widget in `skin.json` accepts and how the dash shows it: `label`, `rect`,
+`image`, `bar`, `indicator` and `led_strip`. How a skin is found, switched and rolled back
+is in [skin-switch.md](skin-switch.md); how to add a new widget type is in
+[adding-a-widget-type.md](../guides/adding-a-widget-type.md).
+
+## The skin file
+
+```jsonc
+{
+  "schema_version": 1, // required, must be 1
+  "name": "my_skin",
+  "resolution": [1024, 600],
+  "pages": [
+    {
+      "name": "Race",
+      "bg_color": "#000000FF",
+      "widgets": [ /* … */ ],
+    },
+  ],
+}
+```
+
+| Key              | Meaning                                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------- |
+| `schema_version` | Must be `1`, or the skin is rejected (`SKIN_PARSE_ERR_VERSION`).                                        |
+| `name`           | Free text, up to 63 characters. The skin is addressed by its directory name, not by this.               |
+| `resolution`     | `[w, h]`. Every page is built at this size.                                                             |
+| `pages`          | Required, at least one (`SKIN_PARSE_ERR_NO_PAGE`). Up to 4 (`SKIN_MAX_PAGES_DESC`); extras are dropped. |
+| `pages[].name`   | Shown in debug output. Up to 63 characters.                                                             |
+| `pages[].bg_color` | Page background; its alpha is honoured.                                                               |
+| `pages[].widgets`  | Up to 64 per page (`SKIN_MAX_WIDGETS_DESC`); extras are dropped. A page without the list is empty.    |
+
+### Limits across the skin
+
+- **Bindings:** the render engine holds 64 (`RENDER_MAX_BINDINGS`) for the whole skin, all
+  pages together. Each `label`, `bar`, `indicator` and `led_strip` with a known `binding`
+  takes one. Past 64 the binding is dropped and that widget never updates; only a
+  `RENDER_ENGINE_DEBUG` build logs it.
+- **Assets:** up to 16 distinct font and image files (`SKIN_MAX_ASSETS`). The same path
+  used twice is loaded once.
+
+## Keys every widget takes
+
+| Key          | Default | Meaning                                                                                         |
+| ------------ | ------- | ----------------------------------------------------------------------------------------------- |
+| `type`       | none    | `label`, `rect`, `image`, `bar`, `indicator` or `led_strip`. Any other value creates nothing, without an error. |
+| `x`, `y`     | 0       | Top-left corner in pixels, relative to the page.                                                |
+| `w`, `h`     | 0       | Size in pixels. 0 or less sizes the widget to its content (`LV_SIZE_CONTENT`).                  |
+| `opacity`    | 255     | 0 (invisible) to 255 (opaque), applied to the whole widget on top of its colors' alpha.         |
+
+## Colors
+
+Colors are **`#RRGGBBAA`** strings: `#000000FF` is opaque black, `#FF000080` is red at 50 %.
+
+- The alpha is honoured by `rect` (fill and border), `label` (text), the `bar` background
+  and the page background. `indicator`, the `bar` fill and every `led_strip` color are
+  drawn opaque: their alpha is ignored. Use `opacity` to fade those.
+- **A missing or invalid color** in the keys below is not an error. It decodes to
+  `#FF000000`, red with alpha 0: invisible where the alpha is honoured, solid red where it
+  is not (`indicator` colors, `bar` thresholds, `led_strip` `bg_color_off` and
+  `thresholds`). Before #100 the same fallback was opaque black; write every color
+  explicitly.
+- The `led_strip` keys `leds` and `blink.blink_color` are strict: a bad color there
+  rejects the skin (see [led_strip validation](#validation)).
+
+## Bindings
+
+A `binding` names one telemetry field. The table is `binding_table[]` in
+`libs/render_engine/render_formatters.c`. An unknown key logs `Unknown binding key` and
+leaves the widget static.
+
+The widget receives the field as text, formatted as below. `bar`, `indicator` and
+`led_strip` read that text back as a number, so a binding whose text is not a number
+(`powertrain.gear` shows `R` and `N`, the lap times show `m:ss.mmm`) reads as 0 there, or
+as the leading digits only.
+
+| Key                                                                                         | Packet      | Text                                             |
+| ------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------ |
+| `powertrain.rpm`                                                                            | powertrain  | integer                                          |
+| `powertrain.gear`                                                                           | powertrain  | `R`, `N`, `1`…                                   |
+| `powertrain.speed_kph`                                                                      | powertrain  | integer (truncated)                              |
+| `powertrain.fuel_remaining`, `fuel_per_lap`, `laps_remaining_on_fuel`, `water_temp_c`, `oil_temp_c` | powertrain | one decimal                       |
+| `powertrain.throttle_pct`, `brake_pct`, `clutch_pct`                                        | powertrain  | integer 0–100                                    |
+| `session.current_lap_time`, `best_lap_time`, `last_lap_time`, `current_sector_time`, `last_sector_time` | session | `m:ss.mmm`                         |
+| `session.delta_time`                                                                        | session     | `+s.mmm` / `-s.mmm`, always signed               |
+| `session.current_lap`, `total_laps`, `position`, `total_cars`                               | session     | integer                                          |
+| `electronics.abs_level`, `tc_level`, `engine_map`                                           | electronics | integer                                          |
+| `electronics.flags`                                                                         | electronics | integer, a bitmask: see [below](#electronicsflags) |
+| `tyres.temp_fl`, `temp_fr`, `temp_rl`, `temp_rr`, `pressure_fl`…`pressure_rr`               | tyres       | one decimal                                      |
+| `tyres.compound`                                                                            | tyres       | integer                                          |
+| `session_id.track_name`, `car_model`                                                        | session_id  | text                                             |
+| `session_id.session_type`                                                                   | session_id  | integer                                          |
+
+The engine caches each binding's text in 16 bytes (`RENDER_MAX_TEXT_LEN`), so a value is
+cut at 15 characters: a long `track_name` or `car_model` shows truncated.
+
+Only widgets on the page that is shown are updated. A page that comes back is refreshed
+with the latest value of every packet.
+
+### `electronics.flags`
+
+One byte; each bit is one state. The bits are the `TELEM_FLAG_*` macros in
+`libs/protocol/telemetry_protocol.h`, set by the exporter in
+`telemetry_exporter/io/packer/telemetry_packer.cpp`.
+
+| Bit | `bit_mask` | Macro                    | On when                      |
+| --- | ---------- | ------------------------ | ---------------------------- |
+| 0   | 1          | `TELEM_FLAG_IGNITION`    | ignition is on               |
+| 1   | 2          | `TELEM_FLAG_STARTER`     | the starter is engaged       |
+| 2   | 4          | `TELEM_FLAG_PIT_LIMITER` | the pit limiter is on        |
+| 3   | 8          | `TELEM_FLAG_ABS_ACTIVE`  | ABS is working               |
+| 4   | 16         | `TELEM_FLAG_TC_ACTIVE`   | traction control is working  |
+| 5   | 32         | `TELEM_FLAG_HEADLIGHTS`  | the headlights are on        |
+
+Bits 6 and 7 are unused. Read one with an [`indicator`](#indicator) and its `bit_mask`.
+
+## `label`
+
+Text: fixed, or a telemetry value.
+
+```jsonc
+{
+  "type": "label",
+  "x": 440, "y": 240, "w": 144, "h": 120,
+  "font": "fonts/gear_96.bin",
+  "text_color": "#FFFFFFFF",
+  "align": "center",
+  "binding": "powertrain.gear",
+  "static_text": "-",
+}
+```
+
+| Key           | Default | Meaning                                                                                                                     |
+| ------------- | ------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `font`        | none    | Path of an LVGL binary font (`.bin`), relative to the skin's directory, up to 63 characters. Without it the label uses LVGL's default font. |
+| `text_color`  | see [Colors](#colors) | Text color; its alpha is honoured.                                                                        |
+| `align`       | `"left"` | `"left"`, `"center"` or `"right"`. Any other value is left. It aligns inside `w`, so it needs a `w`.                       |
+| `binding`     | none    | Telemetry key. The label then shows the formatted value.                                                                    |
+| `static_text` | `"---"` | The text without a `binding`, or until the first value arrives. Up to 63 characters.                                       |
+| `format`      | none    | Read and stored, but not used: the text format comes from the binding.                                                     |
+
+A `font` file that is missing or is not an LVGL binary font fails the skin's asset load:
+at boot the error screen shows, on a `SET_SKIN` the current skin stays up.
+
+## `rect`
+
+A filled rectangle with an optional border. Static.
+
+```jsonc
+{
+  "type": "rect",
+  "x": 20, "y": 20, "w": 300, "h": 120,
+  "bg_color": "#1A1A1AFF",
+  "border_color": "#3B82F6FF",
+  "border_width": 2,
+  "radius": 8,
+}
+```
+
+| Key            | Default | Meaning                                         |
+| -------------- | ------- | ----------------------------------------------- |
+| `bg_color`     | see [Colors](#colors) | Fill; its alpha is honoured.      |
+| `border_color` | see [Colors](#colors) | Border; its alpha is honoured.    |
+| `border_width` | 0       | Border width in pixels, 0 to 255.               |
+| `radius`       | 0       | Corner radius in pixels, 0 to 255.              |
+
+## `image`
+
+An image from the skin's directory. Static.
+
+```jsonc
+{ "type": "image", "x": 0, "y": 0, "src": "img/background.bin" }
+```
+
+| Key   | Default | Meaning                                                                                    |
+| ----- | ------- | ------------------------------------------------------------------------------------------ |
+| `src` | none    | Path of an LVGL binary image (`.bin`), relative to the skin's directory, up to 63 characters. |
+
+With `w` and `h` at 0 the widget takes the image's size. A `src` that is missing or is not
+an LVGL binary image fails the skin's asset load, as a bad `font` does. An `image` without
+`src` is an empty widget.
+
+## `bar`
+
+A bar filled in proportion to a telemetry value, its fill colored by bands.
+
+```jsonc
+{
+  "type": "bar",
+  "x": 40, "y": 520, "w": 300, "h": 24,
+  "binding": "powertrain.throttle_pct",
+  "min_val": 0,
+  "max_val": 100,
+  "bg_color": "#222222FF",
+  "thresholds": [
+    { "value": 0,  "color": "#00FF00FF" },
+    { "value": 90, "color": "#FF0000FF" },
+  ],
+}
+```
+
+| Key                  | Default | Meaning                                                                                                                      |
+| -------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `binding`            | none    | Telemetry key. Without it the bar stays at `min_val`.                                                                        |
+| `min_val`, `max_val` | 0, 100  | Range. Both are truncated to integers, and so is the value: a bar over 0..1 cannot show fractions. Not checked against each other. |
+| `bg_color`           | see [Colors](#colors) | Background (the empty part); its alpha is honoured.                                                         |
+| `thresholds`         | none    | Up to 8 `{value, color}` bands, in ascending order; extras are dropped. The fill takes the color of the last band whose `value` the current value reaches, or the first band below all of them. Their alpha is ignored. |
+| `direction`          | 0       | Read and stored, but not used.                                                                                               |
+
+The bar is horizontal when `w` is at least `h` and fills from the left; otherwise it is
+vertical and fills from the bottom (LVGL's automatic orientation). Without `thresholds`
+the fill keeps the LVGL theme's color.
+
+## `indicator`
+
+A block that switches between two colors: on a bit of a bitmask, or on a threshold.
+
+```jsonc
+{
+  "type": "indicator",
+  "x": 900, "y": 20, "w": 80, "h": 40,
+  "binding": "electronics.flags",
+  "bit_mask": 4,                // TELEM_FLAG_PIT_LIMITER
+  "color_on": "#3B82F6FF",
+  "color_off": "#222222FF",
+}
+```
+
+| Key            | Default | Meaning                                                                                                        |
+| -------------- | ------- | -------------------------------------------------------------------------------------------------------------- |
+| `binding`      | none    | Telemetry key. Without it the indicator stays at `color_off`.                                                  |
+| `bit_mask`     | 0       | 1 to 255: **bitmask mode**, on when `value & bit_mask` is not 0. For `electronics.flags`, see the [bit table](#electronicsflags). |
+| `threshold_on` | 0       | With `bit_mask` 0 or absent: **threshold mode**, on when `value >= threshold_on`. Ignored in bitmask mode.     |
+| `color_on`     | see [Colors](#colors) | Color when on. Its alpha is ignored.                                                            |
+| `color_off`    | see [Colors](#colors) | Color when off, and before the first value. Its alpha is ignored.                               |
+
+- A `bit_mask` with several bits set is on when **any** of them is set: `24` (8 + 16) is on
+  while ABS or TC is working.
+- In bitmask mode the value is cut to its low byte. `bit_mask` is too: 256 becomes 0, and
+  the indicator then is always on (threshold mode at 0).
+- In threshold mode with no `threshold_on`, any value of 0 or more is on.
+- The block keeps the LVGL theme's border and corner radius.
 
 ## `led_strip`
 
@@ -20,17 +259,17 @@ A row of round LEDs bound to one telemetry value, typically `powertrain.rpm`.
   "max_val": 8000,
   "led_count": 20,
   "gap": 8,
-  "bg_color_off": "#FF222222",
+  "bg_color_off": "#222222FF",
   "fill_mode": "outside_in",
   "thresholds": [
-    { "value": 1000, "color": "#FF00FF00" },
-    { "value": 5000, "color": "#FFFFFF00" },
-    { "value": 7000, "color": "#FFFF0000" },
+    { "value": 1000, "color": "#00FF00FF" },
+    { "value": 5000, "color": "#FFFF00FF" },
+    { "value": 7000, "color": "#FF0000FF" },
   ],
-  "leds": ["#FF00FF00", "...one per LED..."],
+  "leds": ["#00FF00FF", "...one per LED..."],
   "blink": {
     "blink_above": 7500,
-    "blink_color": "#FF3399FF",
+    "blink_color": "#3399FFFF",
     "on_time": 200,
     "off_time": 225,
   },
@@ -45,13 +284,14 @@ A row of round LEDs bound to one telemetry value, typically `powertrain.rpm`.
 | `min_val`, `max_val` | 0, 100         | Value range. At or below `min_val` nothing is lit; at `max_val` and above every LED is lit. `min_val` must be below `max_val`.                                                           |
 | `led_count`          | 0              | Number of LEDs, 1 to 20 (`LED_STRIP_MAX_LEDS`); above 20 it is clamped. If it is absent, the strip has no LEDs and the parser logs a warning.                                            |
 | `gap`                | 0              | Pixels between LEDs. The LED diameter is the widget's `h`.                                                                                                                               |
-| `bg_color_off`       | `#FF000000`    | Color of an unlit LED. A bad color falls back to black.                                                                                                                                  |
+| `bg_color_off`       | see [Colors](#colors) | Color of an unlit LED.                                                                                                                                                            |
 | `fill_mode`          | `"outside_in"` | `"outside_in"`: LEDs light in pairs from both ends toward the center, and for an odd count the center LED lights last, at `max_val`. `"left_to_right"`: one LED at a time from the left. |
-| `thresholds`         | none           | Up to 8 `{value, color}` bands, in ascending order. They color the lit LEDs when there is no `leds` list. A bad color falls back to black.                                               |
+| `thresholds`         | none           | Up to 8 `{value, color}` bands, in ascending order. They color the lit LEDs when there is no `leds` list. A bad color takes the [fallback](#colors).                                    |
 | `leds`               | none           | One color per LED, from left to right, whatever the fill order. A list shorter than `led_count` repeats its last entry. It takes precedence over `thresholds`.                           |
 | `blink`              | see below      | An object that sets the blink, or `false` for a strip that never blinks. Without it the strip still blinks once full: at `max_val`, 200 ms on, 225 ms off, in the LEDs' own colors.      |
 
-A strip with neither `thresholds` nor `leds` is built, but it never lights.
+A strip with neither `thresholds` nor `leds` is built, but it never lights. Every color of
+a strip is drawn opaque.
 
 #### The `blink` object
 
@@ -109,7 +349,10 @@ the page index, the widget index and the field, when a strip has:
 
 On a `SET_SKIN` this fails at stage, so the current skin stays up (see
 [skin-switch.md](skin-switch.md)). Bad colors in the older keys (`bg_color_off`,
-`thresholds`) still fall back to black, so skins that loaded before still load.
+`thresholds`) take the [fallback](#colors), so skins that loaded before still load.
+
+`led_strip` is the only widget with this validation. The other widgets never reject a
+skin: a bad or missing value takes its default.
 
 ### Compatibility
 
@@ -125,15 +368,22 @@ On a `SET_SKIN` this fails at stage, so the current skin stays up (see
   and never lights a strip that has `leds` but no `thresholds`. To keep a skin working on
   older firmware, keep `thresholds` next to `leds`.
 
-### Code
-
-| Piece                                             | Where                                                                                          |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Fill order, rank, colors, blink phase (LVGL-free) | `libs/render_engine/render_led_strip.c`, `include/render_led_strip.h`                          |
-| Runtime config, callback, tick                    | `led_strip_config_t`, `render_cb_led_strip()`, `render_engine_tick()` in `libs/render_engine/` |
-| Parsing and validation                            | `parse_led_strip()` and `parse_led_strip_blink()` in `libs/skin_engine/src/skin_parser.c`      |
-| Building the LEDs and resolving their colors      | `build_led_strip_widget()` in `libs/skin_engine/src/skin_builder.c`                            |
-
 When a value changes, the callback writes only the LEDs whose shown color changes: two per
 pair that lights up, one for an odd center. A value change that keeps the same LEDs lit
 writes nothing. Neither the callback nor the tick allocates.
+
+## Code
+
+| Piece                                    | Where                                                                                                   |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Descriptor of every widget               | `skin_widget_desc_t` in `libs/skin_engine/include/skin_types.h`                                          |
+| Parsing, defaults and validation         | `parse_widget()`, `parse_led_strip()`, `parse_led_strip_blink()` in `libs/skin_engine/src/skin_parser.c` |
+| Color strings                            | `skin_color_parse()` in `libs/skin_engine/src/skin_color.c`                                              |
+| Building the LVGL objects                | `build_widget()` and `build_*_widget()` in `libs/skin_engine/src/skin_builder.c`                         |
+| Binding keys and their text              | `binding_table[]` and the `fmt_*` formatters in `libs/render_engine/render_formatters.c`                 |
+| Runtime configs, callbacks, tick         | `bar_thresholds_t`, `indicator_config_t`, `led_strip_config_t`, `render_cb_*()`, `render_engine_tick()` in `libs/render_engine/` |
+| LED strip fill order, colors, blink (LVGL-free) | `libs/render_engine/render_led_strip.c`, `include/render_led_strip.h`                            |
+| Asset loading                            | `load_assets_from_desc()` in `libs/skin_engine/src/skin_engine.c`, `libs/skin_engine/src/skin_assets.c`  |
+
+Keep this page in step with that code: the `widget-docs` skill
+(`.claude/skills/widget-docs/`) does it after a widget change.
