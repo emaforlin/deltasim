@@ -41,8 +41,9 @@ telemetry_exporter [--port <COMn>] [--game acc|iracing] [--record <path.trec>] [
   prefix is added for you, so ports above COM9 work by name. Omit it to run
   without a dashboard attached — only useful together with `--record` (it then
   prints speed, lap and ABS level as a quick check). The port is opened at
-  115200 baud to match the firmware, and a port that won't open at start is a
-  fatal error. If the port goes away later — the dash is unplugged, or a
+  115200 baud to match the firmware, with DTR and RTS held low: the board's
+  auto-reset circuit wires RTS to the ESP32's EN, so RTS asserted keeps the
+  dash in reset. A port that won't open at start is a fatal error. If the port goes away later — the dash is unplugged, or a
   reboot takes the port with it — the exporter logs it, keeps running and
   reopens it about once a second; console commands typed meanwhile are
   recorded but not sent.
