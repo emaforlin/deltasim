@@ -38,6 +38,18 @@ bool Serial::open() {
   dcbSerialParams.StopBits = ONESTOPBIT;
   dcbSerialParams.Parity = NOPARITY;
 
+  /* The dash's UART port goes through a USB-UART with the ESP32 auto-reset
+   * circuit: RTS drives EN, DTR drives GPIO0 (esptool, "Boot Mode Selection").
+   * GetCommState() returns whatever the driver asserts on open, and RTS asserted
+   * alone holds the chip in reset: a black dash for as long as the port is open.
+   * Both lines go low, RTS first: from both asserted, dropping DTR first would
+   * pass through RTS alone (a reset), while DTR alone only pulls GPIO0, which the
+   * chip samples at reset only. SetCommState() below keeps them low. */
+  EscapeCommFunction(m_hSerial, CLRRTS);
+  EscapeCommFunction(m_hSerial, CLRDTR);
+  dcbSerialParams.fRtsControl = RTS_CONTROL_DISABLE;
+  dcbSerialParams.fDtrControl = DTR_CONTROL_DISABLE;
+
   if (!SetCommState(m_hSerial, &dcbSerialParams)) {
     close();
     return false;

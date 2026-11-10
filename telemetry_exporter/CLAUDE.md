@@ -102,7 +102,9 @@ telemetry_exporter [--port <COMn>] [--game acc|iracing] [--record <path.trec>] [
 
 `--port` names the COM port the dashboard is on (`--port COM5`); the session
 prepends the `\\.\` device prefix so ports above COM9 resolve, and opens it at
-115200 baud to match `fw/main/main.c`. Without it no `Serial` is constructed and
+115200 baud to match `fw/main/main.c`, DTR and RTS cleared (RTS first) because the
+board's auto-reset circuit wires RTS to EN and DTR to GPIO0: RTS asserted alone
+holds the ESP32 in reset. Without it no `Serial` is constructed and
 nothing is transmitted, and the CLI prints Speed/Lap/ABS every frame instead
 (`PrintDebugView()` in `main.cpp`; the core never prints it).
 A port that won't open at start fails `ExporterSession::Start()`. One that goes
