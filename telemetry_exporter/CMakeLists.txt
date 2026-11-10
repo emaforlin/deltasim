@@ -81,3 +81,7 @@ target_link_libraries(telemetry_exporter
     console
     input
 )
+
+# Fully static, MinGW runtime included, like the GUI: the exe the CI uploads
+# runs on a machine without MinGW on PATH.
+target_link_options(telemetry_exporter PRIVATE -static)

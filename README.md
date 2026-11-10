@@ -212,7 +212,7 @@ every job.
 | Host tests | `ubuntu-latest`        | Workflow preset `host-tests`: every test in `tests/`, including the exporter-to-firmware round trips (`test_telemetry_packer`, `test_console_commands`) that check both halves of `telemetry_protocol.h` against each other | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `tests/`, `tools/`, `telemetry_exporter/` |
 | Simulation | `ubuntu-latest`        | Workflow presets `sim-test` and `sim-test-asan`: builds `simulation_main`, runs `test_skin_switch` headless against real LVGL and the host tests, once plain and once with ASan                                             | The host tests' paths, plus `simulation/`                                                           |
 | Firmware   | `espressif/idf:v5.5.3` | `idf.py build` in `fw/`, with the IDF version from `fw/dependencies.lock`. Uploads the binaries as the `fw-<sha>` artifact                                                                                                  | `fw/`, `libs/`                                                                                      |
-| Exporter   | `windows-latest`       | Builds the CLI and the GUI with MinGW GCC 15.2 and static SDL2 from vcpkg                                                                                                                                                   | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `telemetry_exporter/`                     |
+| Exporter   | `windows-latest`       | Builds the CLI and the GUI with MinGW GCC 15.2 and static SDL2 from vcpkg. Uploads both `.exe` files as the `exporter-<sha>` artifact                                                                                       | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `telemetry_exporter/`                     |
 
 The firmware job keeps IDF's ccache between runs (capped at 500 MB, restored
 from the newest run, so a PR starts from `main`'s) and prints its hit rate
@@ -221,6 +221,10 @@ after the build.
 To flash a PR's firmware without building it, download its `fw-<sha>` artifact
 and run `esptool.py --chip esp32s3 -p <port> write_flash @flash_args` from the
 unpacked folder.
+
+The exporter works the same way: the `exporter-<sha>` artifact holds
+`telemetry_exporter.exe` and `telemetry_exporter_gui.exe`, both linked static,
+so they run from the unpacked folder on a PC without MinGW.
 
 Warnings don't fail the build yet: `WARNINGS_AS_ERRORS` at the top of the
 workflow is `OFF` until the existing warnings are cleaned up. The firmware

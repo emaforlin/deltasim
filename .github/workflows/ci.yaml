@@ -28,7 +28,8 @@ jobs:
   # ── Which jobs this run needs: on a PR, from the paths it changes ──
   # A job skipped by its if: reports "skipped", which counts as passing, so the
   # required checks still clear. Pushes to main and manual runs run everything:
-  # every main commit keeps its fw-<sha> artifact and main keeps the ccache warm.
+  # every main commit keeps its fw-<sha> and exporter-<sha> artifacts and main
+  # keeps the ccache warm.
   changes:
     name: Changes
     runs-on: ubuntu-latest
@@ -257,3 +258,12 @@ jobs:
       # target is skipped with only a configure warning.
       - name: Build CLI and GUI
         run: cmake --build --preset exporter --target telemetry_exporter telemetry_exporter_gui
+
+      # Both exes link -static, so the unpacked folder runs as is on the sim PC.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exporter-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            build/exporter/bin/telemetry_exporter.exe
+            build/exporter/bin/telemetry_exporter_gui.exe
+          if-no-files-found: error

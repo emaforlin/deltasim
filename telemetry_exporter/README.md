@@ -11,7 +11,13 @@ This project is a telemetry exporter for simracing games, capable of reading tel
 
 ## Installation
 
-From the root of the SimRacing_Dash repo, on Windows with MinGW GCC and Ninja:
+No build needed: every CI run of the Exporter job, which every push to `main` runs,
+uploads an `exporter-<sha>` artifact with `telemetry_exporter.exe` and
+`telemetry_exporter_gui.exe`. Download it from the run's Summary page (Actions tab),
+unpack it anywhere on the sim PC and start either exe; both are linked static, so
+nothing else has to be installed.
+
+To build it yourself, from the root of the SimRacing_Dash repo, on Windows with MinGW GCC and Ninja:
 
 ```bash
 cmake --preset exporter            # or: make config-exporter
