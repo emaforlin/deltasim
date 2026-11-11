@@ -18,6 +18,7 @@
 #ifndef TELEMETRY_PROTOCOL_H
 #define TELEMETRY_PROTOCOL_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -59,10 +60,11 @@ typedef enum {
 typedef struct __attribute__((packed)) {
 	uint8_t abs_level;
 	uint8_t tc_level;
-	uint8_t tc_cut;
 	uint8_t engine_map;
 	uint8_t flags; /**< Includes pit limiter, abs/tc active, etc */
 	float brake_temp[4];
+	/* New fields go here, at the end: see the layout asserts below. */
+	uint8_t tc_cut;
 } telemetry_electronics_t;
 
 /* ── Payload: Powertrain (TELEM_PKT_POWERTRAIN) ──────────────────────── */
@@ -87,7 +89,6 @@ typedef struct __attribute__((packed)) {
 	uint32_t current_lap_time_ms;
 	uint32_t best_lap_time_ms;
 	uint32_t last_lap_time_ms;
-	uint32_t predicted_lap_time_ms;
 
 	uint32_t current_sector_time_ms;
 	uint32_t last_sector_time_ms;
@@ -96,6 +97,9 @@ typedef struct __attribute__((packed)) {
 	uint16_t total_laps;
 	int16_t position;
 	int16_t total_cars;
+
+	/* New fields go here, at the end: see the layout asserts below. */
+	uint32_t predicted_lap_time_ms;
 } telemetry_session_t;
 
 typedef struct __attribute__((packed)) {
@@ -167,6 +171,16 @@ TELEMETRY_STATIC_ASSERT(sizeof(telemetry_tyres_t) <= TELEMETRY_MAX_PAYLOAD, "tyr
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_session_id_t) <= TELEMETRY_MAX_PAYLOAD, "session id payload too large");
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_system_command_t) <= TELEMETRY_MAX_PAYLOAD,
 						"system command payload too large");
+
+/* Pin the layouts that firmware already in the field reads. The consumer copies a
+ * payload by offset, so a field inserted mid-struct moves every field after it, and
+ * a dash built from the old header then shows one value under another's name.
+ * Append new fields at the end, and update the sizes here. */
+TELEMETRY_STATIC_ASSERT(offsetof(telemetry_session_t, predicted_lap_time_ms) == 30,
+						"session fields before predicted_lap_time_ms moved");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_session_t) == 34, "session layout changed: append, then update this");
+TELEMETRY_STATIC_ASSERT(offsetof(telemetry_electronics_t, tc_cut) == 20, "electronics fields before tc_cut moved");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_electronics_t) == 21, "electronics layout changed: append, then update this");
 /* Keeps TELEM_CMD_HEADER_SIZE honest: arg_len is derived as LENGTH minus it,
  * so a field added to the wire struct must be reflected here too. */
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_system_command_t) == TELEM_CMD_HEADER_SIZE + TELEM_CMD_MAX_ARGS,
