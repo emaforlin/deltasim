@@ -155,6 +155,7 @@ void IRacingProvider::ResolveVarIds() {
     ids.session_num = m_client.Find("SessionNum");
     ids.session_laps_remain = m_client.Find("SessionLapsRemain");
     ids.player_car_idx = m_client.Find("PlayerCarIdx");
+    ids.valid_lap2best_delta = m_client.Find("LapDeltaToBestLap_OK");
 
     m_ids = ids;
 }
@@ -325,8 +326,10 @@ bool IRacingProvider::Poll(NormalizedTelemetry& out) {
     out.last_lap_time_ms = SecondsToMs(m_client.GetFloat(m_ids.lap_last_time));
     /* A real delta to the session best, rather than ACC's sector subtraction. */
     out.delta_time_ms = DeltaSecondsToMs(m_client.GetFloat(m_ids.lap_delta_to_best));
-    out.predicted_lap_time_ms = SecondsToMs(m_client.GetFloat(m_ids.lap_last_time)) +
-                                DeltaSecondsToMs(m_client.GetFloat(m_ids.lap_delta_to_best));
+    out.predicted_lap_time_ms = m_client.GetBool(m_ids.valid_lap2best_delta)
+                                    ? SecondsToMs(m_client.GetFloat(m_ids.lap_last_time)) +
+                                          DeltaSecondsToMs(m_client.GetFloat(m_ids.lap_delta_to_best))
+                                    : 0;
 
     /* iRacing has no sector split times in the telemetry stream — only sector
      * boundaries in the session YAML. Zero rather than a stale value. */
