@@ -326,6 +326,27 @@ static void test_delta_is_signed_by_is_delta_positive(void) {
     }
 }
 
+/* INT32_MIN has no int magnitude (abs() of it is undefined, and in practice
+ * stays negative). It is taken as INT32_MAX, so the sign still follows the
+ * flag; the packer then clamps the delta to the wire's int16. */
+static void test_delta_of_int_min_keeps_the_flag_sign(void) {
+    ACCProvider provider;
+    WriteNominalFrame(*g_acc);
+    TEST_ASSERT_TRUE(provider.Connect());
+    NormalizedTelemetry t = PoisonedTelemetry();
+    g_acc->graphics.iDeltaLapTime = INT32_MIN;
+
+    g_acc->graphics.isDeltaPositive = 1;
+    TEST_ASSERT_TRUE(provider.Poll(t));
+    TEST_ASSERT_EQUAL_INT(INT32_MAX, t.delta_time_ms);
+    TEST_ASSERT_EQUAL_INT16(32767, CurateSession(t).delta_time_ms);
+
+    g_acc->graphics.isDeltaPositive = 0;
+    TEST_ASSERT_TRUE(provider.Poll(t));
+    TEST_ASSERT_EQUAL_INT(-INT32_MAX, t.delta_time_ms);
+    TEST_ASSERT_EQUAL_INT16(-32768, CurateSession(t).delta_time_ms);
+}
+
 /* The contract is grid size; activeCars counts only the cars on track. */
 static void test_total_cars_is_the_grid_size(void) {
     ACCProvider provider;
@@ -412,6 +433,7 @@ int main(void) {
     RUN_TEST(test_oil_temp_is_no_value);
     RUN_TEST(test_total_laps_is_no_value);
     RUN_TEST(test_delta_is_signed_by_is_delta_positive);
+    RUN_TEST(test_delta_of_int_min_keeps_the_flag_sign);
     RUN_TEST(test_total_cars_is_the_grid_size);
     RUN_TEST(test_session_type_is_mapped_onto_the_contract);
     RUN_TEST(test_tyre_compound_comes_from_its_name);

@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include <climits>
 #include <cstdlib>
 #include <cwchar>
 #include <cwctype>
@@ -135,8 +136,11 @@ bool ACCProvider::Poll(NormalizedTelemetry& out) {
     out.current_sector_time_ms = graphicsData->iSplitTime;
     out.last_sector_time_ms = graphicsData->lastSectorTime;
     /* ACC's own delta to its reference lap, with the sign in a separate flag:
-     * the magnitude is taken whatever sign iDeltaLapTime itself carries. */
-    const int delta = std::abs(graphicsData->iDeltaLapTime);
+     * the magnitude is taken whatever sign iDeltaLapTime itself carries.
+     * INT_MIN has no int magnitude, so it counts as INT_MAX; the packer clamps
+     * the delta to the wire's int16 anyway. */
+    const int raw_delta = graphicsData->iDeltaLapTime;
+    const int delta = raw_delta == INT_MIN ? INT_MAX : std::abs(raw_delta);
     out.delta_time_ms = graphicsData->isDeltaPositive != 0 ? delta : -delta;
 
     out.current_lap = graphicsData->completedLaps;
