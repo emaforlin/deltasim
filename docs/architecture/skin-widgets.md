@@ -97,10 +97,10 @@ as the leading digits only.
 | `session_id.track_name`, `car_model`                                                                | session_id  | text                                               |
 | `session_id.session_type`                                                                           | session_id  | integer                                            |
 
-A value the game does not have arrives as 0. The lap and sector times then show
-`0:00.000`, and `abs_level`, `tc_level`, `tc_cut` and `engine_map` show `0`, as they do
-on a car without that control. `session.predicted_lap_time` shows `0:00.000` until the
-game has an estimate; from iRacing, until there is a best lap in the session.
+From iRacing, a time with no value arrives as 0 and shows `0:00.000`: the sector times
+always, a lap time until that lap exists, and `session.predicted_lap_time` until there is
+a best lap in the session and a valid delta. `abs_level`, `tc_level`, `tc_cut` and
+`engine_map` show `0` on a car without that control.
 
 The engine caches each binding's text in 16 bytes (`RENDER_MAX_TEXT_LEN`), so a value is
 cut at 15 characters: a long `track_name` or `car_model` shows truncated.

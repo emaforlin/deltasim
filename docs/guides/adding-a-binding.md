@@ -130,7 +130,8 @@ One entry per key in `libs/render_engine/render_formatters.c`, in the group of i
   existing ones: packet type, `field_offset` and formatter. Register it with `RUN_TEST` in
   `main()`. A new formatter also gets a test of its text.
 - **Round trip (case B).** `tests/exporter/test_telemetry_packer.cpp` already runs the packer
-  into the consumer, for commands today. Add a frame carrying the new field.
+  into the consumer, for commands and for the session and electronics packets. Add the new
+  field to its packet's round-trip test, with a value distinct from the fields around it.
 - **Run them:** `cmake --workflow --preset host-tests`, plus `idf.py build` in `fw/`, because
   `libs/` builds under both systems.
 
