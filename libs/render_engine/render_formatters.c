@@ -1,5 +1,6 @@
 #include "include/render_formatters.h"
 #include "telemetry_protocol.h"
+#include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -38,9 +39,15 @@ bool fmt_uint32(const void *d, const void *ctx, char *buf, size_t len) {
 	return true;
 }
 
+/* TELEM_FLOAT_NONE is NaN. Infinity is no more a reading, and the cast to int
+ * in fmt_float0 is undefined for both, so any non-finite value is "no value". */
 bool fmt_float0(const void *d, const void *ctx, char *buf, size_t len) {
 	size_t offset = (size_t)ctx;
 	float val = *(const float *)((const uint8_t *)d + offset);
+	if (!isfinite(val)) {
+		snprintf(buf, len, "%s", FMT_TEXT_NONE);
+		return true;
+	}
 	snprintf(buf, len, "%d", (int)val);
 	return true;
 }
@@ -48,6 +55,10 @@ bool fmt_float0(const void *d, const void *ctx, char *buf, size_t len) {
 bool fmt_float1(const void *d, const void *ctx, char *buf, size_t len) {
 	size_t offset = (size_t)ctx;
 	float val = *(const float *)((const uint8_t *)d + offset);
+	if (!isfinite(val)) {
+		snprintf(buf, len, "%s", FMT_TEXT_NONE);
+		return true;
+	}
 	snprintf(buf, len, "%.1f", val);
 	return true;
 }
@@ -55,7 +66,35 @@ bool fmt_float1(const void *d, const void *ctx, char *buf, size_t len) {
 bool fmt_float2(const void *d, const void *ctx, char *buf, size_t len) {
 	size_t offset = (size_t)ctx;
 	float val = *(const float *)((const uint8_t *)d + offset);
+	if (!isfinite(val)) {
+		snprintf(buf, len, "%s", FMT_TEXT_NONE);
+		return true;
+	}
 	snprintf(buf, len, "%.2f", val);
+	return true;
+}
+
+/* A count 0 cannot be a reading of: total_laps, where 0 is a timed session. */
+bool fmt_count(const void *d, const void *ctx, char *buf, size_t len) {
+	size_t offset = (size_t)ctx;
+	uint16_t val = *(const uint16_t *)((const uint8_t *)d + offset);
+	if (val == TELEM_COUNT_NONE) {
+		snprintf(buf, len, "%s", FMT_TEXT_NONE);
+		return true;
+	}
+	snprintf(buf, len, "%u", val);
+	return true;
+}
+
+/* An enum index (tyre_compound, session_type), shown as its number. */
+bool fmt_enum(const void *d, const void *ctx, char *buf, size_t len) {
+	size_t offset = (size_t)ctx;
+	uint8_t val = *(const uint8_t *)((const uint8_t *)d + offset);
+	if (val == TELEM_ENUM_NONE) {
+		snprintf(buf, len, "%s", FMT_TEXT_NONE);
+		return true;
+	}
+	snprintf(buf, len, "%u", val);
 	return true;
 }
 
@@ -84,6 +123,14 @@ bool fmt_gear(const void *d, const void *ctx, char *buf, size_t len) {
 bool fmt_time(const void *d, const void *ctx, char *buf, size_t len) {
 	size_t offset = (size_t)ctx;
 	uint32_t ms = *(const uint32_t *)((const uint8_t *)d + offset);
+
+	/* The upper bound is for .trec recordings and exporters older than the
+	 * sentinels: they sent ACC's lap times raw, and ACC reports a lap it does
+	 * not have yet as a time far longer than any lap. */
+	if (ms == TELEM_TIME_NONE || ms > TELEM_TIME_MAX_MS) {
+		snprintf(buf, len, "%s", FMT_TIME_NONE);
+		return true;
+	}
 
 	uint32_t minutes = ms / 60000u;
 	uint32_t seconds = (ms / 1000u) % 60u;
@@ -137,7 +184,7 @@ static const render_binding_entry_t binding_table[] = {
 	{"session.current_sector_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, current_sector_time_ms)},
 	{"session.last_sector_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, last_sector_time_ms)},
 	{"session.current_lap", TELEM_PKT_SESSION, fmt_uint16, offsetof(telemetry_session_t, current_lap)},
-	{"session.total_laps", TELEM_PKT_SESSION, fmt_uint16, offsetof(telemetry_session_t, total_laps)},
+	{"session.total_laps", TELEM_PKT_SESSION, fmt_count, offsetof(telemetry_session_t, total_laps)},
 	{"session.position", TELEM_PKT_SESSION, fmt_uint16, offsetof(telemetry_session_t, position)},
 	{"session.total_cars", TELEM_PKT_SESSION, fmt_int16, offsetof(telemetry_session_t, total_cars)},
 
@@ -147,6 +194,15 @@ static const render_binding_entry_t binding_table[] = {
 	{"electronics.tc_cut", TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, tc_cut)},
 	{"electronics.engine_map", TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, engine_map)},
 	{"electronics.flags", TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, flags)},
+	/* per-corner, in the tyres.* order: [0]=FL [1]=FR [2]=RL [3]=RR */
+	{"electronics.brake_temp_fl", TELEM_PKT_ELECTRONICS, fmt_float1,
+	 offsetof(telemetry_electronics_t, brake_temp) + 0 * sizeof(float)},
+	{"electronics.brake_temp_fr", TELEM_PKT_ELECTRONICS, fmt_float1,
+	 offsetof(telemetry_electronics_t, brake_temp) + 1 * sizeof(float)},
+	{"electronics.brake_temp_rl", TELEM_PKT_ELECTRONICS, fmt_float1,
+	 offsetof(telemetry_electronics_t, brake_temp) + 2 * sizeof(float)},
+	{"electronics.brake_temp_rr", TELEM_PKT_ELECTRONICS, fmt_float1,
+	 offsetof(telemetry_electronics_t, brake_temp) + 3 * sizeof(float)},
 
 	/* tyres.* → TELEM_PKT_TYRES (per-corner arrays: [0]=FL [1]=FR [2]=RL [3]=RR) */
 	{"tyres.temp_fl", TELEM_PKT_TYRES, fmt_float1, offsetof(telemetry_tyres_t, tyre_temp) + 0 * sizeof(float)},
@@ -157,12 +213,12 @@ static const render_binding_entry_t binding_table[] = {
 	{"tyres.pressure_fr", TELEM_PKT_TYRES, fmt_float1, offsetof(telemetry_tyres_t, tyre_pressure) + 1 * sizeof(float)},
 	{"tyres.pressure_rl", TELEM_PKT_TYRES, fmt_float1, offsetof(telemetry_tyres_t, tyre_pressure) + 2 * sizeof(float)},
 	{"tyres.pressure_rr", TELEM_PKT_TYRES, fmt_float1, offsetof(telemetry_tyres_t, tyre_pressure) + 3 * sizeof(float)},
-	{"tyres.compound", TELEM_PKT_TYRES, fmt_uint8, offsetof(telemetry_tyres_t, tyre_compound)},
+	{"tyres.compound", TELEM_PKT_TYRES, fmt_enum, offsetof(telemetry_tyres_t, tyre_compound)},
 
 	/* session_id.* → TELEM_PKT_SESSION_ID */
 	{"session_id.track_name", TELEM_PKT_SESSION_ID, fmt_string, offsetof(telemetry_session_id_t, track_name)},
 	{"session_id.car_model", TELEM_PKT_SESSION_ID, fmt_string, offsetof(telemetry_session_id_t, car_model)},
-	{"session_id.session_type", TELEM_PKT_SESSION_ID, fmt_uint8, offsetof(telemetry_session_id_t, session_type)},
+	{"session_id.session_type", TELEM_PKT_SESSION_ID, fmt_enum, offsetof(telemetry_session_id_t, session_type)},
 };
 
 #define BINDING_TABLE_SIZE (sizeof(binding_table) / sizeof(binding_table[0]))

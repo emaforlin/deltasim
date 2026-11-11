@@ -51,7 +51,10 @@ enum ACC_PENALTY_TYPE {
   ACC_Disqualified_ExceededDriverStintLimit
 };
 
-enum ACC_SESSION_TYPE {
+// int underlying type: `session` is read straight from ACC's memory, and a value
+// outside these enumerators (a session type a later ACC adds) must still be a
+// valid value for ACCProvider to map to SESSION_UNKNOWN. Same size as before.
+enum ACC_SESSION_TYPE : int {
   ACC_UNKNOWN = -1,
   ACC_PRACTICE,
   ACC_QUALIFY,
@@ -101,7 +104,7 @@ struct SPageFilePhysics {
   int packetId;       // Current step index
   float gas;          // Gas pedal input value (from -0 to 1.0)
   float brake;        // Brake pedal input value (from -0 to 1.0)
-  float fuel;         // Fuel amount remaining in kg
+  float fuel;         // Fuel amount remaining in liters (ACC's docs say kg; measured in game)
   int gear;           // Current gear
   int rpm;            // Engine rpm
   float steerAngle;   // Sterring input value (from -1.0 to 1.0)

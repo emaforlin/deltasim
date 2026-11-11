@@ -2,9 +2,55 @@
 
 #include <string.h>
 
+#include <climits>
+#include <cstdlib>
+#include <cwchar>
+#include <cwctype>
+
 #include "acc_shmem.h"
 
 namespace {
+
+/* ACC's session enum is wider than the contract's. 0-3 match one to one, and a
+ * hot stint's superpole is a qualifying lap. Time attack, drift, drag and the
+ * hot stint itself have no contract value. */
+session_type_t MapSessionType(ACC_SESSION_TYPE session) {
+    switch (session) {
+        case ACC_PRACTICE:
+            return SESSION_PRACTICE;
+        case ACC_QUALIFY:
+        case ACC_HOTSTINT_SUPERPOLE:
+            return SESSION_QUALIFY;
+        case ACC_RACE:
+            return SESSION_RACE;
+        case ACC_HOTLAP:
+            return SESSION_HOTLAP;
+        default:
+            return SESSION_UNKNOWN;
+    }
+}
+
+/* ACC names the fitted compound in a wide string ("dry_compound",
+ * "wet_compound"), matched here by substring and case-insensitively. It is
+ * copied with a bound first: nothing guarantees the game terminated it. */
+template <size_t N>
+tyre_compound_t MapTyreCompound(const wchar_t (&name)[N]) {
+    wchar_t lower[N + 1];
+    size_t n = 0;
+    for (; n < N && name[n] != L'\0'; ++n) {
+        lower[n] = static_cast<wchar_t>(std::towlower(static_cast<wint_t>(name[n])));
+    }
+    lower[n] = L'\0';
+
+    if (std::wcsstr(lower, L"wet") != nullptr) {
+        return TYRE_WET;
+    }
+    if (std::wcsstr(lower, L"dry") != nullptr) {
+        return TYRE_SLICKS;
+    }
+    return TYRE_UNKNOWN;
+}
+
 // Convert a wide ACC shared-memory string into a fixed-size narrow buffer,
 // always null-terminated. Windows-only (WideCharToMultiByte); this provider
 // depends on <windows.h> anyway, so no portability concern here.
@@ -50,7 +96,7 @@ bool ACCProvider::Poll(NormalizedTelemetry& out) {
     CopyWideToNarrow(out.track_name, sizeof(out.track_name), staticData->track);
     CopyWideToNarrow(out.car_model, sizeof(out.car_model), staticData->carModel);
     CopyWideToNarrow(out.car_id, sizeof(out.car_id), staticData->carModel);
-    out.session_type = static_cast<session_type_t>(graphicsData->session);
+    out.session_type = MapSessionType(graphicsData->session);
 
     // ── Powertrain ──
     out.rpm = physicsData->rpm;
@@ -63,7 +109,7 @@ bool ACCProvider::Poll(NormalizedTelemetry& out) {
     out.fuel_per_lap = graphicsData->fuelXLap;
     out.laps_remaining_on_fuel = graphicsData->fuelEstimatedLaps;
     out.water_temp = physicsData->waterTemp;
-    out.oil_temp = 999;
+    out.oil_temp = TELEM_FLOAT_NONE;  // ACC's shared memory has no oil temperature
 
     // ── Electronics & Setup ──
     out.ignition = physicsData->ignitionOn != 0;
@@ -76,9 +122,12 @@ bool ACCProvider::Poll(NormalizedTelemetry& out) {
     out.tc_cut = graphicsData->TCCUT;
     out.engine_map = graphicsData->EngineMap;
     out.flashing_headlights = graphicsData->flashingLights;
+    out.headlights_on = graphicsData->lightsStage != 0;  // the light switch's stage, 0 for off
     memcpy(&out.brake_temp, physicsData->brakeTemp, sizeof(physicsData->brakeTemp));
 
     // ── Session & Timing ──
+    /* Raw: before a lap exists ACC reports a time far longer than any lap, and
+     * the packer sends that, like any time over TELEM_TIME_MAX_MS, as none. */
     out.current_lap_time_ms = graphicsData->iCurrentTime;
     out.best_lap_time_ms = graphicsData->iBestTime;
     out.last_lap_time_ms = graphicsData->iLastTime;
@@ -86,14 +135,20 @@ bool ACCProvider::Poll(NormalizedTelemetry& out) {
 
     out.current_sector_time_ms = graphicsData->iSplitTime;
     out.last_sector_time_ms = graphicsData->lastSectorTime;
-    out.delta_time_ms = out.current_sector_time_ms - out.last_sector_time_ms;
+    /* ACC's own delta to its reference lap, with the sign in a separate flag:
+     * the magnitude is taken whatever sign iDeltaLapTime itself carries.
+     * INT_MIN has no int magnitude, so it counts as INT_MAX; the packer clamps
+     * the delta to the wire's int16 anyway. */
+    const int raw_delta = graphicsData->iDeltaLapTime;
+    const int delta = raw_delta == INT_MIN ? INT_MAX : std::abs(raw_delta);
+    out.delta_time_ms = graphicsData->isDeltaPositive != 0 ? delta : -delta;
 
     out.current_lap = graphicsData->completedLaps;
-    out.total_laps = graphicsData->numberOfLaps;
+    out.total_laps = TELEM_COUNT_NONE;  // numberOfLaps is "not used" by ACC
     out.position = graphicsData->position;
-    out.total_cars = graphicsData->activeCars;
+    out.total_cars = staticData->numCars;  // grid size; activeCars counts only the cars on track
 
-    out.tyre_compound = TYRE_UNKNOWN;
+    out.tyre_compound = MapTyreCompound(graphicsData->tyreCompound);
     memcpy(&out.tyre_pressure, physicsData->wheelPressure, sizeof(physicsData->wheelPressure));
     memcpy(&out.tyre_temp, physicsData->tyreCoreTemperature, sizeof(physicsData->tyreCoreTemperature));
 

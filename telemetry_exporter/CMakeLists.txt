@@ -46,6 +46,7 @@ endif()
 # Portable: any host.
 add_subdirectory(common)
 add_subdirectory(providers/common)
+add_subdirectory(providers/acc)
 add_subdirectory(providers/iracing)
 add_subdirectory(io/recorder)
 add_subdirectory(io/packer)
@@ -60,7 +61,6 @@ if(NOT EXPORTER_BUILD_APPS)
 endif()
 
 # Windows only.
-add_subdirectory(providers/acc)
 add_subdirectory(io/serial)
 add_subdirectory(app/platform)
 add_subdirectory(pipeline)

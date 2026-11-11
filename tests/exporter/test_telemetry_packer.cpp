@@ -13,6 +13,9 @@
 #include <string.h>
 #include <unity.h>
 
+#include <cmath>
+#include <cstdint>
+
 #include "telemetry_consumer.h"
 #include "io/packer/telemetry_packer.h"
 
@@ -423,6 +426,114 @@ void test_tc_cut_above_a_byte_is_clamped(void) {
     TEST_ASSERT_EQUAL_UINT8(255, CurateElectronics(t).tc_cut);
 }
 
+/* ── "No value" ──────────────────────────────────────────────────────────── */
+
+/* What a provider may hand over for a time its game does not have: a negative
+ * placeholder, 0, or one far longer than any lap. Every one of the six times
+ * must leave as TELEM_TIME_NONE, never as a wrapped or day-long time. */
+void test_times_without_a_value_go_out_as_time_none(void) {
+    const int no_value[] = {-1, 0, INT32_MAX, static_cast<int>(TELEM_TIME_MAX_MS) + 1};
+    for (int v : no_value) {
+        NormalizedTelemetry t;
+        memset(&t, 0, sizeof(t));
+        t.current_lap_time_ms = v;
+        t.best_lap_time_ms = v;
+        t.last_lap_time_ms = v;
+        t.predicted_lap_time_ms = v;
+        t.current_sector_time_ms = v;
+        t.last_sector_time_ms = v;
+
+        const telemetry_session_t ses = CurateSession(t);
+        TEST_ASSERT_EQUAL_UINT32(TELEM_TIME_NONE, ses.current_lap_time_ms);
+        TEST_ASSERT_EQUAL_UINT32(TELEM_TIME_NONE, ses.best_lap_time_ms);
+        TEST_ASSERT_EQUAL_UINT32(TELEM_TIME_NONE, ses.last_lap_time_ms);
+        TEST_ASSERT_EQUAL_UINT32(TELEM_TIME_NONE, ses.predicted_lap_time_ms);
+        TEST_ASSERT_EQUAL_UINT32(TELEM_TIME_NONE, ses.current_sector_time_ms);
+        TEST_ASSERT_EQUAL_UINT32(TELEM_TIME_NONE, ses.last_sector_time_ms);
+    }
+}
+
+/* The bound is inclusive: 24 h is still a time (an endurance race's clock). */
+void test_a_time_up_to_a_day_goes_out_unchanged(void) {
+    NormalizedTelemetry t;
+    memset(&t, 0, sizeof(t));
+    t.current_lap_time_ms = 1;
+    t.best_lap_time_ms = static_cast<int>(TELEM_TIME_MAX_MS);
+    t.last_lap_time_ms = 92345;
+
+    const telemetry_session_t ses = CurateSession(t);
+    TEST_ASSERT_EQUAL_UINT32(1, ses.current_lap_time_ms);
+    TEST_ASSERT_EQUAL_UINT32(TELEM_TIME_MAX_MS, ses.best_lap_time_ms);
+    TEST_ASSERT_EQUAL_UINT32(92345, ses.last_lap_time_ms);
+}
+
+void test_total_laps_without_a_value_goes_out_as_count_none(void) {
+    NormalizedTelemetry t;
+    memset(&t, 0, sizeof(t));
+
+    t.total_laps = -1;
+    TEST_ASSERT_EQUAL_UINT16(TELEM_COUNT_NONE, CurateSession(t).total_laps);
+    t.total_laps = 0;
+    TEST_ASSERT_EQUAL_UINT16(TELEM_COUNT_NONE, CurateSession(t).total_laps);
+    t.total_laps = 30;
+    TEST_ASSERT_EQUAL_UINT16(30, CurateSession(t).total_laps);
+    t.total_laps = 70000;  // would wrap to 4464
+    TEST_ASSERT_EQUAL_UINT16(65535, CurateSession(t).total_laps);
+}
+
+/* A session type or compound outside its enum, from a provider that forgot to
+ * map its game's own values, is no value rather than a number no skin knows. */
+void test_enums_outside_their_range_go_out_as_enum_none(void) {
+    NormalizedTelemetry t;
+    memset(&t, 0, sizeof(t));
+
+    t.session_type = static_cast<session_type_t>(6);
+    TEST_ASSERT_EQUAL_UINT8(TELEM_ENUM_NONE, CurateSessionId(t).session_type);
+    t.session_type = SESSION_UNKNOWN;
+    TEST_ASSERT_EQUAL_UINT8(TELEM_ENUM_NONE, CurateSessionId(t).session_type);
+    t.session_type = SESSION_HOTLAP;
+    TEST_ASSERT_EQUAL_UINT8(SESSION_HOTLAP, CurateSessionId(t).session_type);
+
+    t.tyre_compound = static_cast<tyre_compound_t>(7);
+    TEST_ASSERT_EQUAL_UINT8(TELEM_ENUM_NONE, CurateTyres(t).tyre_compound);
+    t.tyre_compound = TYRE_UNKNOWN;
+    TEST_ASSERT_EQUAL_UINT8(TELEM_ENUM_NONE, CurateTyres(t).tyre_compound);
+    t.tyre_compound = TYRE_WET;
+    TEST_ASSERT_EQUAL_UINT8(TYRE_WET, CurateTyres(t).tyre_compound);
+}
+
+/* TELEM_FLOAT_NONE is NaN, and it has to survive the trip to the dash's
+ * snapshot: nothing on the way may clamp or zero it. */
+void test_float_none_reaches_the_dash(void) {
+    NormalizedTelemetry t;
+    memset(&t, 0, sizeof(t));
+    t.oil_temp = TELEM_FLOAT_NONE;
+    t.water_temp = 88.5f;
+    for (int i = 0; i < 4; i++) {
+        t.brake_temp[i] = TELEM_FLOAT_NONE;
+    }
+
+    uint8_t buf[TELEMETRY_MAX_FRAME_SIZE];
+    size_t len = 0;
+    TEST_ASSERT_TRUE(BuildPowertrainPacket(t, buf, &len));
+    TEST_ASSERT_EQUAL(TELEM_PACKET_READY, feed_frame(buf, len));
+    TEST_ASSERT_TRUE(BuildElectronicsPacket(t, buf, &len));
+    TEST_ASSERT_EQUAL(TELEM_PACKET_READY, feed_frame(buf, len));
+
+    telemetry_powertrain_t pt;
+    memset(&pt, 0, sizeof(pt));
+    TEST_ASSERT_TRUE(telemetry_consumer_get_powertrain(&pt));
+    TEST_ASSERT_TRUE(std::isnan(pt.oil_temp));
+    TEST_ASSERT_EQUAL_FLOAT(88.5f, pt.water_temp);
+
+    telemetry_electronics_t el;
+    memset(&el, 0, sizeof(el));
+    TEST_ASSERT_TRUE(telemetry_consumer_get_electronics(&el));
+    for (int i = 0; i < 4; i++) {
+        TEST_ASSERT_TRUE(std::isnan(el.brake_temp[i]));
+    }
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_set_screen_frame_is_minimal);
@@ -444,5 +555,10 @@ int main(void) {
     RUN_TEST(test_flashing_headlights_sets_only_its_bit);
     RUN_TEST(test_unavailable_values_reach_the_dash_as_zero);
     RUN_TEST(test_tc_cut_above_a_byte_is_clamped);
+    RUN_TEST(test_times_without_a_value_go_out_as_time_none);
+    RUN_TEST(test_a_time_up_to_a_day_goes_out_unchanged);
+    RUN_TEST(test_total_laps_without_a_value_goes_out_as_count_none);
+    RUN_TEST(test_enums_outside_their_range_go_out_as_enum_none);
+    RUN_TEST(test_float_none_reaches_the_dash);
     return UNITY_END();
 }

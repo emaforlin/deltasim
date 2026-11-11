@@ -21,7 +21,7 @@ make build-exporter
 cmake -S telemetry_exporter -B build/exporter-standalone
 ```
 
-> The CLI and GUI use Windows shared memory and device APIs (`OpenFileMappingW`, `MapViewOfFile`, winmm, setupapi) and only build on Windows (`EXPORTER_BUILD_APPS`, on by default there). The portable libraries (`common`, `game_provider`, `recorder`, `telemetry_packer`, `console`, `input_names`, `config`, `log_buffer`) configure on any host; the host tests link them. `iracing_provider` needs `<windows.h>`, so `iracing_provider_add_library()` lets tests/ build a copy against its stub.
+> The CLI and GUI use Windows shared memory and device APIs (`OpenFileMappingW`, `MapViewOfFile`, winmm, setupapi) and only build on Windows (`EXPORTER_BUILD_APPS`, on by default there). The portable libraries (`common`, `game_provider`, `recorder`, `telemetry_packer`, `console`, `input_names`, `config`, `log_buffer`) configure on any host; the host tests link them. `iracing_provider` and `acc_provider` need `<windows.h>`, so `iracing_provider_add_library()` and `acc_provider_add_library()` let tests/ build a copy of each against its stub.
 
 ## Shared Protocol
 
@@ -160,6 +160,9 @@ platform-free half (`app/input/input_names.{h,cpp}`: key names ↔ VK codes via
 The exporter is Windows-only, but the parts of the iRacing provider that are just
 arithmetic over a byte buffer run on the host: `tests/stubs/windows.h` stands in
 for the Win32 mapping calls and `tests/exporter/` builds a synthetic irsdk region.
+The ACC provider runs there too: the stub hands each of its three block names the
+struct `test_acc_provider.cpp` registered in `winstub_named_mappings`. The packer's
+"no value" curation is tested in `test_telemetry_packer.cpp`.
 The same goes for the console parser, key names, the binding capture and the
 settings file. Run them from the repo root with `cmake --workflow --preset
 host-tests` (or `make test`) — no Windows, no game, no hardware. The tests link

@@ -307,12 +307,13 @@ bool IRacingProvider::Poll(NormalizedTelemetry& out) {
     /* Fields with no iRacing equivalent are written explicitly rather than left
      * alone: `out` is not cleared between polls and TelemetryPump's member is
      * default-initialised, so anything unassigned would go out on the wire as
-     * whatever happened to be on the stack. */
+     * whatever happened to be on the stack. The three flags have no "no value"
+     * on the wire, so they are always 0 (providers/README.md). */
     out.starter_engaged = false;
     out.tc_working = false;  // no per-instant TC intervention flag, only the dcTractionControl setting
     out.headlights_on = false;
     for (int i = 0; i < 4; ++i) {
-        out.brake_temp[i] = 0.0f;  // not published; LFbrakeLinePress is pressure, not temperature
+        out.brake_temp[i] = TELEM_FLOAT_NONE;  // not published; LFbrakeLinePress is pressure, not temperature
     }
 
     // ── Tyres ──
@@ -320,7 +321,7 @@ bool IRacingProvider::Poll(NormalizedTelemetry& out) {
         out.tyre_temp[i] = m_client.GetFloat(m_ids.tyre_temp[i]);
         out.tyre_pressure[i] = m_client.GetFloat(m_ids.tyre_pressure[i]) * kKpaToPsi;
     }
-    out.tyre_compound = TYRE_UNKNOWN;
+    out.tyre_compound = TYRE_UNKNOWN;  // no verified source yet
 
     // ── Session & Timing ──
     out.current_lap_time_ms = SecondsToMs(m_client.GetFloat(m_ids.lap_current_time));
@@ -337,9 +338,9 @@ bool IRacingProvider::Poll(NormalizedTelemetry& out) {
                                     : 0;
 
     /* iRacing has no sector split times in the telemetry stream — only sector
-     * boundaries in the session YAML. Zero rather than a stale value. */
-    out.current_sector_time_ms = 0;
-    out.last_sector_time_ms = 0;
+     * boundaries in the session YAML. No value rather than a stale one. */
+    out.current_sector_time_ms = TELEM_TIME_NONE;
+    out.last_sector_time_ms = TELEM_TIME_NONE;
 
     out.current_lap = m_client.GetInt(m_ids.lap_completed);
     out.position = m_client.GetInt(m_ids.position);
