@@ -76,6 +76,7 @@ const VarDef kVars[] = {
     {"SessionLapsRemain", irsdk_int, 112},
     {"PlayerCarIdx", irsdk_int, 116},
     {"SessionTimeAsDouble", irsdk_double, 120},
+    {"LapDeltaToSessionBestLap_OK", irsdk_bool, 128},
     /* Deliberately describes a field that would run past the end of the buffer:
      * the table comes from another process and must not be trusted blindly. */
     {"BeyondBufferEnd", irsdk_float, 142},
@@ -225,6 +226,7 @@ void WriteNominalFrame(FakeSim& sim) {
     sim.SetFloat("LapBestLapTime", 138.246f);
     sim.SetFloat("LapLastLapTime", 139.0f);
     sim.SetFloat("LapDeltaToSessionBestLap", -0.432f);
+    sim.SetBool("LapDeltaToSessionBestLap_OK", true);
     sim.SetInt("PlayerCarPosition", 6);
     sim.SetInt("SessionNum", 2);
     sim.SetInt("SessionLapsRemain", 21);
@@ -489,6 +491,30 @@ static void test_lap_times_become_milliseconds(void) {
     TEST_ASSERT_EQUAL_INT(6, t.position);
 }
 
+static void test_predicted_lap_is_best_lap_plus_delta(void) {
+    /* The delta is to the session best, so that is the base, not the last lap
+     * (139.0 s here, which would give 138568). */
+    IRacingProvider provider;
+    TEST_ASSERT_TRUE(provider.Connect());
+    WriteNominalFrame(*g_sim);
+
+    NormalizedTelemetry t = PoisonedTelemetry();
+    TEST_ASSERT_TRUE(provider.Poll(t));
+    TEST_ASSERT_EQUAL_INT(138246 - 432, t.predicted_lap_time_ms);
+}
+
+static void test_predicted_lap_is_zero_while_the_delta_is_invalid(void) {
+    IRacingProvider provider;
+    TEST_ASSERT_TRUE(provider.Connect());
+    WriteNominalFrame(*g_sim);
+    g_sim->SetBool("LapDeltaToSessionBestLap_OK", false);
+    g_sim->Publish();
+
+    NormalizedTelemetry t = PoisonedTelemetry();
+    TEST_ASSERT_TRUE(provider.Poll(t));
+    TEST_ASSERT_EQUAL_INT(0, t.predicted_lap_time_ms);
+}
+
 static void test_unset_lap_times_report_zero(void) {
     /* iRacing publishes -1 until a lap is on the board; forwarding that would
      * render as a huge time after the unsigned cast in the packer. */
@@ -504,6 +530,7 @@ static void test_unset_lap_times_report_zero(void) {
 
     TEST_ASSERT_EQUAL_INT(0, t.best_lap_time_ms);
     TEST_ASSERT_EQUAL_INT(0, t.last_lap_time_ms);
+    TEST_ASSERT_EQUAL_INT(0, t.predicted_lap_time_ms);  // a valid delta alone is not enough
 }
 
 static void test_electronics_flags(void) {
@@ -664,6 +691,8 @@ int main(void) {
     RUN_TEST(test_gear_is_not_shifted);
     RUN_TEST(test_tyre_pressure_is_converted_to_psi);
     RUN_TEST(test_lap_times_become_milliseconds);
+    RUN_TEST(test_predicted_lap_is_best_lap_plus_delta);
+    RUN_TEST(test_predicted_lap_is_zero_while_the_delta_is_invalid);
     RUN_TEST(test_unset_lap_times_report_zero);
     RUN_TEST(test_electronics_flags);
     RUN_TEST(test_stalled_engine_clears_ignition);

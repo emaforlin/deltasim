@@ -156,7 +156,7 @@ void IRacingProvider::ResolveVarIds() {
     ids.session_num = m_client.Find("SessionNum");
     ids.session_laps_remain = m_client.Find("SessionLapsRemain");
     ids.player_car_idx = m_client.Find("PlayerCarIdx");
-    ids.valid_lap2best_delta = m_client.Find("LapDeltaToBestLap_OK");
+    ids.lap_delta_to_best_ok = m_client.Find("LapDeltaToSessionBestLap_OK");
 
     m_ids = ids;
 }
@@ -328,9 +328,12 @@ bool IRacingProvider::Poll(NormalizedTelemetry& out) {
     out.last_lap_time_ms = SecondsToMs(m_client.GetFloat(m_ids.lap_last_time));
     /* A real delta to the session best, rather than ACC's sector subtraction. */
     out.delta_time_ms = DeltaSecondsToMs(m_client.GetFloat(m_ids.lap_delta_to_best));
-    out.predicted_lap_time_ms = m_client.GetBool(m_ids.valid_lap2best_delta)
-                                    ? SecondsToMs(m_client.GetFloat(m_ids.lap_last_time)) +
-                                          DeltaSecondsToMs(m_client.GetFloat(m_ids.lap_delta_to_best))
+    /* The predicted lap is the lap the delta is measured against plus the delta:
+     * the same pair the dash shows as best_lap_time and delta_time, so the three
+     * agree. The _OK flag belongs to that delta, and is false until a best lap
+     * exists; 0 then, like an unset lap time. */
+    out.predicted_lap_time_ms = (m_client.GetBool(m_ids.lap_delta_to_best_ok) && out.best_lap_time_ms > 0)
+                                    ? out.best_lap_time_ms + out.delta_time_ms
                                     : 0;
 
     /* iRacing has no sector split times in the telemetry stream — only sector

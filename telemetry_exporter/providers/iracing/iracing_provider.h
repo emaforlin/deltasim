@@ -53,7 +53,7 @@ struct IRacingVarIds {
     int session_num = -1;
     int session_laps_remain = -1;
     int player_car_idx = -1;
-    int valid_lap2best_delta = -1;
+    int lap_delta_to_best_ok = -1;
 };
 
 /**
