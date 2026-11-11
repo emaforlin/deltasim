@@ -79,22 +79,28 @@ The widget receives the field as text, formatted as below. `bar`, `indicator` an
 (`powertrain.gear` shows `R` and `N`, the lap times show `m:ss.mmm`) reads as 0 there, or
 as the leading digits only.
 
-| Key                                                                                                     | Packet      | Text                                               |
-| ------------------------------------------------------------------------------------------------------- | ----------- | -------------------------------------------------- |
-| `powertrain.rpm`                                                                                        | powertrain  | integer                                            |
-| `powertrain.gear`                                                                                       | powertrain  | `R`, `N`, `1`…                                     |
-| `powertrain.speed_kph`                                                                                  | powertrain  | integer (truncated)                                |
-| `powertrain.fuel_remaining`, `fuel_per_lap`, `laps_remaining_on_fuel`, `water_temp_c`, `oil_temp_c`     | powertrain  | one decimal                                        |
-| `powertrain.throttle_pct`, `brake_pct`, `clutch_pct`                                                    | powertrain  | integer 0–100                                      |
-| `session.current_lap_time`, `best_lap_time`, `last_lap_time`, `current_sector_time`, `last_sector_time` | session     | `m:ss.mmm`                                         |
-| `session.delta_time`                                                                                    | session     | `+s.mmm` / `-s.mmm`, always signed                 |
-| `session.current_lap`, `total_laps`, `position`, `total_cars`                                           | session     | integer                                            |
-| `electronics.abs_level`, `tc_level`, `engine_map`                                                       | electronics | integer                                            |
-| `electronics.flags`                                                                                     | electronics | integer, a bitmask: see [below](#electronicsflags) |
-| `tyres.temp_fl`, `temp_fr`, `temp_rl`, `temp_rr`, `pressure_fl`…`pressure_rr`                           | tyres       | one decimal                                        |
-| `tyres.compound`                                                                                        | tyres       | integer                                            |
-| `session_id.track_name`, `car_model`                                                                    | session_id  | text                                               |
-| `session_id.session_type`                                                                               | session_id  | integer                                            |
+| Key                                                                                                 | Packet      | Text                                               |
+| --------------------------------------------------------------------------------------------------- | ----------- | -------------------------------------------------- |
+| `powertrain.rpm`                                                                                    | powertrain  | integer                                            |
+| `powertrain.gear`                                                                                   | powertrain  | `R`, `N`, `1`…                                     |
+| `powertrain.speed_kph`                                                                              | powertrain  | integer (truncated)                                |
+| `powertrain.fuel_remaining`, `fuel_per_lap`, `laps_remaining_on_fuel`, `water_temp_c`, `oil_temp_c` | powertrain  | one decimal                                        |
+| `powertrain.throttle_pct`, `brake_pct`, `clutch_pct`                                                | powertrain  | integer 0–100                                      |
+| `session.current_lap_time`, `best_lap_time`, `last_lap_time`, `predicted_lap_time`                  | session     | `m:ss.mmm`                                         |
+| `session.current_sector_time`, `last_sector_time`                                                   | session     | `m:ss.mmm`                                         |
+| `session.delta_time`                                                                                | session     | `+s.mmm` / `-s.mmm`, always signed                 |
+| `session.current_lap`, `total_laps`, `position`, `total_cars`                                       | session     | integer                                            |
+| `electronics.abs_level`, `tc_level`, `tc_cut`, `engine_map`                                         | electronics | integer                                            |
+| `electronics.flags`                                                                                 | electronics | integer, a bitmask: see [below](#electronicsflags) |
+| `tyres.temp_fl`, `temp_fr`, `temp_rl`, `temp_rr`, `pressure_fl`…`pressure_rr`                       | tyres       | one decimal                                        |
+| `tyres.compound`                                                                                    | tyres       | integer                                            |
+| `session_id.track_name`, `car_model`                                                                | session_id  | text                                               |
+| `session_id.session_type`                                                                           | session_id  | integer                                            |
+
+From iRacing, a time with no value arrives as 0 and shows `0:00.000`: the sector times
+always, a lap time until that lap exists, and `session.predicted_lap_time` until there is
+a best lap in the session and a valid delta. `abs_level`, `tc_level`, `tc_cut` and
+`engine_map` show `0` on a car without that control.
 
 The engine caches each binding's text in 16 bytes (`RENDER_MAX_TEXT_LEN`), so a value is
 cut at 15 characters: a long `track_name` or `car_model` shows truncated.
@@ -108,16 +114,18 @@ One byte; each bit is one state. The bits are the `TELEM_FLAG_*` macros in
 `libs/protocol/telemetry_protocol.h`, set by the exporter in
 `telemetry_exporter/io/packer/telemetry_packer.cpp`.
 
-| Bit | `bitmask` | Macro                    | On when                     |
-| --- | --------- | ------------------------ | --------------------------- |
-| 0   | 1         | `TELEM_FLAG_IGNITION`    | ignition is on              |
-| 1   | 2         | `TELEM_FLAG_STARTER`     | the starter is engaged      |
-| 2   | 4         | `TELEM_FLAG_PIT_LIMITER` | the pit limiter is on       |
-| 3   | 8         | `TELEM_FLAG_ABS_ACTIVE`  | ABS is working              |
-| 4   | 16        | `TELEM_FLAG_TC_ACTIVE`   | traction control is working |
-| 5   | 32        | `TELEM_FLAG_HEADLIGHTS`  | the headlights are on       |
+| Bit | `bitmask` | Macro                         | On when                        |
+| --- | --------- | ----------------------------- | ------------------------------ |
+| 0   | 1         | `TELEM_FLAG_IGNITION`         | ignition is on                 |
+| 1   | 2         | `TELEM_FLAG_STARTER`          | the starter is engaged         |
+| 2   | 4         | `TELEM_FLAG_PIT_LIMITER`      | the pit limiter is on          |
+| 3   | 8         | `TELEM_FLAG_ABS_ACTIVE`       | ABS is working                 |
+| 4   | 16        | `TELEM_FLAG_TC_ACTIVE`        | traction control is working    |
+| 5   | 32        | `TELEM_FLAG_HEADLIGHTS`       | the headlights are on          |
+| 6   | 64        | `TELEM_FLAG_FLASH_HEADLIGHTS` | the headlights flash is active |
 
-Bits 6 and 7 are unused. Read one with an [`indicator`](#indicator) and its `bitmask`.
+A flash with the headlights off sets bit 6 alone. Bit 7 is unused. Read one with an
+[`indicator`](#indicator) and its `bitmask`.
 
 ## `label`
 

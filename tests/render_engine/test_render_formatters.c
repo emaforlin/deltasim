@@ -61,6 +61,14 @@ void test_lookup_session_position(void) {
 	TEST_ASSERT_EQUAL_PTR(fmt_uint16, e->formatter);
 }
 
+void test_lookup_session_predicted_lap_time(void) {
+	const render_binding_entry_t *e = render_binding_lookup("session.predicted_lap_time");
+	TEST_ASSERT_NOT_NULL(e);
+	TEST_ASSERT_EQUAL(TELEM_PKT_SESSION, e->packet_type);
+	TEST_ASSERT_EQUAL_PTR(fmt_time, e->formatter);
+	TEST_ASSERT_EQUAL(offsetof(telemetry_session_t, predicted_lap_time_ms), e->field_offset);
+}
+
 /* ── Binding lookup: electronics fields ────────────────────────────────── */
 
 void test_lookup_electronics_flags(void) {
@@ -76,6 +84,14 @@ void test_lookup_electronics_tc_level(void) {
 	TEST_ASSERT_NOT_NULL(e);
 	TEST_ASSERT_EQUAL(TELEM_PKT_ELECTRONICS, e->packet_type);
 	TEST_ASSERT_EQUAL_PTR(fmt_uint8, e->formatter);
+}
+
+void test_lookup_electronics_tc_cut(void) {
+	const render_binding_entry_t *e = render_binding_lookup("electronics.tc_cut");
+	TEST_ASSERT_NOT_NULL(e);
+	TEST_ASSERT_EQUAL(TELEM_PKT_ELECTRONICS, e->packet_type);
+	TEST_ASSERT_EQUAL_PTR(fmt_uint8, e->formatter);
+	TEST_ASSERT_EQUAL(offsetof(telemetry_electronics_t, tc_cut), e->field_offset);
 }
 
 /* ── Binding lookup: not found / edge cases ────────────────────────────── */
@@ -157,10 +173,12 @@ int main(void) {
 	/* Binding lookup — session */
 	RUN_TEST(test_lookup_session_current_lap_time);
 	RUN_TEST(test_lookup_session_position);
+	RUN_TEST(test_lookup_session_predicted_lap_time);
 
 	/* Binding lookup — electronics */
 	RUN_TEST(test_lookup_electronics_flags);
 	RUN_TEST(test_lookup_electronics_tc_level);
+	RUN_TEST(test_lookup_electronics_tc_cut);
 
 	/* Binding lookup — edge cases */
 	RUN_TEST(test_lookup_unknown_key_returns_null);

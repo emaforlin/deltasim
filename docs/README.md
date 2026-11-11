@@ -17,6 +17,7 @@ whatever stays true about the design moves here, and the issue keeps the history
 - [architecture/data-flow.html](architecture/data-flow.html): the telemetry path from game to LCD (open in a browser).
 - [architecture/skin-switch.md](architecture/skin-switch.md): runtime skin switching, boot skin, rollback and error screen.
 - [architecture/skin-widgets.md](architecture/skin-widgets.md): every widget's keys and behaviour in `skin.json`, the colors, the binding keys and the `electronics.flags` bits.
+- [guides/adding-a-binding.md](guides/adding-a-binding.md): a new binding key, from the game to the widget and the editor.
 - [guides/adding-a-widget-type.md](guides/adding-a-widget-type.md): a new widget type, from `skin.json` to render callback.
 - [guides/e2e-test-plan.md](guides/e2e-test-plan.md): test levels L0–L4, the case catalog and how to report.
 - [guides/esp-idf-rules.md](guides/esp-idf-rules.md): coding rules for `fw/` and `libs/`, imported by `CLAUDE.md`.

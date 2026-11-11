@@ -18,6 +18,7 @@
 #ifndef TELEMETRY_PROTOCOL_H
 #define TELEMETRY_PROTOCOL_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -53,6 +54,7 @@ typedef enum {
 #define TELEM_FLAG_ABS_ACTIVE (1u << 3)
 #define TELEM_FLAG_TC_ACTIVE (1u << 4)
 #define TELEM_FLAG_HEADLIGHTS (1u << 5)
+#define TELEM_FLAG_FLASH_HEADLIGHTS (1u << 6)
 
 /* ── Payload: Electronics (TELEM_PKT_ELECTRONICS) ──────────────────────── */
 typedef struct __attribute__((packed)) {
@@ -61,6 +63,8 @@ typedef struct __attribute__((packed)) {
 	uint8_t engine_map;
 	uint8_t flags; /**< Includes pit limiter, abs/tc active, etc */
 	float brake_temp[4];
+	/* New fields go here, at the end: see the layout asserts below. */
+	uint8_t tc_cut;
 } telemetry_electronics_t;
 
 /* ── Payload: Powertrain (TELEM_PKT_POWERTRAIN) ──────────────────────── */
@@ -93,6 +97,9 @@ typedef struct __attribute__((packed)) {
 	uint16_t total_laps;
 	int16_t position;
 	int16_t total_cars;
+
+	/* New fields go here, at the end: see the layout asserts below. */
+	uint32_t predicted_lap_time_ms;
 } telemetry_session_t;
 
 typedef struct __attribute__((packed)) {
@@ -164,6 +171,25 @@ TELEMETRY_STATIC_ASSERT(sizeof(telemetry_tyres_t) <= TELEMETRY_MAX_PAYLOAD, "tyr
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_session_id_t) <= TELEMETRY_MAX_PAYLOAD, "session id payload too large");
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_system_command_t) <= TELEMETRY_MAX_PAYLOAD,
 						"system command payload too large");
+
+/* The shortest payload each packet accepts: its layout before #107 appended a field.
+ * The consumer reads the fields a shorter payload lacks as 0, which the wire uses for
+ * "unavailable", so an older exporter or .trec recording still drives every field it
+ * carries. Firmware older than #107 reads a longer payload's first fields and ignores
+ * the rest. */
+#define TELEM_SESSION_MIN_PAYLOAD 30	 /* up to total_cars */
+#define TELEM_ELECTRONICS_MIN_PAYLOAD 20 /* up to brake_temp */
+
+/* Pin the layouts that firmware already in the field reads. The consumer copies a
+ * payload by offset, so a field inserted mid-struct moves every field after it, and
+ * a dash built from the old header then shows one value under another's name.
+ * Append new fields at the end, and update the sizes here. */
+TELEMETRY_STATIC_ASSERT(offsetof(telemetry_session_t, predicted_lap_time_ms) == TELEM_SESSION_MIN_PAYLOAD,
+						"session fields before predicted_lap_time_ms moved");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_session_t) == 34, "session layout changed: append, then update this");
+TELEMETRY_STATIC_ASSERT(offsetof(telemetry_electronics_t, tc_cut) == TELEM_ELECTRONICS_MIN_PAYLOAD,
+						"electronics fields before tc_cut moved");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_electronics_t) == 21, "electronics layout changed: append, then update this");
 /* Keeps TELEM_CMD_HEADER_SIZE honest: arg_len is derived as LENGTH minus it,
  * so a field added to the wire struct must be reflected here too. */
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_system_command_t) == TELEM_CMD_HEADER_SIZE + TELEM_CMD_MAX_ARGS,

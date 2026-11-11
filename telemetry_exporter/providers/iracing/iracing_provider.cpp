@@ -124,6 +124,8 @@ void IRacingProvider::ResolveVarIds() {
     ids.abs_active = m_client.Find("BrakeABSactive");
     ids.dc_abs = m_client.Find("dcABS");
     ids.dc_tc = m_client.Find("dcTractionControl");
+    ids.dc_tccut = m_client.Find("dcTractionControl2");
+    ids.headlight_flash = m_client.Find("dcHeadlightFlash");
 
     /* No universal "engine map" variable exists — which knob a car exposes
      * depends on the car. Take the first one present; --dump-vars is how you
@@ -154,6 +156,7 @@ void IRacingProvider::ResolveVarIds() {
     ids.session_num = m_client.Find("SessionNum");
     ids.session_laps_remain = m_client.Find("SessionLapsRemain");
     ids.player_car_idx = m_client.Find("PlayerCarIdx");
+    ids.lap_delta_to_best_ok = m_client.Find("LapDeltaToSessionBestLap_OK");
 
     m_ids = ids;
 }
@@ -189,8 +192,8 @@ void IRacingProvider::UpdateSessionIdentity(NormalizedTelemetry& out) {
 
     // Car of the player, looked up by car index in the Drivers list
     int car_idx = m_client.GetInt(m_ids.player_car_idx, -1);
-    if (car_idx >= 0 && YamlFindInListItem(y, len, "Drivers", "CarIdx", car_idx, "CarScreenName", value,
-                                           sizeof(value))) {
+    if (car_idx >= 0 &&
+        YamlFindInListItem(y, len, "Drivers", "CarIdx", car_idx, "CarScreenName", value, sizeof(value))) {
         CopyLatin1ToUtf8(out.car_model, sizeof(out.car_model), value);
     } else {
         out.car_model[0] = '\0';
@@ -238,8 +241,8 @@ void IRacingProvider::UpdateFuelPerLap(NormalizedTelemetry& out) {
         float used = m_fuel_at_lap_start - fuel;
         // A negative delta means the car refuelled during the lap: not a usable sample.
         if (used > 0.0f) {
-            m_fuel_per_lap = (m_fuel_per_lap > 0.0f) ? (kFuelEmaAlpha * used + (1.0f - kFuelEmaAlpha) * m_fuel_per_lap)
-                                                     : used;
+            m_fuel_per_lap =
+                (m_fuel_per_lap > 0.0f) ? (kFuelEmaAlpha * used + (1.0f - kFuelEmaAlpha) * m_fuel_per_lap) : used;
         }
         m_last_lap_completed = lap;
         m_fuel_at_lap_start = fuel;
@@ -297,14 +300,16 @@ bool IRacingProvider::Poll(NormalizedTelemetry& out) {
     out.abs_working = m_client.GetBool(m_ids.abs_active);
     out.abs_level = m_client.GetInt(m_ids.dc_abs);
     out.tc_level = m_client.GetInt(m_ids.dc_tc);
+    out.tc_cut = m_client.GetInt(m_ids.dc_tccut);
     out.engine_map = m_client.GetInt(m_ids.engine_map);
+    out.flashing_headlights = m_client.GetBool(m_ids.headlight_flash);
 
     /* Fields with no iRacing equivalent are written explicitly rather than left
      * alone: `out` is not cleared between polls and TelemetryPump's member is
      * default-initialised, so anything unassigned would go out on the wire as
      * whatever happened to be on the stack. */
     out.starter_engaged = false;
-    out.tc_working = false;   // no per-instant TC intervention flag, only the dcTractionControl setting
+    out.tc_working = false;  // no per-instant TC intervention flag, only the dcTractionControl setting
     out.headlights_on = false;
     for (int i = 0; i < 4; ++i) {
         out.brake_temp[i] = 0.0f;  // not published; LFbrakeLinePress is pressure, not temperature
@@ -323,6 +328,13 @@ bool IRacingProvider::Poll(NormalizedTelemetry& out) {
     out.last_lap_time_ms = SecondsToMs(m_client.GetFloat(m_ids.lap_last_time));
     /* A real delta to the session best, rather than ACC's sector subtraction. */
     out.delta_time_ms = DeltaSecondsToMs(m_client.GetFloat(m_ids.lap_delta_to_best));
+    /* The predicted lap is the lap the delta is measured against plus the delta:
+     * the same pair the dash shows as best_lap_time and delta_time, so the three
+     * agree. The _OK flag belongs to that delta, and is false until a best lap
+     * exists; 0 then, like an unset lap time. */
+    out.predicted_lap_time_ms = (m_client.GetBool(m_ids.lap_delta_to_best_ok) && out.best_lap_time_ms > 0)
+                                    ? out.best_lap_time_ms + out.delta_time_ms
+                                    : 0;
 
     /* iRacing has no sector split times in the telemetry stream — only sector
      * boundaries in the session YAML. Zero rather than a stale value. */

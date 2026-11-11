@@ -73,13 +73,16 @@ bool ACCProvider::Poll(NormalizedTelemetry& out) {
     out.tc_working = physicsData->tc > 0.0f;
     out.abs_level = graphicsData->ABS;
     out.tc_level = graphicsData->TC;
+    out.tc_cut = graphicsData->TCCUT;
     out.engine_map = graphicsData->EngineMap;
+    out.flashing_headlights = graphicsData->flashingLights;
     memcpy(&out.brake_temp, physicsData->brakeTemp, sizeof(physicsData->brakeTemp));
 
     // ── Session & Timing ──
     out.current_lap_time_ms = graphicsData->iCurrentTime;
     out.best_lap_time_ms = graphicsData->iBestTime;
     out.last_lap_time_ms = graphicsData->iLastTime;
+    out.predicted_lap_time_ms = graphicsData->iEstimatedLapTime;
 
     out.current_sector_time_ms = graphicsData->iSplitTime;
     out.last_sector_time_ms = graphicsData->lastSectorTime;

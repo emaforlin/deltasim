@@ -1,5 +1,6 @@
 /**
- * Host tests for BuildSystemCommandPacket (telemetry_packer.cpp).
+ * Host tests for the packet builders in telemetry_packer.cpp: system commands,
+ * and the session and electronics telemetry packets.
  *
  * The exporter binary is Windows-only, but the packer is plain arithmetic over
  * a byte buffer, so it builds here. Feeding its output byte-by-byte into the
@@ -299,6 +300,129 @@ void test_command_between_telemetry_frames_disturbs_neither(void) {
     TEST_ASSERT_FALSE(telemetry_consumer_take_command(&cmd));
 }
 
+/* ── Telemetry packets ───────────────────────────────────────────────────── */
+
+/* Every session field set to a distinct value, so a field read from the wrong
+ * offset shows up as another field's number. */
+void test_session_round_trips_every_field(void) {
+    NormalizedTelemetry t;
+    memset(&t, 0, sizeof(t));
+    t.delta_time_ms = -432;
+    t.current_lap_time_ms = 45678;
+    t.best_lap_time_ms = 91234;
+    t.last_lap_time_ms = 92345;
+    t.predicted_lap_time_ms = 90802;
+    t.current_sector_time_ms = 15432;
+    t.last_sector_time_ms = 30500;
+    t.current_lap = 7;
+    t.total_laps = 30;
+    t.position = 3;
+    t.total_cars = 24;
+
+    uint8_t buf[TELEMETRY_MAX_FRAME_SIZE];
+    size_t len = 0;
+    TEST_ASSERT_TRUE(BuildSessionPacket(t, buf, &len));
+    TEST_ASSERT_EQUAL(TELEM_PACKET_READY, feed_frame(buf, len));
+
+    telemetry_session_t out;
+    memset(&out, 0, sizeof(out));
+    TEST_ASSERT_TRUE(telemetry_consumer_get_session(&out));
+    TEST_ASSERT_EQUAL_INT16(-432, out.delta_time_ms);
+    TEST_ASSERT_EQUAL_UINT32(45678, out.current_lap_time_ms);
+    TEST_ASSERT_EQUAL_UINT32(91234, out.best_lap_time_ms);
+    TEST_ASSERT_EQUAL_UINT32(92345, out.last_lap_time_ms);
+    TEST_ASSERT_EQUAL_UINT32(90802, out.predicted_lap_time_ms);
+    TEST_ASSERT_EQUAL_UINT32(15432, out.current_sector_time_ms);
+    TEST_ASSERT_EQUAL_UINT32(30500, out.last_sector_time_ms);
+    TEST_ASSERT_EQUAL_UINT16(7, out.current_lap);
+    TEST_ASSERT_EQUAL_UINT16(30, out.total_laps);
+    TEST_ASSERT_EQUAL_INT16(3, out.position);
+    TEST_ASSERT_EQUAL_INT16(24, out.total_cars);
+}
+
+void test_electronics_round_trips_levels_and_flags(void) {
+    NormalizedTelemetry t;
+    memset(&t, 0, sizeof(t));
+    t.abs_level = 5;
+    t.tc_level = 3;
+    t.tc_cut = 7;
+    t.engine_map = 2;
+    t.pit_limiter = true;
+    t.headlights_on = true;
+    t.flashing_headlights = true;
+    t.brake_temp[0] = 350.5f;
+    t.brake_temp[3] = 412.5f;
+
+    uint8_t buf[TELEMETRY_MAX_FRAME_SIZE];
+    size_t len = 0;
+    TEST_ASSERT_TRUE(BuildElectronicsPacket(t, buf, &len));
+    TEST_ASSERT_EQUAL(TELEM_PACKET_READY, feed_frame(buf, len));
+
+    telemetry_electronics_t out;
+    memset(&out, 0, sizeof(out));
+    TEST_ASSERT_TRUE(telemetry_consumer_get_electronics(&out));
+    TEST_ASSERT_EQUAL_UINT8(5, out.abs_level);
+    TEST_ASSERT_EQUAL_UINT8(3, out.tc_level);
+    TEST_ASSERT_EQUAL_UINT8(7, out.tc_cut);
+    TEST_ASSERT_EQUAL_UINT8(2, out.engine_map);
+    TEST_ASSERT_EQUAL_UINT8(TELEM_FLAG_PIT_LIMITER | TELEM_FLAG_HEADLIGHTS | TELEM_FLAG_FLASH_HEADLIGHTS, out.flags);
+    TEST_ASSERT_EQUAL_FLOAT(350.5f, out.brake_temp[0]);
+    TEST_ASSERT_EQUAL_FLOAT(412.5f, out.brake_temp[3]);
+}
+
+/* A flash with the headlights off is its own bit: an indicator on
+ * TELEM_FLAG_HEADLIGHTS must not light with it. */
+void test_flashing_headlights_sets_only_its_bit(void) {
+    NormalizedTelemetry t;
+    memset(&t, 0, sizeof(t));
+    t.flashing_headlights = true;
+
+    uint8_t buf[TELEMETRY_MAX_FRAME_SIZE];
+    size_t len = 0;
+    TEST_ASSERT_TRUE(BuildElectronicsPacket(t, buf, &len));
+    TEST_ASSERT_EQUAL(TELEM_PACKET_READY, feed_frame(buf, len));
+
+    telemetry_electronics_t out;
+    memset(&out, 0, sizeof(out));
+    TEST_ASSERT_TRUE(telemetry_consumer_get_electronics(&out));
+    TEST_ASSERT_EQUAL_UINT8(TELEM_FLAG_FLASH_HEADLIGHTS, out.flags);
+}
+
+/* What a provider may send for a value its game does not have. The dash must
+ * show 0, the wire's "unavailable", never a wrapped -1 (71582:47.295, or a TC
+ * cut of 255). */
+void test_unavailable_values_reach_the_dash_as_zero(void) {
+    NormalizedTelemetry t;
+    memset(&t, 0, sizeof(t));
+    t.predicted_lap_time_ms = -1;
+    t.tc_cut = -1;
+
+    uint8_t buf[TELEMETRY_MAX_FRAME_SIZE];
+    size_t len = 0;
+    TEST_ASSERT_TRUE(BuildSessionPacket(t, buf, &len));
+    TEST_ASSERT_EQUAL(TELEM_PACKET_READY, feed_frame(buf, len));
+    TEST_ASSERT_TRUE(BuildElectronicsPacket(t, buf, &len));
+    TEST_ASSERT_EQUAL(TELEM_PACKET_READY, feed_frame(buf, len));
+
+    telemetry_session_t ses;
+    memset(&ses, 0xFF, sizeof(ses));
+    TEST_ASSERT_TRUE(telemetry_consumer_get_session(&ses));
+    TEST_ASSERT_EQUAL_UINT32(0, ses.predicted_lap_time_ms);
+
+    telemetry_electronics_t el;
+    memset(&el, 0xFF, sizeof(el));
+    TEST_ASSERT_TRUE(telemetry_consumer_get_electronics(&el));
+    TEST_ASSERT_EQUAL_UINT8(0, el.tc_cut);
+}
+
+void test_tc_cut_above_a_byte_is_clamped(void) {
+    NormalizedTelemetry t;
+    memset(&t, 0, sizeof(t));
+    t.tc_cut = 300;
+
+    TEST_ASSERT_EQUAL_UINT8(255, CurateElectronics(t).tc_cut);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_set_screen_frame_is_minimal);
@@ -315,5 +439,10 @@ int main(void) {
     RUN_TEST(test_null_args_with_nonzero_len_rejected);
     RUN_TEST(test_max_args_still_fits_the_frame);
     RUN_TEST(test_command_between_telemetry_frames_disturbs_neither);
+    RUN_TEST(test_session_round_trips_every_field);
+    RUN_TEST(test_electronics_round_trips_levels_and_flags);
+    RUN_TEST(test_flashing_headlights_sets_only_its_bit);
+    RUN_TEST(test_unavailable_values_reach_the_dash_as_zero);
+    RUN_TEST(test_tc_cut_above_a_byte_is_clamped);
     return UNITY_END();
 }

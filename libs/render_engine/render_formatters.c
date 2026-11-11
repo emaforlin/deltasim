@@ -133,6 +133,7 @@ static const render_binding_entry_t binding_table[] = {
 	{"session.current_lap_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, current_lap_time_ms)},
 	{"session.best_lap_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, best_lap_time_ms)},
 	{"session.last_lap_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, last_lap_time_ms)},
+	{"session.predicted_lap_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, predicted_lap_time_ms)},
 	{"session.current_sector_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, current_sector_time_ms)},
 	{"session.last_sector_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, last_sector_time_ms)},
 	{"session.current_lap", TELEM_PKT_SESSION, fmt_uint16, offsetof(telemetry_session_t, current_lap)},
@@ -143,6 +144,7 @@ static const render_binding_entry_t binding_table[] = {
 	/* electronics.* → TELEM_PKT_ELECTRONICS */
 	{"electronics.abs_level", TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, abs_level)},
 	{"electronics.tc_level", TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, tc_level)},
+	{"electronics.tc_cut", TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, tc_cut)},
 	{"electronics.engine_map", TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, engine_map)},
 	{"electronics.flags", TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, flags)},
 

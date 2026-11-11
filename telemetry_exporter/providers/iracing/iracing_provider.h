@@ -3,8 +3,8 @@
 #include <chrono>
 #include <iosfwd>
 
-#include "providers/common/game_provider.h"
 #include "irsdk_client.h"
+#include "providers/common/game_provider.h"
 
 /**
  * Indices into the iRacing variable table, resolved once per table change.
@@ -35,7 +35,9 @@ struct IRacingVarIds {
     int abs_active = -1;
     int dc_abs = -1;
     int dc_tc = -1;
+    int dc_tccut = -1;
     int engine_map = -1;
+    int headlight_flash = -1;
 
     // Tyres (FL, FR, RL, RR)
     int tyre_temp[4] = {-1, -1, -1, -1};
@@ -51,6 +53,7 @@ struct IRacingVarIds {
     int session_num = -1;
     int session_laps_remain = -1;
     int player_car_idx = -1;
+    int lap_delta_to_best_ok = -1;
 };
 
 /**

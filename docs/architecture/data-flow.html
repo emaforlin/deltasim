@@ -267,6 +267,8 @@
   .bind-table .pkt-pw { color: var(--accent-blue); }
   .bind-table .pkt-se { color: var(--accent-green); }
   .bind-table .pkt-el { color: var(--accent-purple); }
+  .bind-table .pkt-ty { color: var(--accent-red); }
+  .bind-table .pkt-si { color: var(--accent-orange); }
   .bind-table .fmt { color: var(--accent-orange); font-family: 'JetBrains Mono', monospace; }
   .bind-table tbody tr:last-child td { border-bottom: none; }
 
@@ -642,14 +644,17 @@
       <div class="box telem" style="margin-bottom:.8rem;">
         <div class="box-title" style="margin-bottom:.3rem;"><code>0x02</code> &nbsp;SESSION</div>
         <ul>
+          <li><code>delta_time_ms</code> &nbsp;int16</li>
           <li><code>current_lap_time_ms</code> &nbsp;uint32</li>
           <li><code>best_lap_time_ms</code> &nbsp;uint32</li>
           <li><code>last_lap_time_ms</code> &nbsp;uint32</li>
+          <li><code>current_sector_time_ms</code> &nbsp;uint32</li>
+          <li><code>last_sector_time_ms</code> &nbsp;uint32</li>
           <li><code>current_lap</code> &nbsp;uint16</li>
           <li><code>total_laps</code> &nbsp;uint16</li>
           <li><code>position</code> &nbsp;int16</li>
           <li><code>total_cars</code> &nbsp;int16</li>
-          <li><code>track_status</code> &nbsp;uint8</li>
+          <li><code>predicted_lap_time_ms</code> &nbsp;uint32</li>
         </ul>
       </div>
       <div class="box telem">
@@ -659,6 +664,8 @@
           <li><code>tc_level</code> &nbsp;uint8</li>
           <li><code>engine_map</code> &nbsp;uint8</li>
           <li><code>flags</code> &nbsp;uint8 (bitmask)</li>
+          <li><code>brake_temp[4]</code> &nbsp;float</li>
+          <li><code>tc_cut</code> &nbsp;uint8</li>
         </ul>
       </div>
     </div>
@@ -686,28 +693,51 @@
         <tr class="group-row"><td colspan="4">powertrain (0x01)</td></tr>
         <tr><td class="key">powertrain.rpm</td><td class="pkt-pw">POWERTRAIN</td><td class="fmt">fmt_uint16</td><td>telemetry_powertrain_t.rpm</td></tr>
         <tr><td class="key">powertrain.gear</td><td class="pkt-pw">POWERTRAIN</td><td class="fmt">fmt_gear</td><td>(specialized: R/N/1..n)</td></tr>
-        <tr><td class="key">powertrain.speed_kph</td><td class="pkt-pw">POWERTRAIN</td><td class="fmt">fmt_float0</td><td>telemetry_powertrain_t.speed_kph</td></tr>
-        <tr><td class="key">powertrain.fuel_kg</td><td class="pkt-pw">POWERTRAIN</td><td class="fmt">fmt_float1</td><td>telemetry_powertrain_t.fuel_kg</td></tr>
-        <tr><td class="key">powertrain.water_temp_c</td><td class="pkt-pw">POWERTRAIN</td><td class="fmt">fmt_float1</td><td>telemetry_powertrain_t.water_temp_c</td></tr>
+        <tr><td class="key">powertrain.speed_kph</td><td class="pkt-pw">POWERTRAIN</td><td class="fmt">fmt_float0</td><td>telemetry_powertrain_t.speed</td></tr>
+        <tr><td class="key">powertrain.fuel_remaining</td><td class="pkt-pw">POWERTRAIN</td><td class="fmt">fmt_float1</td><td>telemetry_powertrain_t.fuel_remaining</td></tr>
+        <tr><td class="key">powertrain.fuel_per_lap</td><td class="pkt-pw">POWERTRAIN</td><td class="fmt">fmt_float1</td><td>telemetry_powertrain_t.fuel_per_lap</td></tr>
+        <tr><td class="key">powertrain.laps_remaining_on_fuel</td><td class="pkt-pw">POWERTRAIN</td><td class="fmt">fmt_float1</td><td>telemetry_powertrain_t.laps_remaining_on_fuel</td></tr>
+        <tr><td class="key">powertrain.water_temp_c</td><td class="pkt-pw">POWERTRAIN</td><td class="fmt">fmt_float1</td><td>telemetry_powertrain_t.water_temp</td></tr>
+        <tr><td class="key">powertrain.oil_temp_c</td><td class="pkt-pw">POWERTRAIN</td><td class="fmt">fmt_float1</td><td>telemetry_powertrain_t.oil_temp</td></tr>
         <tr><td class="key">powertrain.throttle_pct</td><td class="pkt-pw">POWERTRAIN</td><td class="fmt">fmt_uint8</td><td>telemetry_powertrain_t.throttle_pct</td></tr>
         <tr><td class="key">powertrain.brake_pct</td><td class="pkt-pw">POWERTRAIN</td><td class="fmt">fmt_uint8</td><td>telemetry_powertrain_t.brake_pct</td></tr>
         <tr><td class="key">powertrain.clutch_pct</td><td class="pkt-pw">POWERTRAIN</td><td class="fmt">fmt_uint8</td><td>telemetry_powertrain_t.clutch_pct</td></tr>
 
         <tr class="group-row"><td colspan="4">session (0x02)</td></tr>
-        <tr><td class="key">session.current_lap_time_ms</td><td class="pkt-se">SESSION</td><td class="fmt">fmt_uint32</td><td>telemetry_session_t.current_lap_time_ms</td></tr>
-        <tr><td class="key">session.best_lap_time_ms</td><td class="pkt-se">SESSION</td><td class="fmt">fmt_uint32</td><td>telemetry_session_t.best_lap_time_ms</td></tr>
-        <tr><td class="key">session.last_lap_time_ms</td><td class="pkt-se">SESSION</td><td class="fmt">fmt_uint32</td><td>telemetry_session_t.last_lap_time_ms</td></tr>
+        <tr><td class="key">session.delta_time</td><td class="pkt-se">SESSION</td><td class="fmt">fmt_delta_time</td><td>telemetry_session_t.delta_time_ms</td></tr>
+        <tr><td class="key">session.current_lap_time</td><td class="pkt-se">SESSION</td><td class="fmt">fmt_time</td><td>telemetry_session_t.current_lap_time_ms</td></tr>
+        <tr><td class="key">session.best_lap_time</td><td class="pkt-se">SESSION</td><td class="fmt">fmt_time</td><td>telemetry_session_t.best_lap_time_ms</td></tr>
+        <tr><td class="key">session.last_lap_time</td><td class="pkt-se">SESSION</td><td class="fmt">fmt_time</td><td>telemetry_session_t.last_lap_time_ms</td></tr>
+        <tr><td class="key">session.predicted_lap_time</td><td class="pkt-se">SESSION</td><td class="fmt">fmt_time</td><td>telemetry_session_t.predicted_lap_time_ms</td></tr>
+        <tr><td class="key">session.current_sector_time</td><td class="pkt-se">SESSION</td><td class="fmt">fmt_time</td><td>telemetry_session_t.current_sector_time_ms</td></tr>
+        <tr><td class="key">session.last_sector_time</td><td class="pkt-se">SESSION</td><td class="fmt">fmt_time</td><td>telemetry_session_t.last_sector_time_ms</td></tr>
         <tr><td class="key">session.current_lap</td><td class="pkt-se">SESSION</td><td class="fmt">fmt_uint16</td><td>telemetry_session_t.current_lap</td></tr>
         <tr><td class="key">session.total_laps</td><td class="pkt-se">SESSION</td><td class="fmt">fmt_uint16</td><td>telemetry_session_t.total_laps</td></tr>
-        <tr><td class="key">session.position</td><td class="pkt-se">SESSION</td><td class="fmt">fmt_int16</td><td>telemetry_session_t.position</td></tr>
+        <tr><td class="key">session.position</td><td class="pkt-se">SESSION</td><td class="fmt">fmt_uint16</td><td>telemetry_session_t.position</td></tr>
         <tr><td class="key">session.total_cars</td><td class="pkt-se">SESSION</td><td class="fmt">fmt_int16</td><td>telemetry_session_t.total_cars</td></tr>
-        <tr><td class="key">session.track_status</td><td class="pkt-se">SESSION</td><td class="fmt">fmt_uint8</td><td>telemetry_session_t.track_status</td></tr>
 
         <tr class="group-row"><td colspan="4">electronics (0x03)</td></tr>
         <tr><td class="key">electronics.abs_level</td><td class="pkt-el">ELECTRONICS</td><td class="fmt">fmt_uint8</td><td>telemetry_electronics_t.abs_level</td></tr>
         <tr><td class="key">electronics.tc_level</td><td class="pkt-el">ELECTRONICS</td><td class="fmt">fmt_uint8</td><td>telemetry_electronics_t.tc_level</td></tr>
+        <tr><td class="key">electronics.tc_cut</td><td class="pkt-el">ELECTRONICS</td><td class="fmt">fmt_uint8</td><td>telemetry_electronics_t.tc_cut</td></tr>
         <tr><td class="key">electronics.engine_map</td><td class="pkt-el">ELECTRONICS</td><td class="fmt">fmt_uint8</td><td>telemetry_electronics_t.engine_map</td></tr>
         <tr><td class="key">electronics.flags</td><td class="pkt-el">ELECTRONICS</td><td class="fmt">fmt_uint8</td><td>telemetry_electronics_t.flags</td></tr>
+
+        <tr class="group-row"><td colspan="4">tyres (0x04)</td></tr>
+        <tr><td class="key">tyres.temp_fl</td><td class="pkt-ty">TYRES</td><td class="fmt">fmt_float1</td><td>telemetry_tyres_t.tyre_temp[0]</td></tr>
+        <tr><td class="key">tyres.temp_fr</td><td class="pkt-ty">TYRES</td><td class="fmt">fmt_float1</td><td>telemetry_tyres_t.tyre_temp[1]</td></tr>
+        <tr><td class="key">tyres.temp_rl</td><td class="pkt-ty">TYRES</td><td class="fmt">fmt_float1</td><td>telemetry_tyres_t.tyre_temp[2]</td></tr>
+        <tr><td class="key">tyres.temp_rr</td><td class="pkt-ty">TYRES</td><td class="fmt">fmt_float1</td><td>telemetry_tyres_t.tyre_temp[3]</td></tr>
+        <tr><td class="key">tyres.pressure_fl</td><td class="pkt-ty">TYRES</td><td class="fmt">fmt_float1</td><td>telemetry_tyres_t.tyre_pressure[0]</td></tr>
+        <tr><td class="key">tyres.pressure_fr</td><td class="pkt-ty">TYRES</td><td class="fmt">fmt_float1</td><td>telemetry_tyres_t.tyre_pressure[1]</td></tr>
+        <tr><td class="key">tyres.pressure_rl</td><td class="pkt-ty">TYRES</td><td class="fmt">fmt_float1</td><td>telemetry_tyres_t.tyre_pressure[2]</td></tr>
+        <tr><td class="key">tyres.pressure_rr</td><td class="pkt-ty">TYRES</td><td class="fmt">fmt_float1</td><td>telemetry_tyres_t.tyre_pressure[3]</td></tr>
+        <tr><td class="key">tyres.compound</td><td class="pkt-ty">TYRES</td><td class="fmt">fmt_uint8</td><td>telemetry_tyres_t.tyre_compound</td></tr>
+
+        <tr class="group-row"><td colspan="4">session_id (0x05)</td></tr>
+        <tr><td class="key">session_id.track_name</td><td class="pkt-si">SESSION_ID</td><td class="fmt">fmt_string</td><td>telemetry_session_id_t.track_name</td></tr>
+        <tr><td class="key">session_id.car_model</td><td class="pkt-si">SESSION_ID</td><td class="fmt">fmt_string</td><td>telemetry_session_id_t.car_model</td></tr>
+        <tr><td class="key">session_id.session_type</td><td class="pkt-si">SESSION_ID</td><td class="fmt">fmt_uint8</td><td>telemetry_session_id_t.session_type</td></tr>
       </tbody>
     </table>
   </div>
