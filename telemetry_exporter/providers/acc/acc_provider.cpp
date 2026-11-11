@@ -73,6 +73,7 @@ bool ACCProvider::Poll(NormalizedTelemetry& out) {
     out.tc_working = physicsData->tc > 0.0f;
     out.abs_level = graphicsData->ABS;
     out.tc_level = graphicsData->TC;
+    out.tc_cut = graphicsData->TCCUT;
     out.engine_map = graphicsData->EngineMap;
     memcpy(&out.brake_temp, physicsData->brakeTemp, sizeof(physicsData->brakeTemp));
 

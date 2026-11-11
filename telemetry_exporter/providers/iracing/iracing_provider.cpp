@@ -124,6 +124,7 @@ void IRacingProvider::ResolveVarIds() {
     ids.abs_active = m_client.Find("BrakeABSactive");
     ids.dc_abs = m_client.Find("dcABS");
     ids.dc_tc = m_client.Find("dcTractionControl");
+    ids.dc_tccut = m_client.Find("dcTractionControl2");
 
     /* No universal "engine map" variable exists — which knob a car exposes
      * depends on the car. Take the first one present; --dump-vars is how you
@@ -297,6 +298,7 @@ bool IRacingProvider::Poll(NormalizedTelemetry& out) {
     out.abs_working = m_client.GetBool(m_ids.abs_active);
     out.abs_level = m_client.GetInt(m_ids.dc_abs);
     out.tc_level = m_client.GetInt(m_ids.dc_tc);
+    out.tc_cut = m_client.GetInt(m_ids.dc_tccut);
     out.engine_map = m_client.GetInt(m_ids.engine_map);
 
     /* Fields with no iRacing equivalent are written explicitly rather than left

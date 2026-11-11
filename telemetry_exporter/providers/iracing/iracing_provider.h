@@ -35,6 +35,7 @@ struct IRacingVarIds {
     int abs_active = -1;
     int dc_abs = -1;
     int dc_tc = -1;
+    int dc_tccut = -1;
     int engine_map = -1;
 
     // Tyres (FL, FR, RL, RR)
