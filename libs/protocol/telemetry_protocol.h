@@ -85,6 +85,7 @@ typedef struct __attribute__((packed)) {
 	uint32_t current_lap_time_ms;
 	uint32_t best_lap_time_ms;
 	uint32_t last_lap_time_ms;
+	uint32_t predicted_lap_time_ms;
 
 	uint32_t current_sector_time_ms;
 	uint32_t last_sector_time_ms;

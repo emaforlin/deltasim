@@ -61,6 +61,13 @@ void test_lookup_session_position(void) {
 	TEST_ASSERT_EQUAL_PTR(fmt_uint16, e->formatter);
 }
 
+void test_lookup_session_predicted_lap_time(void) {
+	const render_binding_entry_t *e = render_binding_lookup("session.predicted_lap_time");
+	TEST_ASSERT_NOT_NULL(e);
+	TEST_ASSERT_EQUAL(TELEM_PKT_SESSION, e->packet_type);
+	TEST_ASSERT_EQUAL_PTR(fmt_time, e->formatter);
+}
+
 /* ── Binding lookup: electronics fields ────────────────────────────────── */
 
 void test_lookup_electronics_flags(void) {

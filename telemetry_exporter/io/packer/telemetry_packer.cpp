@@ -66,6 +66,7 @@ telemetry_session_t CurateSession(const NormalizedTelemetry& t) {
     pkt.last_lap_time_ms = static_cast<uint32_t>(t.last_lap_time_ms);
     pkt.current_sector_time_ms = static_cast<uint32_t>(t.current_sector_time_ms);
     pkt.last_sector_time_ms = static_cast<uint32_t>(t.last_sector_time_ms);
+    pkt.predicted_lap_time_ms = static_cast<uint32_t>(t.predicted_lap_time_ms);
     /* delta_time_ms is int in NormalizedTelemetry but int16_t on the wire; a
      * driver far off the reference lap would otherwise wrap to a nonsense sign. */
     pkt.delta_time_ms = static_cast<int16_t>(clamp(t.delta_time_ms, -32768, 32767));

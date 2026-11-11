@@ -133,6 +133,7 @@ static const render_binding_entry_t binding_table[] = {
 	{"session.current_lap_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, current_lap_time_ms)},
 	{"session.best_lap_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, best_lap_time_ms)},
 	{"session.last_lap_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, last_lap_time_ms)},
+	{"session.predicted_lap_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, predicted_lap_time_ms)},
 	{"session.current_sector_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, current_sector_time_ms)},
 	{"session.last_sector_time", TELEM_PKT_SESSION, fmt_time, offsetof(telemetry_session_t, last_sector_time_ms)},
 	{"session.current_lap", TELEM_PKT_SESSION, fmt_uint16, offsetof(telemetry_session_t, current_lap)},

@@ -258,6 +258,7 @@ static void synthetic_loop(void) {
 			.last_lap_time_ms = last_lap_ms,
 			.current_sector_time_ms = lap_time_ms % 31000,
 			.last_sector_time_ms = 30500,
+			.predicted_lap_time_ms = 91560,
 			.current_lap = lap,
 			.total_laps = 30,
 			.position = (int16_t)(3 + (lap % 3)),
