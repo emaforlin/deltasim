@@ -100,47 +100,47 @@ than passing raw ints through:
 - `tyre_position_t` — the per-corner array index order: `FL=0`, `FR=1`, `RL=2`, `RR=3`. Every `[4]` field below uses it.
 - `tyre_compound_t` — `TYRE_UNKNOWN` (`-1`), `TYRE_SLICKS`, `TYRE_WET`, `TYRE_INTERMEDIATE`.
 
-| Group (packet) | Field | Type | Convention |
-|---|---|---|---|
-| Session Identity (`PKT_SESSION_ID`) | `track_name` / `car_model` | `char[24]` | null-terminated string; must fit in 24 bytes incl. terminator (ACC converts its wide shared-memory strings via `CopyWideToNarrow`) |
-| | `session_type` | `session_type_t` | map your game's session enum onto the values above |
-| Session & Timing (`PKT_SESSION`) | `delta_time_ms` | `int` | delta to reference lap, ms (ACC derives it as `current_sector - last_sector`) |
-| | `current_lap_time_ms` / `best_lap_time_ms` / `last_lap_time_ms` | `int` | milliseconds |
-| | `current_sector_time_ms` / `last_sector_time_ms` | `int` | milliseconds |
-| | `current_lap` / `total_laps` | `int` | completed laps / race lap count |
-| | `position` / `total_cars` | `int` | 1-based race position, grid size |
-| Tyres (`PKT_TYRES`) | `tyre_pressure[4]` | `float` | per-corner (`tyre_position_t` order), **psi** — convert if your game reports otherwise (`IRacingProvider` scales iRacing's kPa by `0.145038`) so one dashboard scale works for every title |
-| | `tyre_temp[4]` | `float` | per-corner core temperature, °C |
-| | `tyre_compound` | `tyre_compound_t` | **not wired up** in either provider (set to `TYRE_UNKNOWN`); map it if your game exposes the fitted compound |
-| Powertrain (`PKT_POWERTRAIN`) | `rpm` | `int` | engine RPM |
-| | `gear` | `int` | `-1`=R, `0`=N, `1..N`=forward gears (**not** the raw 0=R/1=N/2=1st scheme many sims use — see `ACCProvider::Poll`, which subtracts 1) |
-| | `speed` | `float` | km/h |
-| | `throttle` / `brake` / `clutch` | `float` | `0.0`–`1.0` |
-| | `fuel_remaining` | `float` | liters (game-reported units) |
-| | `fuel_per_lap` | `float` | liters consumed per lap |
-| | `laps_remaining_on_fuel` | `float` | estimated laps left on current fuel |
-| | `water_temp` / `oil_temp` | `float` | °C (`oil_temp` is **not wired up** in `ACCProvider` — hardcoded to `999`) |
-| Electronics & Setup (`PKT_ELECTRONICS`) | `ignition` / `starter_engaged` / `pit_limiter` / `headlights_on` | `bool` | on/off — coerce from whatever truthy signal your game gives (ACC uses `!= 0`); `headlights_on` is **not wired up** in `ACCProvider` |
-| | `abs_working` / `tc_working` | `bool` | *intervention active this instant* — ACC coerces from `abs`/`tc > 0.0f`, distinct from the level settings below |
-| | `abs_level` / `tc_level` | `int` | driver-facing setting index (`0`=off, `1..N`=level), not intervention strength |
-| | `engine_map` | `int` | driver-facing engine map index |
-| | `brake_temp[4]` | `float` | per-corner (`tyre_position_t` order), °C |
+| Group (packet)                          | Field                                                                                     | Type              | Convention                                                                                                                                                                                 |
+| --------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Session Identity (`PKT_SESSION_ID`)     | `track_name` / `car_model`                                                                | `char[24]`        | null-terminated string; must fit in 24 bytes incl. terminator (ACC converts its wide shared-memory strings via `CopyWideToNarrow`)                                                         |
+|                                         | `session_type`                                                                            | `session_type_t`  | map your game's session enum onto the values above                                                                                                                                         |
+| Session & Timing (`PKT_SESSION`)        | `delta_time_ms`                                                                           | `int`             | delta to reference lap, ms (ACC derives it as `current_sector - last_sector`)                                                                                                              |
+|                                         | `current_lap_time_ms` / `best_lap_time_ms` / `last_lap_time_ms` / `predicted_lap_time_ms` | `int`             | milliseconds                                                                                                                                                                               |
+|                                         | `current_sector_time_ms` / `last_sector_time_ms`                                          | `int`             | milliseconds                                                                                                                                                                               |
+|                                         | `current_lap` / `total_laps`                                                              | `int`             | completed laps / race lap count                                                                                                                                                            |
+|                                         | `position` / `total_cars`                                                                 | `int`             | 1-based race position, grid size                                                                                                                                                           |
+| Tyres (`PKT_TYRES`)                     | `tyre_pressure[4]`                                                                        | `float`           | per-corner (`tyre_position_t` order), **psi** — convert if your game reports otherwise (`IRacingProvider` scales iRacing's kPa by `0.145038`) so one dashboard scale works for every title |
+|                                         | `tyre_temp[4]`                                                                            | `float`           | per-corner core temperature, °C                                                                                                                                                            |
+|                                         | `tyre_compound`                                                                           | `tyre_compound_t` | **not wired up** in either provider (set to `TYRE_UNKNOWN`); map it if your game exposes the fitted compound                                                                               |
+| Powertrain (`PKT_POWERTRAIN`)           | `rpm`                                                                                     | `int`             | engine RPM                                                                                                                                                                                 |
+|                                         | `gear`                                                                                    | `int`             | `-1`=R, `0`=N, `1..N`=forward gears (**not** the raw 0=R/1=N/2=1st scheme many sims use — see `ACCProvider::Poll`, which subtracts 1)                                                      |
+|                                         | `speed`                                                                                   | `float`           | km/h                                                                                                                                                                                       |
+|                                         | `throttle` / `brake` / `clutch`                                                           | `float`           | `0.0`–`1.0`                                                                                                                                                                                |
+|                                         | `fuel_remaining`                                                                          | `float`           | liters (game-reported units)                                                                                                                                                               |
+|                                         | `fuel_per_lap`                                                                            | `float`           | liters consumed per lap                                                                                                                                                                    |
+|                                         | `laps_remaining_on_fuel`                                                                  | `float`           | estimated laps left on current fuel                                                                                                                                                        |
+|                                         | `water_temp` / `oil_temp`                                                                 | `float`           | °C (`oil_temp` is **not wired up** in `ACCProvider` — hardcoded to `999`)                                                                                                                  |
+| Electronics & Setup (`PKT_ELECTRONICS`) | `ignition` / `starter_engaged` / `pit_limiter` / `headlights_on`                          | `bool`            | on/off — coerce from whatever truthy signal your game gives (ACC uses `!= 0`); `headlights_on` is **not wired up** in `ACCProvider`                                                        |
+|                                         | `abs_working` / `tc_working`                                                              | `bool`            | _intervention active this instant_ — ACC coerces from `abs`/`tc > 0.0f`, distinct from the level settings below                                                                            |
+|                                         | `abs_level` / `tc_level`                                                                  | `int`             | driver-facing setting index (`0`=off, `1..N`=level), not intervention strength                                                                                                             |
+|                                         | `engine_map`                                                                              | `int`             | driver-facing engine map index                                                                                                                                                             |
+|                                         | `brake_temp[4]`                                                                           | `float`           | per-corner (`tyre_position_t` order), °C                                                                                                                                                   |
 
 ### Fields a given game may not have
 
 No sim publishes all of this, and the two providers differ in what they leave out:
 
-| Field | ACC | iRacing |
-|---|---|---|
-| `oil_temp` | hardcoded `999` | real value |
-| `headlights_on` | **left unwritten (bug — reads as garbage)** | explicit `false` |
-| `starter_engaged` | real value | explicit `false` (no such variable) |
-| `tc_working` | real value | explicit `false` (only the `dcTractionControl` *setting* exists) |
-| `brake_temp[4]` | real values | explicit `0.0f` (`LFbrakeLinePress` is pressure, not temperature) |
-| `current_sector_time_ms` / `last_sector_time_ms` | real values | explicit `0` (no sector splits in the telemetry stream) |
-| `delta_time_ms` | derived as `current_sector - last_sector` | real `LapDeltaToSessionBestLap` |
-| `tyre_compound` | `TYRE_UNKNOWN` | `TYRE_UNKNOWN` |
-| `abs_level` / `tc_level` / `engine_map` | always present | **car-dependent** — `0` when the car has no such control |
+| Field                                            | ACC                                         | iRacing                                                           |
+| ------------------------------------------------ | ------------------------------------------- | ----------------------------------------------------------------- |
+| `oil_temp`                                       | hardcoded `999`                             | real value                                                        |
+| `headlights_on`                                  | **left unwritten (bug — reads as garbage)** | explicit `false`                                                  |
+| `starter_engaged`                                | real value                                  | explicit `false` (no such variable)                               |
+| `tc_working`                                     | real value                                  | explicit `false` (only the `dcTractionControl` _setting_ exists)  |
+| `brake_temp[4]`                                  | real values                                 | explicit `0.0f` (`LFbrakeLinePress` is pressure, not temperature) |
+| `current_sector_time_ms` / `last_sector_time_ms` | real values                                 | explicit `0` (no sector splits in the telemetry stream)           |
+| `delta_time_ms`                                  | derived as `current_sector - last_sector`   | real `LapDeltaToSessionBestLap`                                   |
+| `tyre_compound`                                  | `TYRE_UNKNOWN`                              | `TYRE_UNKNOWN`                                                    |
+| `abs_level` / `tc_level` / `engine_map`          | always present                              | **car-dependent** — `0` when the car has no such control          |
 
 Write every field, including the ones your game doesn't have. `out` is not zeroed
 between polls and `TelemetryPump`'s `NormalizedTelemetry` member is
@@ -181,7 +181,7 @@ Using `providers/acc/` as the reference implementation:
 
 3. **Implement `.cpp`.** Map your game's native fields onto `NormalizedTelemetry` per
    the table above. Keep unit/index conversions inline and commented (see how
-   `acc_provider.cpp` documents the gear-index shift) — the *why* of a conversion is
+   `acc_provider.cpp` documents the gear-index shift) — the _why_ of a conversion is
    easy to lose otherwise.
 
 4. **Add `CMakeLists.txt`**, mirroring `providers/acc/CMakeLists.txt`:
