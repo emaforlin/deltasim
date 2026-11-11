@@ -140,6 +140,8 @@ static void synthetic_loop(void) {
 	float oil_temp = 82.0f;
 	/* Per-corner tyre temps (°C): FL, FR, RL, RR */
 	float tyre_temp[4] = {80.0f, 80.0f, 80.0f, 80.0f};
+	/* Per-corner brake disc temps (°C): FL, FR, RL, RR */
+	float brake_temp[4] = {250.0f, 250.0f, 250.0f, 250.0f};
 	int seg_idx = 0;
 	float seg_time = 0.0f;
 	uint32_t tick = 0;
@@ -214,6 +216,17 @@ static void synthetic_loop(void) {
 			tyre_temp[i] = clampf(tyre_temp[i], 60.0f, 130.0f);
 		}
 
+		/* Brake discs: heat with brake pressure times speed (the energy being
+		 * shed), the fronts taking most of it, and cool toward 200 °C faster
+		 * the more air flows over them. */
+		float brake_power = brake * speed_ms;
+		float brake_cooling = 0.02f + speed_ms * 0.0015f;
+		for (int i = 0; i < 4; i++) {
+			float share = i < 2 ? 4.0f : 2.4f;
+			brake_temp[i] += (brake_power * share - (brake_temp[i] - 200.0f) * brake_cooling) * SIM_DT;
+			brake_temp[i] = clampf(brake_temp[i], 100.0f, 1000.0f);
+		}
+
 		/* ABS triggers during heavy braking, TC during wheelspin on corner exit */
 		uint8_t brake_pct = (uint8_t)(brake * 100.0f);
 		uint8_t throttle_pct = (uint8_t)(throttle * 100.0f);
@@ -252,6 +265,9 @@ static void synthetic_loop(void) {
 			.flags = flags,
 			.tc_cut = (uint8_t)(1 + (tick / 500) % 4), /* steps 1..4, every 10 s */
 		};
+		for (int i = 0; i < 4; i++) {
+			el.brake_temp[i] = brake_temp[i];
+		}
 		inject_packet(TELEM_PKT_ELECTRONICS, &el, sizeof(el));
 
 		int16_t delta_ms = (int16_t)(sinf((float)tick * 0.01f) * 600.0f);
