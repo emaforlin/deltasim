@@ -57,12 +57,17 @@ wire as whatever was in memory. Write an explicit value, and comment why.
 Put the field in the `telemetry_*_t` struct of the packet it belongs to, and choose its type and
 position with care:
 
-- **Append it at the end of the struct.** The consumer accepts a payload with
-  `length >= sizeof(struct)` and copies `sizeof(struct)` bytes. Firmware that does not know the
-  field yet still reads the old fields right, but only if their offsets did not move.
-- **Ship the exporter and the firmware together.** New firmware drops the shorter packets of an
-  old exporter: every widget bound to that packet freezes, with no error on screen. `.trec`
-  recordings made before the change replay the same way.
+- **Append it at the end of the struct.** Firmware that does not know the field yet copies the
+  first `sizeof(struct)` bytes it knows and ignores the rest, so it still reads the old fields
+  right, but only if their offsets did not move. The layout asserts at the end of
+  `telemetry_protocol.h` fail the build when they move: update the size there after appending.
+- **Shorter payloads.** Session and electronics accept a payload down to
+  `TELEM_SESSION_MIN_PAYLOAD` / `TELEM_ELECTRONICS_MIN_PAYLOAD` bytes, their layout before #107,
+  and read the fields it lacks as 0. An old exporter or `.trec` recording keeps driving every
+  field it carries, and the new field shows 0. The other packets need `length >= sizeof(struct)`:
+  new firmware drops an old exporter's shorter packet, and every widget bound to that packet
+  freezes, with no error on screen. Ship the exporter and the firmware together, or give that
+  packet a minimum length too.
 - **Keep the payload at 64 bytes or less** (`TELEMETRY_MAX_PAYLOAD`).
 - **Use the narrowest type that holds the value.** Powertrain, session, electronics and tyres
   go out on every tick, about 60 times a second, so each added byte costs about 60 B/s. The

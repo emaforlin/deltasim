@@ -124,6 +124,101 @@ void test_electronics_sets_new_dashboard_flag(void) {
 	TEST_ASSERT_FALSE(telemetry_consumer_take_dirty() & DIRTY_ELECTRONICS);
 }
 
+/* ── Tests: payloads of another layout ─────────────────────────────────── */
+
+/* An exporter or .trec recording from before #107 sends the session without
+ * predicted_lap_time_ms. Every field it carries must land where it belongs, and
+ * the one it lacks reads as 0, the wire's "unavailable". */
+void test_session_old_layout_is_accepted_and_zero_filled(void) {
+	telemetry_session_t ses = {0};
+	ses.delta_time_ms = -250;
+	ses.best_lap_time_ms = 91234;
+	ses.last_sector_time_ms = 30500;
+	ses.current_lap = 7;
+	ses.total_cars = 24;
+	ses.predicted_lap_time_ms = 0xDEADBEEFu; /* past the old layout: not sent */
+
+	TEST_ASSERT_EQUAL(TELEM_PACKET_READY, feed_packet(TELEM_PKT_SESSION, &ses, TELEM_SESSION_MIN_PAYLOAD));
+
+	telemetry_session_t out = {0};
+	TEST_ASSERT_TRUE(telemetry_consumer_get_session(&out));
+	TEST_ASSERT_EQUAL_INT16(-250, out.delta_time_ms);
+	TEST_ASSERT_EQUAL_UINT32(91234, out.best_lap_time_ms);
+	TEST_ASSERT_EQUAL_UINT32(30500, out.last_sector_time_ms);
+	TEST_ASSERT_EQUAL_UINT16(7, out.current_lap);
+	TEST_ASSERT_EQUAL_INT16(24, out.total_cars);
+	TEST_ASSERT_EQUAL_UINT32(0, out.predicted_lap_time_ms);
+}
+
+/* A short packet after a full one must not keep the full one's predicted lap:
+ * the dash would go on showing it with no sign that it is stale. */
+void test_session_old_layout_clears_a_previous_predicted_lap(void) {
+	telemetry_session_t ses = {0};
+	ses.predicted_lap_time_ms = 91560;
+	feed_packet(TELEM_PKT_SESSION, &ses, sizeof(ses));
+	feed_packet(TELEM_PKT_SESSION, &ses, TELEM_SESSION_MIN_PAYLOAD);
+
+	telemetry_session_t out = {0};
+	TEST_ASSERT_TRUE(telemetry_consumer_get_session(&out));
+	TEST_ASSERT_EQUAL_UINT32(0, out.predicted_lap_time_ms);
+}
+
+void test_session_shorter_than_old_layout_is_dropped(void) {
+	telemetry_session_t ses = {0};
+	feed_packet(TELEM_PKT_SESSION, &ses, TELEM_SESSION_MIN_PAYLOAD - 1);
+
+	telemetry_session_t out = {0};
+	TEST_ASSERT_FALSE(telemetry_consumer_get_session(&out));
+}
+
+/* A newer exporter may append fields this firmware does not know yet: the
+ * known ones still land, and the extra bytes are ignored. */
+void test_session_longer_payload_keeps_known_fields(void) {
+	telemetry_session_t ses = {0};
+	ses.total_cars = 24;
+	ses.predicted_lap_time_ms = 91560;
+	uint8_t payload[sizeof(telemetry_session_t) + 4];
+	memcpy(payload, &ses, sizeof(ses));
+	memset(payload + sizeof(ses), 0xAB, 4);
+
+	feed_packet(TELEM_PKT_SESSION, payload, sizeof(payload));
+
+	telemetry_session_t out = {0};
+	TEST_ASSERT_TRUE(telemetry_consumer_get_session(&out));
+	TEST_ASSERT_EQUAL_INT16(24, out.total_cars);
+	TEST_ASSERT_EQUAL_UINT32(91560, out.predicted_lap_time_ms);
+}
+
+/* Same as the session case: before #107 electronics had no tc_cut. engine_map
+ * and flags are the fields a moved offset would swap. */
+void test_electronics_old_layout_is_accepted_and_zero_filled(void) {
+	telemetry_electronics_t elec = {0};
+	elec.tc_level = 3;
+	elec.engine_map = 4;
+	elec.flags = TELEM_FLAG_HEADLIGHTS;
+	elec.brake_temp[3] = 412.5f;
+	elec.tc_cut = 9; /* past the old layout: not sent */
+
+	TEST_ASSERT_EQUAL(TELEM_PACKET_READY,
+					  feed_packet(TELEM_PKT_ELECTRONICS, &elec, TELEM_ELECTRONICS_MIN_PAYLOAD));
+
+	telemetry_electronics_t out = {0};
+	TEST_ASSERT_TRUE(telemetry_consumer_get_electronics(&out));
+	TEST_ASSERT_EQUAL_UINT8(3, out.tc_level);
+	TEST_ASSERT_EQUAL_UINT8(4, out.engine_map);
+	TEST_ASSERT_EQUAL_UINT8(TELEM_FLAG_HEADLIGHTS, out.flags);
+	TEST_ASSERT_EQUAL_FLOAT(412.5f, out.brake_temp[3]);
+	TEST_ASSERT_EQUAL_UINT8(0, out.tc_cut);
+}
+
+void test_electronics_shorter_than_old_layout_is_dropped(void) {
+	telemetry_electronics_t elec = {0};
+	feed_packet(TELEM_PKT_ELECTRONICS, &elec, TELEM_ELECTRONICS_MIN_PAYLOAD - 1);
+
+	telemetry_electronics_t out = {0};
+	TEST_ASSERT_FALSE(telemetry_consumer_get_electronics(&out));
+}
+
 /* ── Tests: powertrain still works ─────────────────────────────────────── */
 
 void test_powertrain_still_dispatched(void) {
@@ -398,6 +493,12 @@ int main(void) {
 	RUN_TEST(test_session_sets_new_timing_flag);
 	RUN_TEST(test_electronics_packet_dispatched);
 	RUN_TEST(test_electronics_sets_new_dashboard_flag);
+	RUN_TEST(test_session_old_layout_is_accepted_and_zero_filled);
+	RUN_TEST(test_session_old_layout_clears_a_previous_predicted_lap);
+	RUN_TEST(test_session_shorter_than_old_layout_is_dropped);
+	RUN_TEST(test_session_longer_payload_keeps_known_fields);
+	RUN_TEST(test_electronics_old_layout_is_accepted_and_zero_filled);
+	RUN_TEST(test_electronics_shorter_than_old_layout_is_dropped);
 	RUN_TEST(test_powertrain_still_dispatched);
 	RUN_TEST(test_unknown_type_returns_error);
 	RUN_TEST(test_snapshot_update_counts);

@@ -172,14 +172,23 @@ TELEMETRY_STATIC_ASSERT(sizeof(telemetry_session_id_t) <= TELEMETRY_MAX_PAYLOAD,
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_system_command_t) <= TELEMETRY_MAX_PAYLOAD,
 						"system command payload too large");
 
+/* The shortest payload each packet accepts: its layout before #107 appended a field.
+ * The consumer reads the fields a shorter payload lacks as 0, which the wire uses for
+ * "unavailable", so an older exporter or .trec recording still drives every field it
+ * carries. Firmware older than #107 reads a longer payload's first fields and ignores
+ * the rest. */
+#define TELEM_SESSION_MIN_PAYLOAD 30	 /* up to total_cars */
+#define TELEM_ELECTRONICS_MIN_PAYLOAD 20 /* up to brake_temp */
+
 /* Pin the layouts that firmware already in the field reads. The consumer copies a
  * payload by offset, so a field inserted mid-struct moves every field after it, and
  * a dash built from the old header then shows one value under another's name.
  * Append new fields at the end, and update the sizes here. */
-TELEMETRY_STATIC_ASSERT(offsetof(telemetry_session_t, predicted_lap_time_ms) == 30,
+TELEMETRY_STATIC_ASSERT(offsetof(telemetry_session_t, predicted_lap_time_ms) == TELEM_SESSION_MIN_PAYLOAD,
 						"session fields before predicted_lap_time_ms moved");
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_session_t) == 34, "session layout changed: append, then update this");
-TELEMETRY_STATIC_ASSERT(offsetof(telemetry_electronics_t, tc_cut) == 20, "electronics fields before tc_cut moved");
+TELEMETRY_STATIC_ASSERT(offsetof(telemetry_electronics_t, tc_cut) == TELEM_ELECTRONICS_MIN_PAYLOAD,
+						"electronics fields before tc_cut moved");
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_electronics_t) == 21, "electronics layout changed: append, then update this");
 /* Keeps TELEM_CMD_HEADER_SIZE honest: arg_len is derived as LENGTH minus it,
  * so a field added to the wire struct must be reflected here too. */

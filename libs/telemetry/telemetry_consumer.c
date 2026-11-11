@@ -106,6 +106,7 @@ static platform_mutex_t ctx_mutex = NULL;
 /* ── Forward declarations (private) ──────────────────────────────────── */
 
 static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt);
+static bool copy_payload(void *dst, size_t dst_size, size_t min_len, const telemetry_raw_packet_t *pkt);
 static telemetry_status_t enqueue_command(const telemetry_raw_packet_t *pkt);
 
 /* ── Public API ───────────────────────────────────────────────────────── */
@@ -346,8 +347,7 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
 			break;
 
 		case TELEM_PKT_SESSION:
-			if (pkt->length >= sizeof(telemetry_session_t)) {
-				memcpy(&ctx.snapshot.session, pkt->payload, sizeof(telemetry_session_t));
+			if (copy_payload(&ctx.snapshot.session, sizeof(telemetry_session_t), TELEM_SESSION_MIN_PAYLOAD, pkt)) {
 				ctx.snapshot.session_valid = true;
 				ctx.snapshot.session_update_count++;
 				ctx.dirty |= DIRTY_SESSION;
@@ -356,8 +356,8 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
 			break;
 
 		case TELEM_PKT_ELECTRONICS:
-			if (pkt->length >= sizeof(telemetry_electronics_t)) {
-				memcpy(&ctx.snapshot.electronics, pkt->payload, sizeof(telemetry_electronics_t));
+			if (copy_payload(&ctx.snapshot.electronics, sizeof(telemetry_electronics_t),
+							 TELEM_ELECTRONICS_MIN_PAYLOAD, pkt)) {
 				ctx.snapshot.electronics_valid = true;
 				ctx.snapshot.electronics_update_count++;
 				ctx.dirty |= DIRTY_ELECTRONICS;
@@ -406,6 +406,22 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
 	}
 
 	return status;
+}
+
+/* ── Private: copy a payload into its snapshot slot ───────────────────── */
+
+/* A payload shorter than the struct, down to min_len, is an older layout of the
+ * same packet (see TELEM_SESSION_MIN_PAYLOAD): the fields it lacks are zeroed,
+ * not left holding the previous packet's values. Bytes past the struct, from a
+ * newer exporter, are ignored. The caller holds ctx_mutex. */
+static bool copy_payload(void *dst, size_t dst_size, size_t min_len, const telemetry_raw_packet_t *pkt) {
+	if (pkt->length < min_len) {
+		return false;
+	}
+	size_t len = pkt->length < dst_size ? pkt->length : dst_size;
+	memset(dst, 0, dst_size);
+	memcpy(dst, pkt->payload, len);
+	return true;
 }
 
 /* ── Private: decode and enqueue a system command ─────────────────────
