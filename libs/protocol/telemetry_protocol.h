@@ -53,6 +53,7 @@ typedef enum {
 #define TELEM_FLAG_ABS_ACTIVE (1u << 3)
 #define TELEM_FLAG_TC_ACTIVE (1u << 4)
 #define TELEM_FLAG_HEADLIGHTS (1u << 5)
+#define TELEM_FLAG_FLASH_HEADLIGHTS (1 << 6)
 
 /* ── Payload: Electronics (TELEM_PKT_ELECTRONICS) ──────────────────────── */
 typedef struct __attribute__((packed)) {

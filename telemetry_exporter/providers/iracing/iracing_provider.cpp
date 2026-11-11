@@ -125,6 +125,7 @@ void IRacingProvider::ResolveVarIds() {
     ids.dc_abs = m_client.Find("dcABS");
     ids.dc_tc = m_client.Find("dcTractionControl");
     ids.dc_tccut = m_client.Find("dcTractionControl2");
+    ids.headlight_flash = m_client.Find("dcHeadlightFlash");
 
     /* No universal "engine map" variable exists — which knob a car exposes
      * depends on the car. Take the first one present; --dump-vars is how you
@@ -301,6 +302,7 @@ bool IRacingProvider::Poll(NormalizedTelemetry& out) {
     out.tc_level = m_client.GetInt(m_ids.dc_tc);
     out.tc_cut = m_client.GetInt(m_ids.dc_tccut);
     out.engine_map = m_client.GetInt(m_ids.engine_map);
+    out.flashing_lights = m_client.GetBool(m_ids.headlight_flash);
 
     /* Fields with no iRacing equivalent are written explicitly rather than left
      * alone: `out` is not cleared between polls and TelemetryPump's member is

@@ -75,6 +75,7 @@ bool ACCProvider::Poll(NormalizedTelemetry& out) {
     out.tc_level = graphicsData->TC;
     out.tc_cut = graphicsData->TCCUT;
     out.engine_map = graphicsData->EngineMap;
+    out.flashing_headlights = graphicsData->flashingLights;
     memcpy(&out.brake_temp, physicsData->brakeTemp, sizeof(physicsData->brakeTemp));
 
     // ── Session & Timing ──

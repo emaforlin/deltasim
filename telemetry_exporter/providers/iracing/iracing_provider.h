@@ -37,6 +37,7 @@ struct IRacingVarIds {
     int dc_tc = -1;
     int dc_tccut = -1;
     int engine_map = -1;
+    int headlight_flash = -1;
 
     // Tyres (FL, FR, RL, RR)
     int tyre_temp[4] = {-1, -1, -1, -1};

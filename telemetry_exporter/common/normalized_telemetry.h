@@ -76,6 +76,7 @@ struct NormalizedTelemetry {
     bool abs_working;
     bool tc_working;
     bool headlights_on;
+    bool flashing_headlights;
     int abs_level;  // 0=off, 1..N=level
     int tc_level;   // 0=off, 1..N=level
     int tc_cut;     // 1..N=level

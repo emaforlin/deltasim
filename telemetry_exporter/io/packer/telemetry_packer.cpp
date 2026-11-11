@@ -98,6 +98,7 @@ telemetry_electronics_t CurateElectronics(const NormalizedTelemetry& t) {
     if (t.ignition) flags |= TELEM_FLAG_IGNITION;
     if (t.starter_engaged) flags |= TELEM_FLAG_STARTER;
     if (t.headlights_on) flags |= TELEM_FLAG_HEADLIGHTS;
+    if (t.flashing_headlights) flags |= TELEM_FLAG_FLASH_HEADLIGHTS;
 
     pkt.flags = flags;
 
