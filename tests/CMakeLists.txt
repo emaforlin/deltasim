@@ -102,6 +102,11 @@ endif()
 iracing_provider_add_library(iracing_provider_stubbed)
 target_link_libraries(iracing_provider_stubbed PUBLIC host_stubs)
 
+# The ACC provider reads three fixed structs, each mapped by name. The same
+# stub hands each name the struct the test registered for it.
+acc_provider_add_library(acc_provider_stubbed)
+target_link_libraries(acc_provider_stubbed PUBLIC host_stubs)
+
 # ==============================================================================
 # Tests
 # ==============================================================================
@@ -146,6 +151,10 @@ add_host_test(test_telemetry_consumer telemetry/test_telemetry_consumer.c SimRac
 # telemetry_exporter: iRacing provider
 add_host_test(test_iracing_yaml     exporter/test_iracing_yaml.cpp     iracing_provider_stubbed)
 add_host_test(test_iracing_provider exporter/test_iracing_provider.cpp iracing_provider_stubbed)
+
+# telemetry_exporter: ACC provider. The packer is linked too, so a test can
+# follow a raw ACC value to what goes on the wire.
+add_host_test(test_acc_provider exporter/test_acc_provider.cpp acc_provider_stubbed telemetry_packer)
 
 # telemetry_exporter: packet packer. Linking the firmware's consumer lets the
 # tests feed a packed frame straight into its parser — the only place the host
