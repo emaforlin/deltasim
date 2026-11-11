@@ -104,8 +104,6 @@ bool ACCProvider::Poll(NormalizedTelemetry& out) {
     out.throttle = physicsData->gas;
     out.brake = physicsData->brake;
     out.clutch = physicsData->clutch;
-    /* Liters, the contract's unit and fuelXLap's, as measured in game with a
-     * refuel on the pit MFD. ACC's documentation says kg. */
     out.fuel_remaining = physicsData->fuel;
     out.fuel_per_lap = graphicsData->fuelXLap;
     out.laps_remaining_on_fuel = graphicsData->fuelEstimatedLaps;
