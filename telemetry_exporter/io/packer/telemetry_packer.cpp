@@ -20,6 +20,16 @@ static inline uint8_t float_to_pct(float v) {
     return static_cast<uint8_t>(clamp(static_cast<int>(std::round(v * 100.0f)), 0, 100));
 }
 
+/* A time the game does not have arrives as a negative placeholder, 0, or one
+ * far longer than any lap (ACC). Each leaves as TELEM_TIME_NONE: a negative
+ * would otherwise wrap and show on the dash as 71582:47.295. */
+static inline uint32_t curate_time_ms(int ms) {
+    if (ms <= 0 || static_cast<uint32_t>(ms) > TELEM_TIME_MAX_MS) {
+        return TELEM_TIME_NONE;
+    }
+    return static_cast<uint32_t>(ms);
+}
+
 /* Portable, bounded string copy. Copies at most (dst_size - 1) bytes from a
  * fixed-size source field and always null-terminates. Avoids strncpy_s (which
  * only exists on MSVC) and strncpy (which trips MSVC's C4996 deprecation),
@@ -61,19 +71,18 @@ telemetry_session_t CurateSession(const NormalizedTelemetry& t) {
     telemetry_session_t pkt;
     std::memset(&pkt, 0, sizeof(pkt));
 
-    pkt.current_lap_time_ms = static_cast<uint32_t>(t.current_lap_time_ms);
-    pkt.best_lap_time_ms = static_cast<uint32_t>(t.best_lap_time_ms);
-    pkt.last_lap_time_ms = static_cast<uint32_t>(t.last_lap_time_ms);
-    pkt.current_sector_time_ms = static_cast<uint32_t>(t.current_sector_time_ms);
-    pkt.last_sector_time_ms = static_cast<uint32_t>(t.last_sector_time_ms);
-    /* 0 is "unavailable" on the wire, as for the other lap times. A negative
-     * value would otherwise wrap and show on the dash as 71582:47.295. */
-    pkt.predicted_lap_time_ms = static_cast<uint32_t>(t.predicted_lap_time_ms > 0 ? t.predicted_lap_time_ms : 0);
+    pkt.current_lap_time_ms = curate_time_ms(t.current_lap_time_ms);
+    pkt.best_lap_time_ms = curate_time_ms(t.best_lap_time_ms);
+    pkt.last_lap_time_ms = curate_time_ms(t.last_lap_time_ms);
+    pkt.current_sector_time_ms = curate_time_ms(t.current_sector_time_ms);
+    pkt.last_sector_time_ms = curate_time_ms(t.last_sector_time_ms);
+    pkt.predicted_lap_time_ms = curate_time_ms(t.predicted_lap_time_ms);
     /* delta_time_ms is int in NormalizedTelemetry but int16_t on the wire; a
      * driver far off the reference lap would otherwise wrap to a nonsense sign. */
     pkt.delta_time_ms = static_cast<int16_t>(clamp(t.delta_time_ms, -32768, 32767));
     pkt.current_lap = static_cast<uint16_t>(t.current_lap);
-    pkt.total_laps = static_cast<uint16_t>(t.total_laps);
+    pkt.total_laps =
+        t.total_laps > 0 ? static_cast<uint16_t>(clamp(t.total_laps, 1, 65535)) : static_cast<uint16_t>(TELEM_COUNT_NONE);
     pkt.position = static_cast<int16_t>(t.position);
     pkt.total_cars = static_cast<int16_t>(t.total_cars);
 
@@ -113,7 +122,11 @@ telemetry_session_id_t CurateSessionId(const NormalizedTelemetry& t) {
 
     safe_copy_str(pkt.track_name, sizeof(pkt.track_name), t.track_name, sizeof(t.track_name));
     safe_copy_str(pkt.car_model, sizeof(pkt.car_model), t.car_model, sizeof(t.car_model));
-    pkt.session_type = static_cast<uint8_t>(t.session_type);
+    /* A value outside the enum (a game's own type the provider did not map)
+     * goes out as no value, never as a number no skin knows. */
+    pkt.session_type = (t.session_type >= SESSION_PRACTICE && t.session_type <= SESSION_HOTLAP)
+                           ? static_cast<uint8_t>(t.session_type)
+                           : static_cast<uint8_t>(TELEM_ENUM_NONE);
 
     return pkt;
 }
@@ -132,7 +145,9 @@ telemetry_tyres_t CurateTyres(const NormalizedTelemetry& t) {
     pkt.tyre_temp[2] = t.tyre_temp[2];
     pkt.tyre_temp[3] = t.tyre_temp[3];
 
-    pkt.tyre_compound = static_cast<uint8_t>(t.tyre_compound);
+    pkt.tyre_compound = (t.tyre_compound >= TYRE_SLICKS && t.tyre_compound <= TYRE_INTERMEDIATE)
+                            ? static_cast<uint8_t>(t.tyre_compound)
+                            : static_cast<uint8_t>(TELEM_ENUM_NONE);
 
     return pkt;
 }
