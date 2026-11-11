@@ -85,6 +85,13 @@ void test_lookup_electronics_tc_level(void) {
 	TEST_ASSERT_EQUAL_PTR(fmt_uint8, e->formatter);
 }
 
+void test_lookup_electronics_tc_cut(void) {
+	const render_binding_entry_t *e = render_binding_lookup("electronics.tc_cut");
+	TEST_ASSERT_NOT_NULL(e);
+	TEST_ASSERT_EQUAL(TELEM_PKT_ELECTRONICS, e->packet_type);
+	TEST_ASSERT_EQUAL_PTR(fmt_uint8, e->formatter);
+}
+
 /* ── Binding lookup: not found / edge cases ────────────────────────────── */
 
 void test_lookup_unknown_key_returns_null(void) { TEST_ASSERT_NULL(render_binding_lookup("nonexistent.field")); }

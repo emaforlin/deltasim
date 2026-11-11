@@ -84,6 +84,7 @@ telemetry_electronics_t CurateElectronics(const NormalizedTelemetry& t) {
 
     pkt.abs_level = static_cast<uint8_t>(t.abs_level);
     pkt.tc_level = static_cast<uint8_t>(t.tc_level);
+    pkt.tc_cut = static_cast<uint8_t>(t.tc_cut);
     pkt.engine_map = static_cast<uint8_t>(t.engine_map);
     pkt.brake_temp[0] = t.brake_temp[0];
     pkt.brake_temp[1] = t.brake_temp[1];

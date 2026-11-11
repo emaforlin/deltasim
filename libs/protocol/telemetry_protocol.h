@@ -58,6 +58,7 @@ typedef enum {
 typedef struct __attribute__((packed)) {
 	uint8_t abs_level;
 	uint8_t tc_level;
+	uint8_t tc_cut;
 	uint8_t engine_map;
 	uint8_t flags; /**< Includes pit limiter, abs/tc active, etc */
 	float brake_temp[4];

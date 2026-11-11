@@ -144,6 +144,7 @@ static const render_binding_entry_t binding_table[] = {
 	/* electronics.* → TELEM_PKT_ELECTRONICS */
 	{"electronics.abs_level", TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, abs_level)},
 	{"electronics.tc_level", TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, tc_level)},
+	{"electronics.tc_cut", TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, tc_cut)},
 	{"electronics.engine_map", TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, engine_map)},
 	{"electronics.flags", TELEM_PKT_ELECTRONICS, fmt_uint8, offsetof(telemetry_electronics_t, flags)},
 
