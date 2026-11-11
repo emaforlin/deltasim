@@ -79,34 +79,56 @@ The widget receives the field as text, formatted as below. `bar`, `indicator` an
 (`powertrain.gear` shows `R` and `N`, the lap times show `m:ss.mmm`) reads as 0 there, or
 as the leading digits only.
 
-| Key                                                                                                 | Packet      | Text                                               |
-| --------------------------------------------------------------------------------------------------- | ----------- | -------------------------------------------------- |
-| `powertrain.rpm`                                                                                    | powertrain  | integer                                            |
-| `powertrain.gear`                                                                                   | powertrain  | `R`, `N`, `1`…                                     |
-| `powertrain.speed_kph`                                                                              | powertrain  | integer (truncated)                                |
-| `powertrain.fuel_remaining`, `fuel_per_lap`, `laps_remaining_on_fuel`, `water_temp_c`, `oil_temp_c` | powertrain  | one decimal                                        |
-| `powertrain.throttle_pct`, `brake_pct`, `clutch_pct`                                                | powertrain  | integer 0–100                                      |
-| `session.current_lap_time`, `best_lap_time`, `last_lap_time`, `predicted_lap_time`                  | session     | `m:ss.mmm`                                         |
-| `session.current_sector_time`, `last_sector_time`                                                   | session     | `m:ss.mmm`                                         |
-| `session.delta_time`                                                                                | session     | `+s.mmm` / `-s.mmm`, always signed                 |
-| `session.current_lap`, `total_laps`, `position`, `total_cars`                                       | session     | integer                                            |
-| `electronics.abs_level`, `tc_level`, `tc_cut`, `engine_map`                                         | electronics | integer                                            |
-| `electronics.flags`                                                                                 | electronics | integer, a bitmask: see [below](#electronicsflags) |
-| `tyres.temp_fl`, `temp_fr`, `temp_rl`, `temp_rr`, `pressure_fl`…`pressure_rr`                       | tyres       | one decimal                                        |
-| `tyres.compound`                                                                                    | tyres       | integer                                            |
-| `session_id.track_name`, `car_model`                                                                | session_id  | text                                               |
-| `session_id.session_type`                                                                           | session_id  | integer                                            |
-
-From iRacing, a time with no value arrives as 0 and shows `0:00.000`: the sector times
-always, a lap time until that lap exists, and `session.predicted_lap_time` until there is
-a best lap in the session and a valid delta. `abs_level`, `tc_level`, `tc_cut` and
-`engine_map` show `0` on a car without that control.
+| Key                                                                                                 | Packet      | Text                                               | No value   |
+| --------------------------------------------------------------------------------------------------- | ----------- | -------------------------------------------------- | ---------- |
+| `powertrain.rpm`                                                                                    | powertrain  | integer                                            |            |
+| `powertrain.gear`                                                                                   | powertrain  | `R`, `N`, `1`…                                     |            |
+| `powertrain.speed_kph`                                                                              | powertrain  | integer (truncated)                                | `--`       |
+| `powertrain.fuel_remaining`, `fuel_per_lap`, `laps_remaining_on_fuel`, `water_temp_c`, `oil_temp_c` | powertrain  | one decimal                                        | `--`       |
+| `powertrain.throttle_pct`, `brake_pct`, `clutch_pct`                                                | powertrain  | integer 0–100                                      |            |
+| `session.current_lap_time`, `best_lap_time`, `last_lap_time`, `predicted_lap_time`                  | session     | `m:ss.mmm`                                         | `-:--.---` |
+| `session.current_sector_time`, `last_sector_time`                                                   | session     | `m:ss.mmm`                                         | `-:--.---` |
+| `session.delta_time`                                                                                | session     | `+s.mmm` / `-s.mmm`, always signed                 |            |
+| `session.current_lap`, `position`, `total_cars`                                                     | session     | integer                                            |            |
+| `session.total_laps`                                                                                | session     | integer                                            | `--`       |
+| `electronics.abs_level`, `tc_level`, `tc_cut`, `engine_map`                                         | electronics | integer                                            |            |
+| `electronics.flags`                                                                                 | electronics | integer, a bitmask: see [below](#electronicsflags) |            |
+| `electronics.brake_temp_fl`, `brake_temp_fr`, `brake_temp_rl`, `brake_temp_rr`                      | electronics | one decimal, °C                                    | `--`       |
+| `tyres.temp_fl`, `temp_fr`, `temp_rl`, `temp_rr`, `pressure_fl`…`pressure_rr`                       | tyres       | one decimal                                        | `--`       |
+| `tyres.compound`                                                                                    | tyres       | integer                                            | `--`       |
+| `session_id.track_name`, `car_model`                                                                | session_id  | text                                               |            |
+| `session_id.session_type`                                                                           | session_id  | integer                                            | `--`       |
 
 The engine caches each binding's text in 16 bytes (`RENDER_MAX_TEXT_LEN`), so a value is
 cut at 15 characters: a long `track_name` or `car_model` shows truncated.
 
 Only widgets on the page that is shown are updated. A page that comes back is refreshed
 with the latest value of every packet.
+
+### No value
+
+A field the game does not have, or has not set yet, shows the text in the last column
+instead of a number:
+
+- A time shows `-:--.---` when it is 0, or longer than 24 h (`TELEM_TIME_MAX_MS`).
+- A decimal value, and `speed_kph`, show `--` when they are not a finite number.
+- `session.total_laps` shows `--` when it is 0: a timed session, or a game with no lap count.
+- `tyres.compound` and `session_id.session_type` show `--` when they are 255.
+
+A key with an empty cell has no such text: `session.current_lap` shows `0` before the first
+lap is done. A `bar`, `indicator` or `led_strip` reads `--` and `-:--.---` as 0. The text
+is fixed: a skin cannot change it.
+
+What has no value depends on the game:
+
+- **ACC:** `oil_temp_c` and `total_laps` always, a lap time until that lap exists,
+  `tyres.compound` when its name says neither wet nor dry, and `session_type` in a time
+  attack, drift, drag or hot stint session.
+- **iRacing:** the sector times, the brake temperatures and `tyres.compound` always, a lap
+  time until that lap exists, and `session.predicted_lap_time` until there is a best lap in
+  the session and a valid delta.
+
+`abs_level`, `tc_level`, `tc_cut` and `engine_map` show `0` on a car without that control.
 
 ### `electronics.flags`
 
@@ -126,6 +148,10 @@ One byte; each bit is one state. The bits are the `TELEM_FLAG_*` macros in
 
 A flash with the headlights off sets bit 6 alone. Bit 7 is unused. Read one with an
 [`indicator`](#indicator) and its `bitmask`.
+
+From iRacing, bits 1, 4 and 5 are always 0: iRacing publishes no starter, traction control
+intervention or headlights state. From ACC, bit 5 is on at every light switch position but
+off.
 
 ## `label`
 
@@ -414,6 +440,7 @@ writes nothing. Neither the callback nor the tick allocates.
 | Color strings                                   | `skin_color_parse()` in `libs/skin_engine/src/skin_color.c`                                                                      |
 | Building the LVGL objects                       | `build_widget()` and `build_*_widget()` in `libs/skin_engine/src/skin_builder.c`                                                 |
 | Binding keys and their text                     | `binding_table[]` and the `fmt_*` formatters in `libs/render_engine/render_formatters.c`                                         |
+| No-value text and the values that trigger it    | `FMT_TEXT_NONE`, `FMT_TIME_NONE` in `render_formatters.h`; `TELEM_*_NONE` in `libs/protocol/telemetry_protocol.h`                |
 | Runtime configs, callbacks, tick                | `bar_thresholds_t`, `indicator_config_t`, `led_strip_config_t`, `render_cb_*()`, `render_engine_tick()` in `libs/render_engine/` |
 | LED strip fill order, colors, blink (LVGL-free) | `libs/render_engine/render_led_strip.c`, `include/render_led_strip.h`                                                            |
 | Asset loading                                   | `load_assets_from_desc()` in `libs/skin_engine/src/skin_engine.c`, `libs/skin_engine/src/skin_assets.c`                          |
