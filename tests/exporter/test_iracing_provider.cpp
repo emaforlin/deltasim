@@ -626,14 +626,16 @@ static void test_fields_iracing_does_not_publish_are_written_anyway(void) {
     NormalizedTelemetry t = PoisonedTelemetry();
     TEST_ASSERT_TRUE(provider.Poll(t));
 
+    /* Flag bits 1, 4 and 5: no iRacing variable, always 0. */
     TEST_ASSERT_FALSE(t.headlights_on);
     TEST_ASSERT_FALSE(t.starter_engaged);
     TEST_ASSERT_FALSE(t.tc_working);
+    /* The rest go out as the wire's "no value", which the dash shows as -- or -:--.--- */
     TEST_ASSERT_EQUAL_INT(TYRE_UNKNOWN, t.tyre_compound);
-    TEST_ASSERT_EQUAL_INT(0, t.current_sector_time_ms);
-    TEST_ASSERT_EQUAL_INT(0, t.last_sector_time_ms);
+    TEST_ASSERT_EQUAL_INT(TELEM_TIME_NONE, t.current_sector_time_ms);
+    TEST_ASSERT_EQUAL_INT(TELEM_TIME_NONE, t.last_sector_time_ms);
     for (int i = 0; i < 4; i++) {
-        TEST_ASSERT_EQUAL_FLOAT(0.0f, t.brake_temp[i]);
+        TEST_ASSERT_TRUE(isnan(t.brake_temp[i]));
     }
 }
 
