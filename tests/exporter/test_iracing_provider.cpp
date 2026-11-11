@@ -77,6 +77,8 @@ const VarDef kVars[] = {
     {"PlayerCarIdx", irsdk_int, 116},
     {"SessionTimeAsDouble", irsdk_double, 120},
     {"LapDeltaToSessionBestLap_OK", irsdk_bool, 128},
+    {"dcTractionControl2", irsdk_float, 132},
+    {"dcHeadlightFlash", irsdk_bool, 136},
     /* Deliberately describes a field that would run past the end of the buffer:
      * the table comes from another process and must not be trusted blindly. */
     {"BeyondBufferEnd", irsdk_float, 142},
@@ -142,6 +144,19 @@ class FakeSim {
     void Publish(int buf = 0) { SetTick(buf, ++m_tick); }
 
     void Disconnect() { hdr()->status = 0; }
+
+    /** Drops `name` from the variable table, as a car without that control
+     * would. Call it before Connect(): the provider resolves names there. */
+    void HideVar(const char* name) {
+        irsdk_varHeader* table = reinterpret_cast<irsdk_varHeader*>(m_mem.data() + hdr()->varHeaderOffset);
+        for (int i = 0; i < kNumVars; i++) {
+            if (strcmp(kVars[i].name, name) == 0) {
+                table[i].name[0] = '\0';
+                return;
+            }
+        }
+        TEST_FAIL_MESSAGE("unknown test variable");
+    }
 
     void SetSessionInfo(const char* yaml) {
         irsdk_header* h = hdr();
@@ -213,6 +228,8 @@ void WriteNominalFrame(FakeSim& sim) {
     sim.SetBool("BrakeABSactive", false);
     sim.SetFloat("dcABS", 4.0f);
     sim.SetFloat("dcTractionControl", 2.0f);
+    sim.SetFloat("dcTractionControl2", 3.0f);
+    sim.SetBool("dcHeadlightFlash", false);
     sim.SetFloat("LFtempCM", 80.0f);
     sim.SetFloat("RFtempCM", 81.0f);
     sim.SetFloat("LRtempCM", 82.0f);
@@ -549,7 +566,42 @@ static void test_electronics_flags(void) {
     TEST_ASSERT_TRUE(t.ignition);  // on track, engine not stalled
     TEST_ASSERT_EQUAL_INT(4, t.abs_level);
     TEST_ASSERT_EQUAL_INT(2, t.tc_level);
+    TEST_ASSERT_EQUAL_INT(3, t.tc_cut);
+    TEST_ASSERT_FALSE(t.flashing_headlights);
     TEST_ASSERT_EQUAL_INT(0, t.engine_map);  // no engine-map variable on this car
+}
+
+static void test_headlight_flash_is_read(void) {
+    IRacingProvider provider;
+    TEST_ASSERT_TRUE(provider.Connect());
+    WriteNominalFrame(*g_sim);
+    g_sim->SetBool("dcHeadlightFlash", true);
+    g_sim->Publish();
+
+    NormalizedTelemetry t = PoisonedTelemetry();
+    TEST_ASSERT_TRUE(provider.Poll(t));
+    TEST_ASSERT_TRUE(t.flashing_headlights);
+    TEST_ASSERT_FALSE(t.headlights_on);  // a flash is its own flag
+}
+
+/* Many cars have no TC cut control, and some no flash. Their values must read
+ * as 0 and off, not as whatever the reused struct held: the buffer still holds
+ * a 4 and a true, which only a lookup by the hidden names would find. */
+static void test_car_without_tc_cut_or_flash_reports_zero(void) {
+    g_sim->HideVar("dcTractionControl2");
+    g_sim->HideVar("dcHeadlightFlash");
+    IRacingProvider provider;
+    TEST_ASSERT_TRUE(provider.Connect());
+    WriteNominalFrame(*g_sim);
+    g_sim->SetFloat("dcTractionControl2", 4.0f);
+    g_sim->SetBool("dcHeadlightFlash", true);
+    g_sim->Publish();
+
+    NormalizedTelemetry t = PoisonedTelemetry();
+    TEST_ASSERT_TRUE(provider.Poll(t));
+    TEST_ASSERT_EQUAL_INT(0, t.tc_cut);
+    TEST_ASSERT_FALSE(t.flashing_headlights);
+    TEST_ASSERT_EQUAL_INT(2, t.tc_level);  // the rest of the car is unaffected
 }
 
 static void test_stalled_engine_clears_ignition(void) {
@@ -695,6 +747,8 @@ int main(void) {
     RUN_TEST(test_predicted_lap_is_zero_while_the_delta_is_invalid);
     RUN_TEST(test_unset_lap_times_report_zero);
     RUN_TEST(test_electronics_flags);
+    RUN_TEST(test_headlight_flash_is_read);
+    RUN_TEST(test_car_without_tc_cut_or_flash_reports_zero);
     RUN_TEST(test_stalled_engine_clears_ignition);
     RUN_TEST(test_fields_iracing_does_not_publish_are_written_anyway);
     RUN_TEST(test_session_identity_comes_from_the_yaml);
