@@ -302,7 +302,7 @@ bool IRacingProvider::Poll(NormalizedTelemetry& out) {
     out.tc_level = m_client.GetInt(m_ids.dc_tc);
     out.tc_cut = m_client.GetInt(m_ids.dc_tccut);
     out.engine_map = m_client.GetInt(m_ids.engine_map);
-    out.flashing_lights = m_client.GetBool(m_ids.headlight_flash);
+    out.flashing_headlights = m_client.GetBool(m_ids.headlight_flash);
 
     /* Fields with no iRacing equivalent are written explicitly rather than left
      * alone: `out` is not cleared between polls and TelemetryPump's member is
