@@ -644,14 +644,17 @@
       <div class="box telem" style="margin-bottom:.8rem;">
         <div class="box-title" style="margin-bottom:.3rem;"><code>0x02</code> &nbsp;SESSION</div>
         <ul>
+          <li><code>delta_time_ms</code> &nbsp;int16</li>
           <li><code>current_lap_time_ms</code> &nbsp;uint32</li>
           <li><code>best_lap_time_ms</code> &nbsp;uint32</li>
           <li><code>last_lap_time_ms</code> &nbsp;uint32</li>
+          <li><code>current_sector_time_ms</code> &nbsp;uint32</li>
+          <li><code>last_sector_time_ms</code> &nbsp;uint32</li>
           <li><code>current_lap</code> &nbsp;uint16</li>
           <li><code>total_laps</code> &nbsp;uint16</li>
           <li><code>position</code> &nbsp;int16</li>
           <li><code>total_cars</code> &nbsp;int16</li>
-          <li><code>track_status</code> &nbsp;uint8</li>
+          <li><code>predicted_lap_time_ms</code> &nbsp;uint32</li>
         </ul>
       </div>
       <div class="box telem">
@@ -661,6 +664,8 @@
           <li><code>tc_level</code> &nbsp;uint8</li>
           <li><code>engine_map</code> &nbsp;uint8</li>
           <li><code>flags</code> &nbsp;uint8 (bitmask)</li>
+          <li><code>brake_temp[4]</code> &nbsp;float</li>
+          <li><code>tc_cut</code> &nbsp;uint8</li>
         </ul>
       </div>
     </div>

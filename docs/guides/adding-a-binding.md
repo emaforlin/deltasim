@@ -71,7 +71,7 @@ position with care:
 - **Keep the payload at 64 bytes or less** (`TELEMETRY_MAX_PAYLOAD`).
 - **Use the narrowest type that holds the value.** Powertrain, session, electronics and tyres
   go out on every tick, about 60 times a second, so each added byte costs about 60 B/s. The
-  four of them, framed, already use about 8 kB/s (133 B per tick) of the roughly 11.5 kB/s a
+  four of them, framed, already use about 8 kB/s (138 B per tick) of the roughly 11.5 kB/s a
   115200-baud line carries.
   Session ID goes out once a second.
 
@@ -166,7 +166,7 @@ use a `bitmask`. A new key that is a bitmask has to be added there too.
 An on/off state (a light, a warning) is one bit of `electronics.flags`, read by an `indicator`
 with a `bitmask`. No key and no editor change are needed:
 
-1. Define `TELEM_FLAG_<NAME>` in `telemetry_protocol.h`. Bits 6 and 7 are free.
+1. Define `TELEM_FLAG_<NAME>` in `telemetry_protocol.h`. Bit 7 is free.
 2. Add the `bool` to `NormalizedTelemetry` and write it in every provider (steps 1–2).
 3. Set the bit in `CurateElectronics()`.
 4. Add the row to the [`electronics.flags`](../architecture/skin-widgets.md#electronicsflags)
