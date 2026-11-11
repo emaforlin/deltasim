@@ -101,7 +101,7 @@ struct SPageFilePhysics {
   int packetId;       // Current step index
   float gas;          // Gas pedal input value (from -0 to 1.0)
   float brake;        // Brake pedal input value (from -0 to 1.0)
-  float fuel;         // Fuel amount remaining in kg
+  float fuel;         // Fuel amount remaining in liters (ACC's docs say kg; measured in game)
   int gear;           // Current gear
   int rpm;            // Engine rpm
   float steerAngle;   // Sterring input value (from -1.0 to 1.0)

@@ -10,12 +10,16 @@
  * 2 on Windows, so these structs do not have the game's layout here.
  */
 
+#include <math.h>
 #include <string.h>
 #include <unity.h>
 #include <wchar.h>
 
+#include <cstdint>
+
 #include "acc_provider.h"
 #include "acc_shmem.h"
+#include "io/packer/telemetry_packer.h"
 
 extern "C" {
 /** The single-region mapping the windows.h stub falls back to. ACC never uses it. */
@@ -239,6 +243,156 @@ static void test_lap_times_are_copied_raw(void) {
     TEST_ASSERT_EQUAL_INT(6, t.position);
 }
 
+/* ── Mappings (#113) ─────────────────────────────────────────────────────── */
+
+/* Before a lap exists ACC reports a time far longer than any lap. The provider
+ * passes it on; what reaches the wire is TELEM_TIME_NONE. */
+static void test_pre_first_lap_times_go_out_as_no_value(void) {
+    ACCProvider provider;
+    WriteNominalFrame(*g_acc);
+    TEST_ASSERT_TRUE(provider.Connect());
+    NormalizedTelemetry t = PoisonedTelemetry();
+
+    const int no_lap[2] = {INT32_MAX, -1};
+    for (int v : no_lap) {
+        g_acc->graphics.iLastTime = v;
+        g_acc->graphics.iBestTime = v;
+        g_acc->graphics.iEstimatedLapTime = v;
+        TEST_ASSERT_TRUE(provider.Poll(t));
+
+        const telemetry_session_t ses = CurateSession(t);
+        TEST_ASSERT_EQUAL_UINT32(TELEM_TIME_NONE, ses.last_lap_time_ms);
+        TEST_ASSERT_EQUAL_UINT32(TELEM_TIME_NONE, ses.best_lap_time_ms);
+        TEST_ASSERT_EQUAL_UINT32(TELEM_TIME_NONE, ses.predicted_lap_time_ms);
+        TEST_ASSERT_EQUAL_UINT32(92500, ses.current_lap_time_ms);  // the lap under way is still a time
+    }
+}
+
+/* headlights_on used to be left unwritten, so its flag bit went out as
+ * whatever the struct held: the poison here. */
+static void test_headlights_follow_the_lights_stage(void) {
+    ACCProvider provider;
+    WriteNominalFrame(*g_acc);
+    TEST_ASSERT_TRUE(provider.Connect());
+
+    const int stage[3] = {0, 1, 2};
+    const bool on[3] = {false, true, true};
+    for (int i = 0; i < 3; i++) {
+        g_acc->graphics.lightsStage = stage[i];
+        NormalizedTelemetry t = PoisonedTelemetry();
+        TEST_ASSERT_TRUE(provider.Poll(t));
+        TEST_ASSERT_EQUAL(on[i], t.headlights_on);
+        TEST_ASSERT_EQUAL_UINT8(on[i] ? TELEM_FLAG_HEADLIGHTS : 0, CurateElectronics(t).flags & TELEM_FLAG_HEADLIGHTS);
+    }
+}
+
+/* ACC's shared memory has no oil temperature: no value, never a made-up 999. */
+static void test_oil_temp_is_no_value(void) {
+    ACCProvider provider;
+    const NormalizedTelemetry t = PollNominal(provider);
+    TEST_ASSERT_TRUE(isnan(t.oil_temp));
+}
+
+/* numberOfLaps is "not used" by ACC: whatever it holds is not a lap count. */
+static void test_total_laps_is_no_value(void) {
+    ACCProvider provider;
+    WriteNominalFrame(*g_acc);
+    g_acc->graphics.numberOfLaps = 30;
+    TEST_ASSERT_TRUE(provider.Connect());
+    NormalizedTelemetry t = PoisonedTelemetry();
+    TEST_ASSERT_TRUE(provider.Poll(t));
+    TEST_ASSERT_EQUAL_INT(TELEM_COUNT_NONE, t.total_laps);
+}
+
+/* ACC's own delta, with its sign in a separate flag: the magnitude is taken
+ * whatever sign iDeltaLapTime itself carries. */
+static void test_delta_is_signed_by_is_delta_positive(void) {
+    ACCProvider provider;
+    WriteNominalFrame(*g_acc);
+    TEST_ASSERT_TRUE(provider.Connect());
+    NormalizedTelemetry t = PoisonedTelemetry();
+
+    struct Case {
+        int raw;
+        int positive;
+        int expected;
+    };
+    const Case cases[] = {{432, 1, 432}, {432, 0, -432}, {-432, 0, -432}, {-432, 1, 432}, {0, 0, 0}};
+    for (const Case& c : cases) {
+        g_acc->graphics.iDeltaLapTime = c.raw;
+        g_acc->graphics.isDeltaPositive = c.positive;
+        TEST_ASSERT_TRUE(provider.Poll(t));
+        TEST_ASSERT_EQUAL_INT(c.expected, t.delta_time_ms);
+    }
+}
+
+/* The contract is grid size; activeCars counts only the cars on track. */
+static void test_total_cars_is_the_grid_size(void) {
+    ACCProvider provider;
+    const NormalizedTelemetry t = PollNominal(provider);
+    TEST_ASSERT_EQUAL_INT(24, t.total_cars);  // numCars, not activeCars (22)
+}
+
+static void test_session_type_is_mapped_onto_the_contract(void) {
+    ACCProvider provider;
+    WriteNominalFrame(*g_acc);
+    TEST_ASSERT_TRUE(provider.Connect());
+    NormalizedTelemetry t = PoisonedTelemetry();
+
+    struct Case {
+        ACC_SESSION_TYPE acc;
+        session_type_t expected;
+    };
+    const Case cases[] = {
+        {ACC_UNKNOWN, SESSION_UNKNOWN},   {ACC_PRACTICE, SESSION_PRACTICE},
+        {ACC_QUALIFY, SESSION_QUALIFY},   {ACC_RACE, SESSION_RACE},
+        {ACC_HOTLAP, SESSION_HOTLAP},     {ACC_TIMEATTACK, SESSION_UNKNOWN},
+        {ACC_DRIFT, SESSION_UNKNOWN},     {ACC_DRAG, SESSION_UNKNOWN},
+        {ACC_HOTSTINT, SESSION_UNKNOWN},  {ACC_HOTSTINT_SUPERPOLE, SESSION_QUALIFY},
+        {static_cast<ACC_SESSION_TYPE>(42), SESSION_UNKNOWN},
+    };
+    for (const Case& c : cases) {
+        g_acc->graphics.session = c.acc;
+        TEST_ASSERT_TRUE(provider.Poll(t));
+        TEST_ASSERT_EQUAL_INT(c.expected, t.session_type);
+    }
+}
+
+static void test_tyre_compound_comes_from_its_name(void) {
+    ACCProvider provider;
+    WriteNominalFrame(*g_acc);
+    TEST_ASSERT_TRUE(provider.Connect());
+    NormalizedTelemetry t = PoisonedTelemetry();
+
+    struct Case {
+        const wchar_t* name;
+        tyre_compound_t expected;
+    };
+    const Case cases[] = {
+        {L"wet_compound", TYRE_WET}, {L"dry_compound", TYRE_SLICKS}, {L"WET", TYRE_WET},
+        {L"inter", TYRE_UNKNOWN},    {L"", TYRE_UNKNOWN},
+    };
+    for (const Case& c : cases) {
+        wcscpy(g_acc->graphics.tyreCompound, c.name);
+        TEST_ASSERT_TRUE(provider.Poll(t));
+        TEST_ASSERT_EQUAL_INT(c.expected, t.tyre_compound);
+    }
+}
+
+/* Nothing guarantees ACC terminated the string. Every one of its 33 characters
+ * set, with no NUL, must still map without reading past it. */
+static void test_unterminated_tyre_compound_is_unknown(void) {
+    ACCProvider provider;
+    WriteNominalFrame(*g_acc);
+    for (wchar_t& c : g_acc->graphics.tyreCompound) {
+        c = L'x';
+    }
+    TEST_ASSERT_TRUE(provider.Connect());
+    NormalizedTelemetry t = PoisonedTelemetry();
+    TEST_ASSERT_TRUE(provider.Poll(t));
+    TEST_ASSERT_EQUAL_INT(TYRE_UNKNOWN, t.tyre_compound);
+}
+
 int main(void) {
     UNITY_BEGIN();
 
@@ -252,6 +406,16 @@ int main(void) {
     RUN_TEST(test_electronics_are_copied);
     RUN_TEST(test_tyres_are_copied);
     RUN_TEST(test_lap_times_are_copied_raw);
+
+    RUN_TEST(test_pre_first_lap_times_go_out_as_no_value);
+    RUN_TEST(test_headlights_follow_the_lights_stage);
+    RUN_TEST(test_oil_temp_is_no_value);
+    RUN_TEST(test_total_laps_is_no_value);
+    RUN_TEST(test_delta_is_signed_by_is_delta_positive);
+    RUN_TEST(test_total_cars_is_the_grid_size);
+    RUN_TEST(test_session_type_is_mapped_onto_the_contract);
+    RUN_TEST(test_tyre_compound_comes_from_its_name);
+    RUN_TEST(test_unterminated_tyre_compound_is_unknown);
 
     return UNITY_END();
 }
