@@ -2,7 +2,12 @@
 
 #include "telemetry_protocol.h"
 
-typedef enum {
+/* The two enums a provider maps a game's own values onto have a fixed int
+ * underlying type, so a value it did not map (a session type a game adds) is
+ * still a valid value of the enum: without one, casting it in is undefined
+ * behaviour. The packer sends any value outside the enumerators as
+ * TELEM_ENUM_NONE. */
+typedef enum : int {
     SESSION_UNKNOWN = -1,
     SESSION_PRACTICE,
     SESSION_QUALIFY,
@@ -17,7 +22,7 @@ typedef enum {
     RR,
 } tyre_position_t;
 
-typedef enum {
+typedef enum : int {
     TYRE_UNKNOWN = -1,
     TYRE_SLICKS,
     TYRE_WET,

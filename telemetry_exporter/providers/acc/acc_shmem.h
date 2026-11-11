@@ -51,7 +51,10 @@ enum ACC_PENALTY_TYPE {
   ACC_Disqualified_ExceededDriverStintLimit
 };
 
-enum ACC_SESSION_TYPE {
+// int underlying type: `session` is read straight from ACC's memory, and a value
+// outside these enumerators (a session type a later ACC adds) must still be a
+// valid value for ACCProvider to map to SESSION_UNKNOWN. Same size as before.
+enum ACC_SESSION_TYPE : int {
   ACC_UNKNOWN = -1,
   ACC_PRACTICE,
   ACC_QUALIFY,
