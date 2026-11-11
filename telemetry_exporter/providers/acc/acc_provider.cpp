@@ -80,6 +80,7 @@ bool ACCProvider::Poll(NormalizedTelemetry& out) {
     out.current_lap_time_ms = graphicsData->iCurrentTime;
     out.best_lap_time_ms = graphicsData->iBestTime;
     out.last_lap_time_ms = graphicsData->iLastTime;
+    out.predicted_lap_time_ms = graphicsData->iEstimatedLapTime;
 
     out.current_sector_time_ms = graphicsData->iSplitTime;
     out.last_sector_time_ms = graphicsData->lastSectorTime;

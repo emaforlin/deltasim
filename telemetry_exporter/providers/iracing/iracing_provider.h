@@ -3,8 +3,8 @@
 #include <chrono>
 #include <iosfwd>
 
-#include "providers/common/game_provider.h"
 #include "irsdk_client.h"
+#include "providers/common/game_provider.h"
 
 /**
  * Indices into the iRacing variable table, resolved once per table change.
