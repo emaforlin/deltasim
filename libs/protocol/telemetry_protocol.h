@@ -18,6 +18,7 @@
 #ifndef TELEMETRY_PROTOCOL_H
 #define TELEMETRY_PROTOCOL_H
 
+#include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -46,6 +47,18 @@ typedef enum {
 	TELEM_PKT_SYSTEM = 0x10,	  /**< System control packet */
 	TELEM_PKT_HEARTBEAT = 0xFE,	  /**< Keep-alive, zero-length payload */
 } telemetry_packet_type_t;
+
+/* ── "No value" ──────────────────────────────────────────────────────────
+ * A field the game does not have, or has not set yet, carries a value its
+ * quantity can never take, and the dash shows a placeholder instead of a
+ * number. 0 is "no value" only where 0 cannot be a reading: no lap takes 0 ms
+ * and no race is 0 laps long, but a lap counter can be 0. A field not listed
+ * here has no sentinel, and every value it carries is a reading. */
+#define TELEM_TIME_NONE 0u			/* every *_time_ms (uint32)            -> "-:--.---" */
+#define TELEM_TIME_MAX_MS 86400000u /* 24 h: a longer time is TELEM_TIME_NONE            */
+#define TELEM_COUNT_NONE 0u			/* total_laps (uint16)                 -> "--"       */
+#define TELEM_ENUM_NONE 0xFFu		/* session_type, tyre_compound (uint8) -> "--"       */
+#define TELEM_FLOAT_NONE NAN		/* any float reading                   -> "--"       */
 
 /* Electronics flags */
 #define TELEM_FLAG_IGNITION (1u << 0)
@@ -173,8 +186,9 @@ TELEMETRY_STATIC_ASSERT(sizeof(telemetry_system_command_t) <= TELEMETRY_MAX_PAYL
 						"system command payload too large");
 
 /* The shortest payload each packet accepts: its layout before #107 appended a field.
- * The consumer reads the fields a shorter payload lacks as 0, which the wire uses for
- * "unavailable", so an older exporter or .trec recording still drives every field it
+ * The consumer reads the fields a shorter payload lacks as 0, which is "unavailable"
+ * for both of them (TELEM_TIME_NONE for predicted_lap_time_ms, "off or unavailable"
+ * for tc_cut), so an older exporter or .trec recording still drives every field it
  * carries. Firmware older than #107 reads a longer payload's first fields and ignores
  * the rest. */
 #define TELEM_SESSION_MIN_PAYLOAD 30	 /* up to total_cars */

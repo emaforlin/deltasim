@@ -1,5 +1,7 @@
 #pragma once
 
+#include "telemetry_protocol.h"
+
 typedef enum {
     SESSION_UNKNOWN = -1,
     SESSION_PRACTICE,
@@ -22,6 +24,12 @@ typedef enum {
     TYRE_INTERMEDIATE,
 } tyre_compound_t;
 
+/**
+ * What a provider writes for a value its game does not have (see "No value" in
+ * telemetry_protocol.h): TELEM_FLOAT_NONE for a float reading, a time <= 0,
+ * TELEM_COUNT_NONE for total_laps, and SESSION_UNKNOWN / TYRE_UNKNOWN for the
+ * enums. The packer turns each into the wire's sentinel.
+ */
 struct NormalizedTelemetry {
     /** Exporter-only, never on the wire: the game's stable car id, the car_skins key. */
     char car_id[64];
@@ -29,24 +37,24 @@ struct NormalizedTelemetry {
     /** Session Identity ── PKT_SESSION_ID */
     char track_name[24];
     char car_model[24];
-    session_type_t session_type;
+    session_type_t session_type;  // SESSION_UNKNOWN: no value
 
     /** Session & Timing ── PKT_SESSION */
     int delta_time_ms;
 
-    // lap times
+    // lap times: <= 0 means no value, and so does anything over TELEM_TIME_MAX_MS
     int current_lap_time_ms;
     int best_lap_time_ms;
     int last_lap_time_ms;
-    int predicted_lap_time_ms; /* 0: unavailable */
+    int predicted_lap_time_ms;
 
-    // sector times
+    // sector times, same rule
     int current_sector_time_ms;
     int last_sector_time_ms;
 
     // miscellaneous
     int current_lap;
-    int total_laps;
+    int total_laps;  // <= 0 (TELEM_COUNT_NONE): no lap count, a timed session
     int position;
     int total_cars;
 
@@ -54,7 +62,7 @@ struct NormalizedTelemetry {
     /* the tyres positions indexes are FL=0, FR=1, RL=2, RR=3 */
     float tyre_pressure[4];
     float tyre_temp[4];
-    tyre_compound_t tyre_compound;
+    tyre_compound_t tyre_compound;  // TYRE_UNKNOWN: no value
 
     /** Powertrain ── PKT_POWERTRAIN */
     int rpm;
