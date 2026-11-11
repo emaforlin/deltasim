@@ -38,7 +38,7 @@ struct NormalizedTelemetry {
     int current_lap_time_ms;
     int best_lap_time_ms;
     int last_lap_time_ms;
-    int predicted_lap_time_ms; /* -1: unavailable */
+    int predicted_lap_time_ms; /* 0: unavailable */
 
     // sector times
     int current_sector_time_ms;
@@ -79,7 +79,7 @@ struct NormalizedTelemetry {
     bool flashing_headlights;
     int abs_level;  // 0=off, 1..N=level
     int tc_level;   // 0=off, 1..N=level
-    int tc_cut;     // 1..N=level
+    int tc_cut;     // 0=off or unavailable, 1..N=level
     int engine_map;
     float brake_temp[4];
 };

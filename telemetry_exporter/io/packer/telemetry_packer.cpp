@@ -66,7 +66,9 @@ telemetry_session_t CurateSession(const NormalizedTelemetry& t) {
     pkt.last_lap_time_ms = static_cast<uint32_t>(t.last_lap_time_ms);
     pkt.current_sector_time_ms = static_cast<uint32_t>(t.current_sector_time_ms);
     pkt.last_sector_time_ms = static_cast<uint32_t>(t.last_sector_time_ms);
-    pkt.predicted_lap_time_ms = static_cast<uint32_t>(t.predicted_lap_time_ms);
+    /* 0 is "unavailable" on the wire, as for the other lap times. A negative
+     * value would otherwise wrap and show on the dash as 71582:47.295. */
+    pkt.predicted_lap_time_ms = static_cast<uint32_t>(t.predicted_lap_time_ms > 0 ? t.predicted_lap_time_ms : 0);
     /* delta_time_ms is int in NormalizedTelemetry but int16_t on the wire; a
      * driver far off the reference lap would otherwise wrap to a nonsense sign. */
     pkt.delta_time_ms = static_cast<int16_t>(clamp(t.delta_time_ms, -32768, 32767));
@@ -84,7 +86,7 @@ telemetry_electronics_t CurateElectronics(const NormalizedTelemetry& t) {
 
     pkt.abs_level = static_cast<uint8_t>(t.abs_level);
     pkt.tc_level = static_cast<uint8_t>(t.tc_level);
-    pkt.tc_cut = static_cast<uint8_t>(t.tc_cut);
+    pkt.tc_cut = static_cast<uint8_t>(clamp(t.tc_cut, 0, 255));
     pkt.engine_map = static_cast<uint8_t>(t.engine_map);
     pkt.brake_temp[0] = t.brake_temp[0];
     pkt.brake_temp[1] = t.brake_temp[1];
