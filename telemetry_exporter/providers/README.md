@@ -103,54 +103,72 @@ than passing raw ints through:
 | Group (packet)                          | Field                                                                                     | Type              | Convention                                                                                                                                                                                 |
 | --------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Session Identity (`PKT_SESSION_ID`)     | `track_name` / `car_model`                                                                | `char[24]`        | null-terminated string; must fit in 24 bytes incl. terminator (ACC converts its wide shared-memory strings via `CopyWideToNarrow`)                                                         |
-|                                         | `session_type`                                                                            | `session_type_t`  | map your game's session enum onto the values above                                                                                                                                         |
-| Session & Timing (`PKT_SESSION`)        | `delta_time_ms`                                                                           | `int`             | delta to reference lap, ms (ACC derives it as `current_sector - last_sector`)                                                                                                              |
-|                                         | `current_lap_time_ms` / `best_lap_time_ms` / `last_lap_time_ms` / `predicted_lap_time_ms` | `int`             | milliseconds; `0` when the game has no value. The packer sends any negative `predicted_lap_time_ms` as `0`                                                                                 |
-|                                         | `current_sector_time_ms` / `last_sector_time_ms`                                          | `int`             | milliseconds                                                                                                                                                                               |
-|                                         | `current_lap` / `total_laps`                                                              | `int`             | completed laps / race lap count                                                                                                                                                            |
+|                                         | `session_type`                                                                            | `session_type_t`  | map your game's session enum onto the values above; `SESSION_UNKNOWN` for one with no equivalent                                                                                           |
+| Session & Timing (`PKT_SESSION`)        | `delta_time_ms`                                                                           | `int`             | delta to reference lap, ms                                                                                                                                                                 |
+|                                         | `current_lap_time_ms` / `best_lap_time_ms` / `last_lap_time_ms` / `predicted_lap_time_ms` | `int`             | milliseconds; `0` or negative when the game has no value. The packer sends any time <= 0 or over `TELEM_TIME_MAX_MS` (24 h) as `TELEM_TIME_NONE`                                           |
+|                                         | `current_sector_time_ms` / `last_sector_time_ms`                                          | `int`             | milliseconds, same rule as the lap times                                                                                                                                                   |
+|                                         | `current_lap` / `total_laps`                                                              | `int`             | completed laps / race lap count; `total_laps` is `TELEM_COUNT_NONE` (`0`) in a timed session or a game without one                                                                         |
 |                                         | `position` / `total_cars`                                                                 | `int`             | 1-based race position, grid size                                                                                                                                                           |
 | Tyres (`PKT_TYRES`)                     | `tyre_pressure[4]`                                                                        | `float`           | per-corner (`tyre_position_t` order), **psi** — convert if your game reports otherwise (`IRacingProvider` scales iRacing's kPa by `0.145038`) so one dashboard scale works for every title |
 |                                         | `tyre_temp[4]`                                                                            | `float`           | per-corner core temperature, °C                                                                                                                                                            |
-|                                         | `tyre_compound`                                                                           | `tyre_compound_t` | **not wired up** in either provider (set to `TYRE_UNKNOWN`); map it if your game exposes the fitted compound                                                                               |
+|                                         | `tyre_compound`                                                                           | `tyre_compound_t` | the fitted compound; `TYRE_UNKNOWN` if your game does not expose it                                                                                                                        |
 | Powertrain (`PKT_POWERTRAIN`)           | `rpm`                                                                                     | `int`             | engine RPM                                                                                                                                                                                 |
 |                                         | `gear`                                                                                    | `int`             | `-1`=R, `0`=N, `1..N`=forward gears (**not** the raw 0=R/1=N/2=1st scheme many sims use — see `ACCProvider::Poll`, which subtracts 1)                                                      |
 |                                         | `speed`                                                                                   | `float`           | km/h                                                                                                                                                                                       |
 |                                         | `throttle` / `brake` / `clutch`                                                           | `float`           | `0.0`–`1.0`                                                                                                                                                                                |
-|                                         | `fuel_remaining`                                                                          | `float`           | liters (game-reported units)                                                                                                                                                               |
+|                                         | `fuel_remaining`                                                                          | `float`           | liters (ACC's `fuel` is liters, although its documentation says kg)                                                                                                                        |
 |                                         | `fuel_per_lap`                                                                            | `float`           | liters consumed per lap                                                                                                                                                                    |
 |                                         | `laps_remaining_on_fuel`                                                                  | `float`           | estimated laps left on current fuel                                                                                                                                                        |
-|                                         | `water_temp` / `oil_temp`                                                                 | `float`           | °C (`oil_temp` is **not wired up** in `ACCProvider` — hardcoded to `999`)                                                                                                                  |
-| Electronics & Setup (`PKT_ELECTRONICS`) | `ignition` / `starter_engaged` / `pit_limiter` / `headlights_on`                          | `bool`            | on/off — coerce from whatever truthy signal your game gives (ACC uses `!= 0`); `headlights_on` is **not wired up** in `ACCProvider`                                                        |
+|                                         | `water_temp` / `oil_temp`                                                                 | `float`           | °C                                                                                                                                                                                         |
+| Electronics & Setup (`PKT_ELECTRONICS`) | `ignition` / `starter_engaged` / `pit_limiter` / `headlights_on`                          | `bool`            | on/off — coerce from whatever truthy signal your game gives (ACC uses `!= 0`); `false` if your game does not have it                                                                       |
 |                                         | `flashing_headlights`                                                                     | `bool`            | headlight flash active this instant; its own flag, independent of `headlights_on`                                                                                                          |
 |                                         | `abs_working` / `tc_working`                                                              | `bool`            | _intervention active this instant_ — ACC coerces from `abs`/`tc > 0.0f`, distinct from the level settings below                                                                            |
 |                                         | `abs_level` / `tc_level` / `tc_cut`                                                       | `int`             | driver-facing setting index (`0`=off or unavailable, `1..N`=level), not intervention strength                                                                                              |
 |                                         | `engine_map`                                                                              | `int`             | driver-facing engine map index                                                                                                                                                             |
 |                                         | `brake_temp[4]`                                                                           | `float`           | per-corner (`tyre_position_t` order), °C                                                                                                                                                   |
 
+### No value
+
+A field your game does not have, or has not set yet, carries a value its quantity can
+never take, and the dash shows `--` or `-:--.---` instead of a number. The values are the
+`TELEM_*_NONE` macros in `libs/protocol/telemetry_protocol.h`, which `NormalizedTelemetry`
+includes. Write:
+
+- `TELEM_FLOAT_NONE` (NaN) for a float reading: a temperature, a pressure, a fuel figure.
+- `0`, or the game's own negative placeholder, for a time. The packer sends anything <= 0
+  or over `TELEM_TIME_MAX_MS` as `TELEM_TIME_NONE`, so a game's "no lap yet" placeholder
+  can pass through raw.
+- `TELEM_COUNT_NONE` for `total_laps`.
+- `SESSION_UNKNOWN` / `TYRE_UNKNOWN` for the enums. The packer sends them, and any value
+  outside the enum, as `TELEM_ENUM_NONE`.
+- `false` for a flag: a flag bit has no "no value", so document it as always 0 for your game.
+
 ### Fields a given game may not have
 
 No sim publishes all of this, and the two providers differ in what they leave out:
 
-| Field                                            | ACC                                         | iRacing                                                           |
-| ------------------------------------------------ | ------------------------------------------- | ----------------------------------------------------------------- |
-| `oil_temp`                                       | hardcoded `999`                             | real value                                                        |
-| `headlights_on`                                  | **left unwritten (bug — reads as garbage)** | explicit `false`                                                  |
-| `starter_engaged`                                | real value                                  | explicit `false` (no such variable)                               |
-| `tc_working`                                     | real value                                  | explicit `false` (only the `dcTractionControl` _setting_ exists)  |
-| `brake_temp[4]`                                  | real values                                 | explicit `0.0f` (`LFbrakeLinePress` is pressure, not temperature) |
-| `current_sector_time_ms` / `last_sector_time_ms` | real values                                 | explicit `0` (no sector splits in the telemetry stream)           |
-| `delta_time_ms`                                  | derived as `current_sector - last_sector`   | real `LapDeltaToSessionBestLap`                                   |
-| `tyre_compound`                                  | `TYRE_UNKNOWN`                              | `TYRE_UNKNOWN`                                                    |
-| `abs_level` / `tc_level` / `engine_map`          | always present                              | **car-dependent** — `0` when the car has no such control          |
-| `tc_cut`                                         | always present (`TCCUT`)                    | **car-dependent** — `dcTractionControl2`, `0` if absent           |
-| `flashing_headlights`                            | real value (`flashingLights`)               | **car-dependent** — `dcHeadlightFlash`, `false` if absent         |
-| `predicted_lap_time_ms`                          | real `iEstimatedLapTime`                    | best lap + `LapDeltaToSessionBestLap`, `0` until both are valid   |
+| Field                                            | ACC                                                                                   | iRacing                                                              |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `oil_temp`                                       | `TELEM_FLOAT_NONE` (no such field)                                                    | real value                                                           |
+| `headlights_on`                                  | `lightsStage != 0`                                                                    | explicit `false` (no such variable)                                  |
+| `starter_engaged`                                | real value                                                                            | explicit `false` (no such variable)                                  |
+| `tc_working`                                     | real value                                                                            | explicit `false` (only the `dcTractionControl` _setting_ exists)     |
+| `brake_temp[4]`                                  | real values                                                                           | `TELEM_FLOAT_NONE` (`LFbrakeLinePress` is pressure, not temperature) |
+| `current_sector_time_ms` / `last_sector_time_ms` | real values                                                                           | `TELEM_TIME_NONE` (no sector splits in the telemetry stream)         |
+| `delta_time_ms`                                  | real `iDeltaLapTime`, signed by `isDeltaPositive`                                     | real `LapDeltaToSessionBestLap`                                      |
+| `total_laps`                                     | `TELEM_COUNT_NONE` (`numberOfLaps` is not filled)                                     | `SessionLaps` from the session YAML, `0` in a timed session          |
+| `total_cars`                                     | static `numCars` (`activeCars` counts only the cars on track)                         | entries in `Drivers`, minus the pace car                             |
+| `session_type`                                   | 0-3 one to one, hot stint superpole as `SESSION_QUALIFY`, any other `SESSION_UNKNOWN` | parsed from the free-text `SessionType`                              |
+| `tyre_compound`                                  | from the `tyreCompound` name: `wet` → `TYRE_WET`, `dry` → `TYRE_SLICKS`               | `TYRE_UNKNOWN` (no verified source)                                  |
+| `abs_level` / `tc_level` / `engine_map`          | always present                                                                        | **car-dependent** — `0` when the car has no such control             |
+| `tc_cut`                                         | always present (`TCCUT`)                                                              | **car-dependent** — `dcTractionControl2`, `0` if absent              |
+| `flashing_headlights`                            | real value (`flashingLights`)                                                         | **car-dependent** — `dcHeadlightFlash`, `false` if absent            |
+| `predicted_lap_time_ms`                          | real `iEstimatedLapTime`                                                              | best lap + `LapDeltaToSessionBestLap`, `0` until both are valid      |
 
 Write every field, including the ones your game doesn't have. `out` is not zeroed
 between polls and `TelemetryPump`'s `NormalizedTelemetry` member is
 default-initialised, so a field you never assign is shipped down the wire as
-whatever happened to be in memory — which is exactly what makes `headlights_on`
-above a bug rather than a documentation note.
+whatever happened to be in memory.
 
 If your game exposes data with no equivalent field here, either leave it unmapped (talk
 to whoever owns `telemetry_protocol.h` before extending the struct — it's shared with
@@ -188,21 +206,30 @@ Using `providers/acc/` as the reference implementation:
    `acc_provider.cpp` documents the gear-index shift) — the _why_ of a conversion is
    easy to lose otherwise.
 
-4. **Add `CMakeLists.txt`**, mirroring `providers/acc/CMakeLists.txt`:
+4. **Add `CMakeLists.txt`**, mirroring `providers/acc/CMakeLists.txt`. A provider that
+   includes `<windows.h>` defines its library in a function, so `tests/` can build a copy
+   against `tests/stubs/windows.h`, and builds the real target only with the apps:
 
    ```cmake
-   add_library(rf2_provider
-       rf2_provider.h
-       rf2_provider.cpp
-   )
-   target_include_directories(rf2_provider PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-   target_link_libraries(rf2_provider PRIVATE game_provider)
+   function(rf2_provider_add_library name)
+       add_library(${name}
+           "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/rf2_provider.h"
+           "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/rf2_provider.cpp"
+       )
+       target_include_directories(${name} PUBLIC "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
+       target_link_libraries(${name} PUBLIC game_provider)
+       simracing_set_cxx20(${name})
+   endfunction()
+
+   if(EXPORTER_BUILD_APPS)
+       rf2_provider_add_library(rf2_provider)
+   endif()
    ```
 
    Linking `game_provider` is all you need: it pulls in `common` for
-   `NormalizedTelemetry` and puts `EXPORTER_ROOT` on the include path, which is how
-   you reach `SharedMemReader<T>` and `SharedMemRegion` — both header-only, so there
-   is no second library to link.
+   `NormalizedTelemetry` and the `TELEM_*_NONE` values, and puts `EXPORTER_ROOT` on the
+   include path, which is how you reach `SharedMemReader<T>` and `SharedMemRegion` —
+   both header-only, so there is no second library to link.
 
 5. **Register the subdirectory** in `telemetry_exporter/CMakeLists.txt`:
 
@@ -210,9 +237,9 @@ Using `providers/acc/` as the reference implementation:
    add_subdirectory(providers/rf2)
    ```
 
-   Put it in the Windows-only half of that file if the provider includes
-   `<windows.h>`, as the shared-memory providers do, and in the portable half
-   otherwise.
+   Put it in the portable half of that file, next to `providers/acc` and
+   `providers/iracing`: the function from step 4 already keeps the real target to
+   Windows.
 
    and link the new target into the `session` library (`app/session/CMakeLists.txt`),
    which is what picks the provider for both the CLI and the GUI:
@@ -299,6 +326,11 @@ the two problems that come with this shape of shared memory:
 Both of these are testable on the host: `tests/stubs/windows.h` stands in for the Win32
 mapping calls, and `tests/exporter/` builds a synthetic region to exercise the decoding
 and the field mapping without Windows or the game (`make test`).
+
+A fixed-struct provider is tested the same way: `tests/exporter/test_acc_provider.cpp`
+registers one struct per block name in the stub's `winstub_named_mappings` and sets the
+fields by name, never by offset, since `wchar_t` is 4 bytes on Linux and the layout is
+not the game's there.
 
 ## Conventions checklist
 
