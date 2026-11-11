@@ -222,6 +222,9 @@ static void synthetic_loop(void) {
 			flags |= TELEM_FLAG_ABS_ACTIVE;
 		if (throttle > 0.8f && speed_ms < 30.0f && gear <= 3)
 			flags |= TELEM_FLAG_TC_ACTIVE;
+		/* Headlight flash: a short burst every 8 s, like a driver signalling to pass. */
+		if (tick % 400 < 20)
+			flags |= TELEM_FLAG_FLASH_HEADLIGHTS;
 
 		float speed_kph = speed_ms * 3.6f;
 
@@ -247,10 +250,14 @@ static void synthetic_loop(void) {
 			.tc_level = 3,
 			.engine_map = 1,
 			.flags = flags,
+			.tc_cut = (uint8_t)(1 + (tick / 500) % 4), /* steps 1..4, every 10 s */
 		};
 		inject_packet(TELEM_PKT_ELECTRONICS, &el, sizeof(el));
 
 		int16_t delta_ms = (int16_t)(sinf((float)tick * 0.01f) * 600.0f);
+		/* Predicted lap: the best lap plus the live delta, as the iRacing provider
+		 * derives it, so it moves with the delta; 0 (unavailable) before a best lap. */
+		uint32_t predicted_ms = best_lap_ms > 0 ? (uint32_t)((int32_t)best_lap_ms + delta_ms) : 0;
 		telemetry_session_t sess = {
 			.delta_time_ms = delta_ms,
 			.current_lap_time_ms = lap_time_ms,
@@ -258,11 +265,11 @@ static void synthetic_loop(void) {
 			.last_lap_time_ms = last_lap_ms,
 			.current_sector_time_ms = lap_time_ms % 31000,
 			.last_sector_time_ms = 30500,
-			.predicted_lap_time_ms = 91560,
 			.current_lap = lap,
 			.total_laps = 30,
 			.position = (int16_t)(3 + (lap % 3)),
 			.total_cars = 24,
+			.predicted_lap_time_ms = predicted_ms,
 		};
 		inject_packet(TELEM_PKT_SESSION, &sess, sizeof(sess));
 
