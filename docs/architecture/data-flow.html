@@ -628,14 +628,18 @@
       <div class="box telem" style="margin-bottom:.8rem;">
         <div class="box-title" style="margin-bottom:.3rem;"><code>0x01</code> &nbsp;POWERTRAIN</div>
         <ul>
-          <li><code>rpm</code> &nbsp;uint16</li>
           <li><code>gear</code> &nbsp;int8</li>
-          <li><code>speed_kph</code> &nbsp;float</li>
-          <li><code>fuel_kg</code> &nbsp;float</li>
-          <li><code>water_temp_c</code> &nbsp;float</li>
           <li><code>throttle_pct</code> &nbsp;uint8</li>
           <li><code>brake_pct</code> &nbsp;uint8</li>
           <li><code>clutch_pct</code> &nbsp;uint8</li>
+          <li><code>rpm</code> &nbsp;uint16</li>
+          <li><code>speed</code> &nbsp;float</li>
+          <li><code>fuel_remaining</code> &nbsp;float</li>
+          <li><code>fuel_per_lap</code> &nbsp;float</li>
+          <li><code>laps_remaining_on_fuel</code> &nbsp;float</li>
+          <li><code>water_temp</code> &nbsp;float</li>
+          <li><code>oil_temp</code> &nbsp;float</li>
+          <li><code>fuel_used</code> &nbsp;float</li>
         </ul>
       </div>
     </div>
@@ -695,6 +699,7 @@
         <tr><td class="key">powertrain.gear</td><td class="pkt-pw">POWERTRAIN</td><td class="fmt">fmt_gear</td><td>(specialized: R/N/1..n)</td></tr>
         <tr><td class="key">powertrain.speed_kph</td><td class="pkt-pw">POWERTRAIN</td><td class="fmt">fmt_float0</td><td>telemetry_powertrain_t.speed</td></tr>
         <tr><td class="key">powertrain.fuel_remaining</td><td class="pkt-pw">POWERTRAIN</td><td class="fmt">fmt_float1</td><td>telemetry_powertrain_t.fuel_remaining</td></tr>
+        <tr><td class="key">powertrain.fuel_used</td><td class="pkt-pw">POWERTRAIN</td><td class="fmt">fmt_float1</td><td>telemetry_powertrain_t.fuel_used</td></tr>
         <tr><td class="key">powertrain.fuel_per_lap</td><td class="pkt-pw">POWERTRAIN</td><td class="fmt">fmt_float1</td><td>telemetry_powertrain_t.fuel_per_lap</td></tr>
         <tr><td class="key">powertrain.laps_remaining_on_fuel</td><td class="pkt-pw">POWERTRAIN</td><td class="fmt">fmt_float1</td><td>telemetry_powertrain_t.laps_remaining_on_fuel</td></tr>
         <tr><td class="key">powertrain.water_temp_c</td><td class="pkt-pw">POWERTRAIN</td><td class="fmt">fmt_float1</td><td>telemetry_powertrain_t.water_temp</td></tr>

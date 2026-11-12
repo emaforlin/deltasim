@@ -76,12 +76,14 @@ diagram is stale.
 payloads from a newer exporter decode (forward compatible). Shorter ones are counted as received
 and silently not applied: the `*_valid` flag stays as it was and nothing bumps `packets_errors`.
 A reordered or shrunk struct therefore shows as "dash stopped updating that group", not as errors.
-Session and electronics are the exception since #107: `copy_payload()` accepts them down to
-`TELEM_SESSION_MIN_PAYLOAD` / `TELEM_ELECTRONICS_MIN_PAYLOAD` (their pre-#107 layout) and zeroes
-the fields a shorter payload lacks. The static asserts at the end of `telemetry_protocol.h` pin
-both layouts: a field inserted mid-struct there fails the build, and a new field must go at the
-end. Any other packet that grows needs the same treatment, or old exporters and `.trec` files
-freeze that group.
+Session and electronics (since #107) and powertrain (since #110) are the exception:
+`copy_payload()` accepts them down to `TELEM_SESSION_MIN_PAYLOAD` / `TELEM_ELECTRONICS_MIN_PAYLOAD`
+/ `TELEM_POWERTRAIN_MIN_PAYLOAD` (their layout before the appended field) and zeroes the fields a
+shorter payload lacks, except powertrain's `fuel_used`, which reads `TELEM_FLOAT_NONE` because 0
+is a reading for it. The static asserts at the end of `telemetry_protocol.h` pin the three
+layouts: a field inserted mid-struct there fails the build, and a new field must go at the end.
+Tyres and session ID still need the full struct; either one that grows needs the same treatment,
+or old exporters and `.trec` files freeze that group.
 
 **Unknown opcodes are queued, counted (`commands_unknown`) and ignored by `dash_app_dispatch`'s
 default.** That is the forward-compatibility promise; a change that rejects them in the consumer
