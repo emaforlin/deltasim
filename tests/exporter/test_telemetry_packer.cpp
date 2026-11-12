@@ -343,6 +343,49 @@ void test_session_round_trips_every_field(void) {
     TEST_ASSERT_EQUAL_INT16(24, out.total_cars);
 }
 
+/* fuel_used next to the other fuel fields, each with a value of its own, so a
+ * field read from the wrong offset shows up as another field's number. */
+void test_powertrain_round_trips_fuel_used(void) {
+    NormalizedTelemetry t;
+    memset(&t, 0, sizeof(t));
+    t.fuel_remaining = 42.5f;
+    t.fuel_per_lap = 2.75f;
+    t.laps_remaining_on_fuel = 15.5f;
+    t.water_temp = 88.0f;
+    t.oil_temp = 104.0f;
+    t.fuel_used = 17.25f;
+
+    uint8_t buf[TELEMETRY_MAX_FRAME_SIZE];
+    size_t len = 0;
+    TEST_ASSERT_TRUE(BuildPowertrainPacket(t, buf, &len));
+    TEST_ASSERT_EQUAL(TELEM_PACKET_READY, feed_frame(buf, len));
+
+    telemetry_powertrain_t out;
+    memset(&out, 0, sizeof(out));
+    TEST_ASSERT_TRUE(telemetry_consumer_get_powertrain(&out));
+    TEST_ASSERT_EQUAL_FLOAT(42.5f, out.fuel_remaining);
+    TEST_ASSERT_EQUAL_FLOAT(2.75f, out.fuel_per_lap);
+    TEST_ASSERT_EQUAL_FLOAT(15.5f, out.laps_remaining_on_fuel);
+    TEST_ASSERT_EQUAL_FLOAT(88.0f, out.water_temp);
+    TEST_ASSERT_EQUAL_FLOAT(104.0f, out.oil_temp);
+    TEST_ASSERT_EQUAL_FLOAT(17.25f, out.fuel_used);
+
+    /* A stint not started yet is 0 used, a reading: it must not turn into no value. */
+    t.fuel_used = 0.0f;
+    TEST_ASSERT_TRUE(BuildPowertrainPacket(t, buf, &len));
+    TEST_ASSERT_EQUAL(TELEM_PACKET_READY, feed_frame(buf, len));
+    TEST_ASSERT_TRUE(telemetry_consumer_get_powertrain(&out));
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, out.fuel_used);
+
+    /* No value goes out as TELEM_FLOAT_NONE and arrives as it. */
+    t.fuel_used = TELEM_FLOAT_NONE;
+    TEST_ASSERT_TRUE(BuildPowertrainPacket(t, buf, &len));
+    TEST_ASSERT_EQUAL(TELEM_PACKET_READY, feed_frame(buf, len));
+    TEST_ASSERT_TRUE(telemetry_consumer_get_powertrain(&out));
+    TEST_ASSERT_TRUE(std::isnan(out.fuel_used));
+    TEST_ASSERT_EQUAL_FLOAT(42.5f, out.fuel_remaining);
+}
+
 void test_electronics_round_trips_levels_and_flags(void) {
     NormalizedTelemetry t;
     memset(&t, 0, sizeof(t));
@@ -551,6 +594,7 @@ int main(void) {
     RUN_TEST(test_max_args_still_fits_the_frame);
     RUN_TEST(test_command_between_telemetry_frames_disturbs_neither);
     RUN_TEST(test_session_round_trips_every_field);
+    RUN_TEST(test_powertrain_round_trips_fuel_used);
     RUN_TEST(test_electronics_round_trips_levels_and_flags);
     RUN_TEST(test_flashing_headlights_sets_only_its_bit);
     RUN_TEST(test_unavailable_values_reach_the_dash_as_zero);

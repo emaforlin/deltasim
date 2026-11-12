@@ -5,6 +5,7 @@
 
 #include "irsdk_client.h"
 #include "providers/common/game_provider.h"
+#include "providers/common/stint_fuel_tracker.h"
 
 /**
  * Indices into the iRacing variable table, resolved once per table change.
@@ -86,9 +87,15 @@ class IRacingProvider : public IGameProvider {
     std::chrono::steady_clock::time_point m_last_connect_attempt;
 
     int m_last_session_num;
+    /* WeekendInfo's SubSessionID: with SessionNum, what tells one session from the
+     * next. 0 offline and until the YAML has it. */
+    int m_sub_session_id;
 
     /* Fuel-per-lap is derived, not published: iRacing has no such variable. */
     int m_last_lap_completed;
     float m_fuel_at_lap_start;
     float m_fuel_per_lap;
+
+    /* So is the stint's fuel used: iRacing only has the level. */
+    StintFuelTracker m_stint_fuel;
 };

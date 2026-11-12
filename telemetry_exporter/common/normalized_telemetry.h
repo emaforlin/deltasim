@@ -77,6 +77,7 @@ struct NormalizedTelemetry {
     float brake;     // 0.0 – 1.0
     float clutch;    // 0.0 – 1.0
     float fuel_remaining;
+    float fuel_used;  // liters used since the last refuel or session change (StintFuelTracker)
     float fuel_per_lap;
     float laps_remaining_on_fuel;
     float water_temp;

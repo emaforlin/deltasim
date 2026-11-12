@@ -5,6 +5,7 @@
 #include "acc_shmem.h"
 #include "providers/common/game_provider.h"
 #include "providers/common/shmem_reader.h"
+#include "providers/common/stint_fuel_tracker.h"
 
 class ACCProvider : public IGameProvider {
    public:
@@ -19,4 +20,6 @@ class ACCProvider : public IGameProvider {
     SharedMemReader<SPageFilePhysics> physics_reader;
     SharedMemReader<SPageFileGraphic> graphics_reader;
     SharedMemReader<SPageFileStatic> static_reader;
+
+    StintFuelTracker stint_fuel;
 };

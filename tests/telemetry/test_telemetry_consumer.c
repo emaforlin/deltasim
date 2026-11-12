@@ -6,6 +6,7 @@
 #include "telemetry_consumer.h"
 #include "telemetry_protocol.h"
 #include "unity.h"
+#include <math.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -233,6 +234,48 @@ void test_powertrain_still_dispatched(void) {
 	TEST_ASSERT_TRUE(telemetry_consumer_get_powertrain(&out));
 	TEST_ASSERT_EQUAL_UINT16(6500, out.rpm);
 	TEST_ASSERT_EQUAL_INT8(4, out.gear);
+}
+
+/* Before #110 powertrain had no fuel_used. An old exporter or .trec recording
+ * must keep driving every powertrain widget, and fuel_used, for which 0 is a
+ * reading, must read as no value rather than "nothing used". */
+void test_powertrain_old_layout_is_accepted_and_fuel_used_is_none(void) {
+	telemetry_powertrain_t pt = {0};
+	pt.gear = 3;
+	pt.rpm = 7100;
+	pt.fuel_remaining = 42.5f;
+	pt.oil_temp = 104.0f;
+	pt.fuel_used = 9.5f; /* past the old layout: not sent */
+
+	TEST_ASSERT_EQUAL(TELEM_PACKET_READY, feed_packet(TELEM_PKT_POWERTRAIN, &pt, TELEM_POWERTRAIN_MIN_PAYLOAD));
+
+	telemetry_powertrain_t out = {0};
+	TEST_ASSERT_TRUE(telemetry_consumer_get_powertrain(&out));
+	TEST_ASSERT_EQUAL_INT8(3, out.gear);
+	TEST_ASSERT_EQUAL_UINT16(7100, out.rpm);
+	TEST_ASSERT_EQUAL_FLOAT(42.5f, out.fuel_remaining);
+	TEST_ASSERT_EQUAL_FLOAT(104.0f, out.oil_temp);
+	TEST_ASSERT_TRUE(isnan(out.fuel_used));
+}
+
+/* A short packet after a full one must not keep the full one's fuel_used. */
+void test_powertrain_old_layout_clears_a_previous_fuel_used(void) {
+	telemetry_powertrain_t pt = {0};
+	pt.fuel_used = 9.5f;
+	feed_packet(TELEM_PKT_POWERTRAIN, &pt, sizeof(pt));
+	feed_packet(TELEM_PKT_POWERTRAIN, &pt, TELEM_POWERTRAIN_MIN_PAYLOAD);
+
+	telemetry_powertrain_t out = {0};
+	TEST_ASSERT_TRUE(telemetry_consumer_get_powertrain(&out));
+	TEST_ASSERT_TRUE(isnan(out.fuel_used));
+}
+
+void test_powertrain_shorter_than_old_layout_is_dropped(void) {
+	telemetry_powertrain_t pt = {0};
+	feed_packet(TELEM_PKT_POWERTRAIN, &pt, TELEM_POWERTRAIN_MIN_PAYLOAD - 1);
+
+	telemetry_powertrain_t out = {0};
+	TEST_ASSERT_FALSE(telemetry_consumer_get_powertrain(&out));
 }
 
 /* ── Tests: unknown type still returns error ───────────────────────────── */
@@ -500,6 +543,9 @@ int main(void) {
 	RUN_TEST(test_electronics_old_layout_is_accepted_and_zero_filled);
 	RUN_TEST(test_electronics_shorter_than_old_layout_is_dropped);
 	RUN_TEST(test_powertrain_still_dispatched);
+	RUN_TEST(test_powertrain_old_layout_is_accepted_and_fuel_used_is_none);
+	RUN_TEST(test_powertrain_old_layout_clears_a_previous_fuel_used);
+	RUN_TEST(test_powertrain_shorter_than_old_layout_is_dropped);
 	RUN_TEST(test_unknown_type_returns_error);
 	RUN_TEST(test_snapshot_update_counts);
 

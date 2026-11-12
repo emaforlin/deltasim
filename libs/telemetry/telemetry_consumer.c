@@ -337,8 +337,13 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
 		switch ((telemetry_packet_type_t)pkt->type) {
 
 		case TELEM_PKT_POWERTRAIN:
-			if (pkt->length >= sizeof(telemetry_powertrain_t)) {
-				memcpy(&ctx.snapshot.powertrain, pkt->payload, sizeof(telemetry_powertrain_t));
+			if (copy_payload(&ctx.snapshot.powertrain, sizeof(telemetry_powertrain_t), TELEM_POWERTRAIN_MIN_PAYLOAD,
+							 pkt)) {
+				/* 0 is a reading for fuel_used (nothing used yet), so a payload
+				 * without it reads as no value instead. */
+				if (pkt->length < offsetof(telemetry_powertrain_t, fuel_used) + sizeof(float)) {
+					ctx.snapshot.powertrain.fuel_used = TELEM_FLOAT_NONE;
+				}
 				ctx.snapshot.powertrain_valid = true;
 				ctx.snapshot.powertrain_update_count++;
 				ctx.dirty |= DIRTY_POWERTRAIN;

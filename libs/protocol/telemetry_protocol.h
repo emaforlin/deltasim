@@ -93,6 +93,8 @@ typedef struct __attribute__((packed)) {
 	float laps_remaining_on_fuel;
 	float water_temp;
 	float oil_temp;
+	/* New fields go here, at the end: see the layout asserts below. */
+	float fuel_used; /**< Liters used since the last refuel or session change; TELEM_FLOAT_NONE if unknown */
 } telemetry_powertrain_t;
 
 /* ── Payload: Session (TELEM_PKT_SESSION) ──────────────────────────────── */
@@ -185,14 +187,16 @@ TELEMETRY_STATIC_ASSERT(sizeof(telemetry_session_id_t) <= TELEMETRY_MAX_PAYLOAD,
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_system_command_t) <= TELEMETRY_MAX_PAYLOAD,
 						"system command payload too large");
 
-/* The shortest payload each packet accepts: its layout before #107 appended a field.
- * The consumer reads the fields a shorter payload lacks as 0, which is "unavailable"
- * for both of them (TELEM_TIME_NONE for predicted_lap_time_ms, "off or unavailable"
- * for tc_cut), so an older exporter or .trec recording still drives every field it
- * carries. Firmware older than #107 reads a longer payload's first fields and ignores
- * the rest. */
+/* The shortest payload each packet accepts: its layout before a field was appended
+ * (#107 for session and electronics, #110 for powertrain). The consumer reads the
+ * fields a shorter payload lacks as "unavailable", so an older exporter or .trec
+ * recording still drives every field it carries: 0 for predicted_lap_time_ms
+ * (TELEM_TIME_NONE) and tc_cut ("off or unavailable"), and TELEM_FLOAT_NONE for
+ * fuel_used, where 0 is a reading (nothing used yet). Firmware older than the field
+ * reads a longer payload's first fields and ignores the rest. */
 #define TELEM_SESSION_MIN_PAYLOAD 30	 /* up to total_cars */
 #define TELEM_ELECTRONICS_MIN_PAYLOAD 20 /* up to brake_temp */
+#define TELEM_POWERTRAIN_MIN_PAYLOAD 30	 /* up to oil_temp */
 
 /* Pin the layouts that firmware already in the field reads. The consumer copies a
  * payload by offset, so a field inserted mid-struct moves every field after it, and
@@ -204,6 +208,9 @@ TELEMETRY_STATIC_ASSERT(sizeof(telemetry_session_t) == 34, "session layout chang
 TELEMETRY_STATIC_ASSERT(offsetof(telemetry_electronics_t, tc_cut) == TELEM_ELECTRONICS_MIN_PAYLOAD,
 						"electronics fields before tc_cut moved");
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_electronics_t) == 21, "electronics layout changed: append, then update this");
+TELEMETRY_STATIC_ASSERT(offsetof(telemetry_powertrain_t, fuel_used) == TELEM_POWERTRAIN_MIN_PAYLOAD,
+						"powertrain fields before fuel_used moved");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_powertrain_t) == 34, "powertrain layout changed: append, then update this");
 /* Keeps TELEM_CMD_HEADER_SIZE honest: arg_len is derived as LENGTH minus it,
  * so a field added to the wire struct must be reflected here too. */
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_system_command_t) == TELEM_CMD_HEADER_SIZE + TELEM_CMD_MAX_ARGS,

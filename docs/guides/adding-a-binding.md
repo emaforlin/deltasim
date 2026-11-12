@@ -61,17 +61,19 @@ position with care:
   first `sizeof(struct)` bytes it knows and ignores the rest, so it still reads the old fields
   right, but only if their offsets did not move. The layout asserts at the end of
   `telemetry_protocol.h` fail the build when they move: update the size there after appending.
-- **Shorter payloads.** Session and electronics accept a payload down to
-  `TELEM_SESSION_MIN_PAYLOAD` / `TELEM_ELECTRONICS_MIN_PAYLOAD` bytes, their layout before #107,
-  and read the fields it lacks as 0. An old exporter or `.trec` recording keeps driving every
-  field it carries, and the new field shows 0. The other packets need `length >= sizeof(struct)`:
-  new firmware drops an old exporter's shorter packet, and every widget bound to that packet
-  freezes, with no error on screen. Ship the exporter and the firmware together, or give that
-  packet a minimum length too.
+- **Shorter payloads.** Session, electronics and powertrain accept a payload down to
+  `TELEM_SESSION_MIN_PAYLOAD` / `TELEM_ELECTRONICS_MIN_PAYLOAD` / `TELEM_POWERTRAIN_MIN_PAYLOAD`
+  bytes, their layout before a field was appended (#107, #110), and read the fields it lacks
+  as 0. An old exporter or `.trec` recording keeps driving every field it carries, and the new
+  field shows 0. Where 0 is a reading, the consumer writes the field's "no value" instead, as
+  it does for `fuel_used` (`TELEM_FLOAT_NONE`). Tyres and session ID need
+  `length >= sizeof(struct)`: new firmware drops an old exporter's shorter packet, and every
+  widget bound to that packet freezes, with no error on screen. Ship the exporter and the
+  firmware together, or give that packet a minimum length too.
 - **Keep the payload at 64 bytes or less** (`TELEMETRY_MAX_PAYLOAD`).
 - **Use the narrowest type that holds the value.** Powertrain, session, electronics and tyres
   go out on every tick, about 60 times a second, so each added byte costs about 60 B/s. The
-  four of them, framed, already use about 8 kB/s (138 B per tick) of the roughly 11.5 kB/s a
+  four of them, framed, already use about 8.5 kB/s (142 B per tick) of the roughly 11.5 kB/s a
   115200-baud line carries.
   Session ID goes out once a second.
 

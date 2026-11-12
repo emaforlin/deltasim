@@ -85,6 +85,7 @@ as the leading digits only.
 | `powertrain.gear`                                                                                   | powertrain  | `R`, `N`, `1`…                                     |            |
 | `powertrain.speed_kph`                                                                              | powertrain  | integer (truncated)                                | `--`       |
 | `powertrain.fuel_remaining`, `fuel_per_lap`, `laps_remaining_on_fuel`, `water_temp_c`, `oil_temp_c` | powertrain  | one decimal                                        | `--`       |
+| `powertrain.fuel_used`                                                                              | powertrain  | one decimal, liters: see [below](#fuel-used)       | `--`       |
 | `powertrain.throttle_pct`, `brake_pct`, `clutch_pct`                                                | powertrain  | integer 0–100                                      |            |
 | `session.current_lap_time`, `best_lap_time`, `last_lap_time`, `predicted_lap_time`                  | session     | `m:ss.mmm`                                         | `-:--.---` |
 | `session.current_sector_time`, `last_sector_time`                                                   | session     | `m:ss.mmm`                                         | `-:--.---` |
@@ -121,14 +122,31 @@ is fixed: a skin cannot change it.
 
 What has no value depends on the game:
 
-- **ACC:** `oil_temp_c` and `total_laps` always, a lap time until that lap exists,
-  `tyres.compound` when its name says neither wet nor dry, and `session_type` in a time
-  attack, drift, drag or hot stint session.
+- **ACC:** `oil_temp_c` and `total_laps` always, `fuel_used` in the menus, a lap time until
+  that lap exists, `tyres.compound` when its name says neither wet nor dry, and
+  `session_type` in a time attack, drift, drag or hot stint session.
 - **iRacing:** the sector times, the brake temperatures and `tyres.compound` always, a lap
   time until that lap exists, and `session.predicted_lap_time` until there is a best lap in
   the session and a valid delta.
 
 `abs_level`, `tc_level`, `tc_cut` and `engine_map` show `0` on a car without that control.
+
+### Fuel used
+
+`powertrain.fuel_used` is the fuel the current stint has used, in liters, the unit of
+`fuel_remaining`. It shows `0.0` when the stint starts and grows as the tank drains.
+
+- A refuel starts a new stint at `0.0`: the fuel level rising by more than 0.1 liters
+  (`StintFuelTracker::kRefuelThreshold`). A smaller rise is ignored.
+- A new session starts a new stint at `0.0`, whatever the tank holds.
+- A stop without fuel keeps the stint: the value holds until the car drives on.
+- It shows `--` when the game has no fuel level, in ACC's menus, and with an exporter or
+  recording older than this field.
+
+The exporter derives it from the fuel level for both games, so ACC and iRacing count the
+stint the same way. A new session is a new `SessionNum` or `SubSessionID` in iRacing, and
+a new session type or session index in ACC, or a pass through its menus. During an ACC
+replay it holds the live stint's value.
 
 ### `electronics.flags`
 

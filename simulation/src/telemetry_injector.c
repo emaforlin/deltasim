@@ -135,7 +135,8 @@ static void synthetic_loop(void) {
 	uint32_t lap_time_ms = 0;
 	uint32_t best_lap_ms = 0;
 	uint32_t last_lap_ms = 0;
-	float fuel_kg = 110.0f;
+	const float fuel_tank_kg = 110.0f;
+	float fuel_kg = fuel_tank_kg;
 	float water_temp = 78.0f;
 	float oil_temp = 82.0f;
 	/* Per-corner tyre temps (°C): FL, FR, RL, RR */
@@ -188,7 +189,7 @@ static void synthetic_loop(void) {
 		/* Fuel burn: ~2.8 kg/lap at full throttle, proportional */
 		fuel_kg -= throttle * 0.0006f * SIM_DT * 50.0f;
 		if (fuel_kg < 0.0f)
-			fuel_kg = 110.0f;
+			fuel_kg = fuel_tank_kg; /* refuelled to full: the stint starts again */
 
 		/* Water temp: rises under throttle, cools under braking/coasting */
 		float temp_target = 82.0f + throttle * 16.0f - brake * 4.0f;
@@ -249,6 +250,7 @@ static void synthetic_loop(void) {
 			.speed = speed_kph,
 			.fuel_remaining = fuel_kg,
 			.fuel_per_lap = fuel_per_lap,
+			.fuel_used = fuel_tank_kg - fuel_kg,
 			.laps_remaining_on_fuel = fuel_kg / fuel_per_lap,
 			.water_temp = water_temp,
 			.oil_temp = oil_temp,

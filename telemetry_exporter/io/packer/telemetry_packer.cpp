@@ -57,6 +57,7 @@ telemetry_powertrain_t CuratePowertrain(const NormalizedTelemetry& t) {
     pkt.speed = t.speed;
     pkt.fuel_remaining = t.fuel_remaining;
     pkt.fuel_per_lap = t.fuel_per_lap;
+    pkt.fuel_used = t.fuel_used;
     pkt.laps_remaining_on_fuel = t.laps_remaining_on_fuel;
     pkt.water_temp = t.water_temp;
     pkt.oil_temp = t.oil_temp;
@@ -81,8 +82,8 @@ telemetry_session_t CurateSession(const NormalizedTelemetry& t) {
      * driver far off the reference lap would otherwise wrap to a nonsense sign. */
     pkt.delta_time_ms = static_cast<int16_t>(clamp(t.delta_time_ms, -32768, 32767));
     pkt.current_lap = static_cast<uint16_t>(t.current_lap);
-    pkt.total_laps =
-        t.total_laps > 0 ? static_cast<uint16_t>(clamp(t.total_laps, 1, 65535)) : static_cast<uint16_t>(TELEM_COUNT_NONE);
+    pkt.total_laps = t.total_laps > 0 ? static_cast<uint16_t>(clamp(t.total_laps, 1, 65535))
+                                      : static_cast<uint16_t>(TELEM_COUNT_NONE);
     pkt.position = static_cast<int16_t>(t.position);
     pkt.total_cars = static_cast<int16_t>(t.total_cars);
 

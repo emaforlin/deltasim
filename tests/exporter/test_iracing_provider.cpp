@@ -723,6 +723,85 @@ static void test_refuelling_does_not_poison_fuel_per_lap(void) {
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 2.5f, t.fuel_per_lap);
 }
 
+/* One frame of a fuel sequence: what the sim publishes, and the stint it means. */
+struct FuelStep {
+    int session_num;
+    float level;
+    float used;
+};
+
+static void test_fuel_used_follows_the_stint(void) {
+    /* iRacing only has the level: the stint is every drop of it since the last
+     * refuel or session change (the fuel_used contract, providers/README.md). */
+    IRacingProvider provider;
+    TEST_ASSERT_TRUE(provider.Connect());
+    WriteNominalFrame(*g_sim);
+
+    const FuelStep steps[] = {
+        {2, 50.0f, 0.0f},   // the stint starts
+        {2, 48.5f, 1.5f},   // draining
+        {2, 46.0f, 4.0f},   //
+        {2, 46.0f, 4.0f},   // stopped, no fuel: holds
+        {2, 46.05f, 4.0f},  // a rise within the noise: still holds
+        {2, 60.0f, 0.0f},   // refuel
+        {2, 75.0f, 0.0f},   // still filling
+        {2, 73.0f, 2.0f},   // draining again
+        {0, 73.0f, 0.0f},   // the next session
+        {0, 72.0f, 1.0f},   //
+    };
+    NormalizedTelemetry t = PoisonedTelemetry();
+    for (const FuelStep& s : steps) {
+        g_sim->SetInt("SessionNum", s.session_num);
+        g_sim->SetFloat("FuelLevel", s.level);
+        g_sim->Publish();
+        TEST_ASSERT_TRUE(provider.Poll(t));
+        TEST_ASSERT_FLOAT_WITHIN(0.001f, s.used, t.fuel_used);
+    }
+}
+
+/* kSessionInfo with a WeekendInfo SubSessionID, as a hosted or official session has. */
+static std::string SessionInfoWithSubSession(int id) {
+    std::string yaml(kSessionInfo);
+    const std::string anchor = "WeekendInfo:\n";
+    yaml.insert(yaml.find(anchor) + anchor.size(), " SubSessionID: " + std::to_string(id) + "\n");
+    return yaml;
+}
+
+static void test_fuel_used_resets_on_a_new_subsession(void) {
+    /* Two servers' races can share SessionNum 2: only SubSessionID tells them
+     * apart, and the new car's lower tank is not fuel this stint used. */
+    IRacingProvider provider;
+    TEST_ASSERT_TRUE(provider.Connect());
+    g_sim->SetSessionInfo(SessionInfoWithSubSession(1000).c_str());
+    WriteNominalFrame(*g_sim);
+
+    NormalizedTelemetry t = PoisonedTelemetry();
+    TEST_ASSERT_TRUE(provider.Poll(t));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, t.fuel_used);
+
+    g_sim->SetFloat("FuelLevel", 45.0f);
+    g_sim->Publish();
+    TEST_ASSERT_TRUE(provider.Poll(t));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 5.0f, t.fuel_used);
+
+    g_sim->SetSessionInfo(SessionInfoWithSubSession(2000).c_str());
+    g_sim->SetFloat("FuelLevel", 40.0f);
+    g_sim->Publish();
+    TEST_ASSERT_TRUE(provider.Poll(t));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, t.fuel_used);
+}
+
+static void test_fuel_used_is_no_value_without_fuel_level(void) {
+    g_sim->HideVar("FuelLevel");
+    IRacingProvider provider;
+    TEST_ASSERT_TRUE(provider.Connect());
+    WriteNominalFrame(*g_sim);
+
+    NormalizedTelemetry t = PoisonedTelemetry();
+    TEST_ASSERT_TRUE(provider.Poll(t));
+    TEST_ASSERT_TRUE(isnan(t.fuel_used));
+}
+
 int main(void) {
     UNITY_BEGIN();
 
@@ -757,6 +836,9 @@ int main(void) {
     RUN_TEST(test_session_type_follows_the_session_number);
     RUN_TEST(test_fuel_per_lap_is_derived_across_laps);
     RUN_TEST(test_refuelling_does_not_poison_fuel_per_lap);
+    RUN_TEST(test_fuel_used_follows_the_stint);
+    RUN_TEST(test_fuel_used_resets_on_a_new_subsession);
+    RUN_TEST(test_fuel_used_is_no_value_without_fuel_level);
 
     return UNITY_END();
 }

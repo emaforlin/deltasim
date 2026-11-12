@@ -57,6 +57,27 @@ void test_lookup_powertrain_throttle(void) {
 	TEST_ASSERT_EQUAL(offsetof(telemetry_powertrain_t, throttle_pct), e->field_offset);
 }
 
+/* fuel_used is shown like the fuel level it is measured in. */
+void test_lookup_powertrain_fuel_used(void) {
+	const render_binding_entry_t *e = render_binding_lookup("powertrain.fuel_used");
+	TEST_ASSERT_NOT_NULL(e);
+	TEST_ASSERT_EQUAL(TELEM_PKT_POWERTRAIN, e->packet_type);
+	TEST_ASSERT_EQUAL(offsetof(telemetry_powertrain_t, fuel_used), e->field_offset);
+	TEST_ASSERT_EQUAL_PTR(render_binding_lookup("powertrain.fuel_remaining")->formatter, e->formatter);
+}
+
+void test_fuel_used_text(void) {
+	telemetry_powertrain_t pt;
+	memset(&pt, 0, sizeof(pt));
+	pt.fuel_remaining = 61.0f;
+	pt.fuel_used = 12.34f;
+	TEST_ASSERT_EQUAL_STRING("12.3", render_key("powertrain.fuel_used", &pt));
+	pt.fuel_used = 0.0f;
+	TEST_ASSERT_EQUAL_STRING("0.0", render_key("powertrain.fuel_used", &pt));
+	pt.fuel_used = TELEM_FLOAT_NONE;
+	TEST_ASSERT_EQUAL_STRING("--", render_key("powertrain.fuel_used", &pt));
+}
+
 /* ── Binding lookup: session fields ────────────────────────────────────── */
 
 void test_lookup_session_current_lap_time(void) {
@@ -359,6 +380,8 @@ int main(void) {
 	RUN_TEST(test_lookup_powertrain_gear);
 	RUN_TEST(test_lookup_powertrain_speed);
 	RUN_TEST(test_lookup_powertrain_throttle);
+	RUN_TEST(test_lookup_powertrain_fuel_used);
+	RUN_TEST(test_fuel_used_text);
 
 	/* Binding lookup — session */
 	RUN_TEST(test_lookup_session_current_lap_time);
