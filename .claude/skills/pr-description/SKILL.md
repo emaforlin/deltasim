@@ -143,8 +143,8 @@ never waits for it. The script:
    has no commits ahead of `origin/main` after a `git fetch`;
 3. runs `claude -p --model sonnet "/pr-description --stdout <branch> <sha> origin/main"` with
    read-only tools (`--permission-mode dontAsk`, git and `gh` read commands only, writes denied);
-4. runs `gh pr create --base <base> --head <branch>` with the title and body, and sends a desktop
-   notification with the link when `notify-send` is available.
+4. runs `gh pr create --draft --base <base> --head <branch>` with the title and body, and sends a
+   desktop notification with the link when `notify-send` is available.
 
 Install once per clone: `git config core.hooksPath .githooks`. Git resolves that path from the
 root of each worktree, so a worktree on a branch without `.githooks/` runs no hook.
@@ -153,7 +153,7 @@ root of each worktree, so a worktree on a branch without `.githooks/` runs no ho
 | --- | --- |
 | `PR_AUTOFILL=0` | Skip for this push (`PR_AUTOFILL=0 git push`). `git push --no-verify` skips every hook. |
 | `PR_AUTOFILL_BASE` | Base branch (default `main`). |
-| `PR_AUTOFILL_DRAFT=1` | Open the PR as a draft. |
+| `PR_AUTOFILL_DRAFT=0` | Open the PR ready for review; by default it opens as a draft. |
 | `PR_AUTOFILL_DRY_RUN=1` | Generate and log the title and body; create nothing. |
 
 Logs: `$(git rev-parse --git-common-dir)/pr-autofill/<branch>.log`, one per branch, with `/` in

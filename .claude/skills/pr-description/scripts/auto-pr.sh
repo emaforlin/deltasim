@@ -7,7 +7,7 @@
 # push to land, stops if the branch already has an open PR, asks `claude -p` (Sonnet, read-only
 # tools) for the title and body, and runs `gh pr create`. Environment:
 #   PR_AUTOFILL_BASE     base branch (main)
-#   PR_AUTOFILL_DRAFT=1  open the PR as a draft
+#   PR_AUTOFILL_DRAFT=0  open the PR ready for review (default: draft)
 #   PR_AUTOFILL_DRY_RUN=1  log the title and body, create nothing
 #   PR_AUTOFILL_WAIT     seconds to wait for git push to finish (900)
 #   PR_AUTOFILL_TIMEOUT  seconds for claude -p (600)
@@ -105,7 +105,7 @@ fi
 
 # 4. Open the PR.
 args=(-R "$repo" --base "$base" --head "$branch" --title "$title" --body-file "$body_file")
-[[ ${PR_AUTOFILL_DRAFT:-0} == 1 ]] && args+=(--draft)
+[[ ${PR_AUTOFILL_DRAFT:-1} == 0 ]] || args+=(--draft)
 pr_url=$(gh pr create "${args[@]}") || fail "gh pr create failed"
 log "opened $pr_url"
 notify "PR opened: $pr_url"
