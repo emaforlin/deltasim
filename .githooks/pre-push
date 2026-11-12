@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# pre-push: for each pushed branch other than the base, open a PR against it if none is open,
+# with the title and body written by the pr-description skill. The work runs in the background,
+# so the push never waits for it, and this hook never fails a push.
+# Install: git config core.hooksPath .githooks
+# Skip one push: PR_AUTOFILL=0 git push. Details: .claude/skills/pr-description/SKILL.md
+remote=$1 url=$2
+
+[[ ${PR_AUTOFILL:-1} == 0 ]] && exit 0
+[[ $url == *github.com* ]] || exit 0
+base=${PR_AUTOFILL_BASE:-main}
+
+top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+worker="$top/.claude/skills/pr-description/scripts/auto-pr.sh"
+[[ -x $worker ]] || exit 0
+if ! command -v gh >/dev/null || ! command -v claude >/dev/null; then
+  echo "pr-autofill: gh or claude not found; no PR will be opened" >&2
+  exit 0
+fi
+state_dir=$(git rev-parse --path-format=absolute --git-common-dir)/pr-autofill
+mkdir -p "$state_dir" || exit 0
+
+# The local ref can be "HEAD" (git push origin HEAD), so only the remote ref is checked.
+while read -r _ local_sha remote_ref _; do
+  [[ $local_sha =~ ^0+$ ]] && continue                    # a branch deletion
+  [[ $remote_ref == refs/heads/* ]] || continue           # tags and other refs
+  branch=${remote_ref#refs/heads/}
+  [[ $branch == "$base" ]] && continue
+
+  log="$state_dir/${branch//\//_}.log"
+  # $PPID is the git push process: the worker waits for it to exit before checking the remote.
+  if command -v setsid >/dev/null; then
+    setsid "$worker" "$remote" "$branch" "$local_sha" "$PPID" </dev/null >>"$log" 2>&1 &
+  else
+    nohup "$worker" "$remote" "$branch" "$local_sha" "$PPID" </dev/null >>"$log" 2>&1 &
+  fi
+  echo "pr-autofill: after the push, opens a PR $branch -> $base if none is open (log: $log)" >&2
+done
+exit 0
