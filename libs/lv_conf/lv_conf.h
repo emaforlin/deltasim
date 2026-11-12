@@ -172,6 +172,9 @@
      * NOTE: some features use certain color formats internally, e.g.
      * - gradients use RGB888
      * - bitmaps with transparency may use ARGB8888
+     *
+     * RGB565 and RGB565A8 are the skin image formats (skin_assets.h); a skin's
+     * images are drawn by these two. skin_engine.c stops the build if either is 0.
      */
     #define LV_DRAW_SW_SUPPORT_RGB565       1
     #define LV_DRAW_SW_SUPPORT_RGB565_SWAPPED       1

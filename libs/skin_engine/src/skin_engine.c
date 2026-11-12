@@ -25,6 +25,21 @@
 
 static const char *TAG = "SKIN_ENGINE";
 
+/* A skin's images are RGB565 or RGB565A8 (skin_assets.h): without the software
+ * renderer for both, LVGL would drop them unseen. This file always builds
+ * against the real LVGL, so the check lives here and not in skin_assets.c,
+ * which the host tests build against a stub. */
+#if !LV_DRAW_SW_SUPPORT_RGB565 || !LV_DRAW_SW_SUPPORT_RGB565A8
+#error "skin images need LV_DRAW_SW_SUPPORT_RGB565 and LV_DRAW_SW_SUPPORT_RGB565A8 (libs/lv_conf/lv_conf.h)"
+#endif
+
+/* The skin format's header values are LVGL's own. C99 has no _Static_assert:
+ * a negative array size stops the build instead. */
+typedef char skin_cf_rgb565_matches_lvgl[(SKIN_IMAGE_CF_RGB565 == LV_COLOR_FORMAT_RGB565) ? 1 : -1];
+typedef char skin_cf_rgb565a8_matches_lvgl[(SKIN_IMAGE_CF_RGB565A8 == LV_COLOR_FORMAT_RGB565A8) ? 1 : -1];
+typedef char skin_flag_compressed_matches_lvgl[(SKIN_IMAGE_FLAG_COMPRESSED == LV_IMAGE_FLAGS_COMPRESSED) ? 1 : -1];
+typedef char skin_image_header_matches_lvgl[(SKIN_IMAGE_HEADER_SIZE == sizeof(lv_image_header_t)) ? 1 : -1];
+
 esp_err_t skin_engine_init(skin_engine_t *engine, render_engine_t *render, const char *skin_dir,
 						   const skin_engine_lock_ops_t *lock) {
 	if (!engine || !render || !skin_dir) {
