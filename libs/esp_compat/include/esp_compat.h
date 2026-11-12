@@ -27,6 +27,7 @@ typedef int esp_err_t;
 #define ESP_ERR_INVALID_STATE 0x103
 #define ESP_ERR_INVALID_SIZE  0x104
 #define ESP_ERR_NOT_FOUND   0x105
+#define ESP_ERR_NOT_SUPPORTED 0x106
 
 /* The names ESP-IDF prints for the codes above; anything else is reported as
  * unknown, which is also what ESP-IDF does for a code it has no entry for. */
@@ -46,6 +47,8 @@ static inline const char *esp_err_to_name(esp_err_t code) {
 		return "ESP_ERR_INVALID_SIZE";
 	case ESP_ERR_NOT_FOUND:
 		return "ESP_ERR_NOT_FOUND";
+	case ESP_ERR_NOT_SUPPORTED:
+		return "ESP_ERR_NOT_SUPPORTED";
 	default:
 		return "UNKNOWN ERROR";
 	}

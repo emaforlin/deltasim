@@ -1,12 +1,14 @@
 /**
  * @file test_skin_assets.c
- * @brief Unit tests for skin_font_magic_valid(), skin_image_magic_valid(),
- *        and skin_image_read_dims().
+ * @brief Unit tests for the font and image header checks, skin_asset_find(),
+ *        skin_asset_load() / skin_asset_free(), and the load error text.
  */
 
 #include "skin_assets.h"
 #include "unity.h"
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 void setUp(void) {}
@@ -353,12 +355,217 @@ void test_asset_free_twice_is_safe(void) {
   TEST_ASSERT_NULL(rt.img_dsc.data);
 }
 
+/* ── Image header: color format allowlist ──────────────────────────────────
+ *
+ * Fixtures are byte arrays rather than .bin files: the root .gitignore drops
+ * *.bin, and the bytes are the point. Both are laid out the way the skin
+ * editor writes them (simracing-dash-editor src/skin/lvglImage.ts): stride
+ * w * 2, flags 0, and for RGB565A8 a w * h alpha plane after the colors.
+ */
+
+/* 2x2 RGB565, opaque: header + 2 rows of 4 bytes. */
+static const uint8_t k_rgb565_2x2[20] = {
+    0x19, 0x12, 0x00, 0x00, 0x02, 0x00, 0x02, 0x00, 0x04, 0x00, 0x00, 0x00, /* header */
+    0x00, 0xF8, 0xE0, 0x07, 0x1F, 0x00, 0xFF, 0xFF,                         /* red, green, blue, white */
+};
+
+/* 2x2 RGB565A8: the same colors, then one alpha byte per pixel. */
+static const uint8_t k_rgb565a8_2x2[24] = {
+    0x19, 0x14, 0x00, 0x00, 0x02, 0x00, 0x02, 0x00, 0x04, 0x00, 0x00, 0x00, /* header */
+    0x00, 0xF8, 0xE0, 0x07, 0x1F, 0x00, 0xFF, 0xFF,                         /* RGB565 plane */
+    0x00, 0x80, 0xFF, 0xFF,                                                 /* alpha plane */
+};
+
+void test_header_check_accepts_rgb565(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_IMAGE_OK, skin_image_header_check(k_rgb565_2x2, sizeof(k_rgb565_2x2)));
+}
+
+void test_header_check_accepts_rgb565a8(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_IMAGE_OK, skin_image_header_check(k_rgb565a8_2x2, sizeof(k_rgb565a8_2x2)));
+}
+
+void test_header_check_accepts_trailing_bytes(void) {
+  uint8_t buf[32] = {0};
+  memcpy(buf, k_rgb565a8_2x2, sizeof(k_rgb565a8_2x2));
+  TEST_ASSERT_EQUAL_INT(SKIN_IMAGE_OK, skin_image_header_check(buf, sizeof(buf)));
+}
+
+/* Valid LVGL v9 formats the dash does not take (yet: A8 comes with #106). */
+void test_header_check_rejects_other_color_formats(void) {
+  static const uint8_t refused[] = {
+      0x00, /* LV_COLOR_FORMAT_UNKNOWN */
+      0x0E, /* A8 */
+      0x0F, /* RGB888 */
+      0x10, /* ARGB8888 */
+      0x11, /* XRGB8888 */
+      0x13, /* ARGB8565 */
+      0x1B, /* RGB565_SWAPPED */
+  };
+  uint8_t buf[sizeof(k_rgb565a8_2x2)];
+  for (size_t i = 0; i < sizeof(refused); i++) {
+    memcpy(buf, k_rgb565a8_2x2, sizeof(buf));
+    buf[1] = refused[i];
+    char msg[32];
+    snprintf(msg, sizeof(msg), "cf 0x%02X", (unsigned)refused[i]);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(SKIN_IMAGE_ERR_CF, skin_image_header_check(buf, sizeof(buf)), msg);
+  }
+}
+
+/* RLE and LZ4 are off in lv_conf.h, so LVGL would drop the image unseen. */
+void test_header_check_rejects_compressed(void) {
+  uint8_t buf[sizeof(k_rgb565_2x2)];
+  memcpy(buf, k_rgb565_2x2, sizeof(buf));
+  buf[2] = 0x08; /* LV_IMAGE_FLAGS_COMPRESSED */
+  TEST_ASSERT_EQUAL_INT(SKIN_IMAGE_ERR_COMPRESSED, skin_image_header_check(buf, sizeof(buf)));
+}
+
+void test_header_check_rejects_rgb565_one_byte_short(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_IMAGE_ERR_TRUNCATED, skin_image_header_check(k_rgb565_2x2, sizeof(k_rgb565_2x2) - 1));
+}
+
+void test_header_check_rejects_rgb565a8_missing_last_alpha_byte(void) {
+  TEST_ASSERT_EQUAL_INT(SKIN_IMAGE_ERR_TRUNCATED,
+                        skin_image_header_check(k_rgb565a8_2x2, sizeof(k_rgb565a8_2x2) - 1));
+}
+
+/* An RGB565A8 header over RGB565-sized data: LVGL would read the alpha plane
+ * past the end of the buffer. */
+void test_header_check_rejects_rgb565a8_without_alpha_plane(void) {
+  uint8_t buf[sizeof(k_rgb565_2x2)];
+  memcpy(buf, k_rgb565_2x2, sizeof(buf));
+  buf[1] = SKIN_IMAGE_CF_RGB565A8;
+  TEST_ASSERT_EQUAL_INT(SKIN_IMAGE_ERR_TRUNCATED, skin_image_header_check(buf, sizeof(buf)));
+}
+
+void test_header_check_rejects_stride_below_width(void) {
+  uint8_t buf[sizeof(k_rgb565_2x2)];
+  memcpy(buf, k_rgb565_2x2, sizeof(buf));
+  buf[8] = 0x03; /* stride 3 for a 2-pixel row of 2 bytes each */
+  TEST_ASSERT_EQUAL_INT(SKIN_IMAGE_ERR_HEADER, skin_image_header_check(buf, sizeof(buf)));
+}
+
+void test_header_check_rejects_bad_magic_null_and_short(void) {
+  uint8_t buf[sizeof(k_rgb565_2x2)];
+  memcpy(buf, k_rgb565_2x2, sizeof(buf));
+  buf[0] = 0x00;
+  TEST_ASSERT_EQUAL_INT(SKIN_IMAGE_ERR_HEADER, skin_image_header_check(buf, sizeof(buf)));
+  TEST_ASSERT_EQUAL_INT(SKIN_IMAGE_ERR_HEADER, skin_image_header_check(NULL, sizeof(buf)));
+  TEST_ASSERT_EQUAL_INT(SKIN_IMAGE_ERR_HEADER, skin_image_header_check(k_rgb565_2x2, SKIN_IMAGE_HEADER_SIZE - 1));
+}
+
+/* The largest image the panel shows, with alpha, still fits one asset. */
+void test_header_check_full_screen_rgb565a8_fits_the_asset_limit(void) {
+  const size_t len = SKIN_IMAGE_HEADER_SIZE + 1024U * 2U * 600U + 1024U * 600U;
+  TEST_ASSERT_EQUAL_size_t(1843212U, len);
+  TEST_ASSERT_TRUE(len <= SKIN_ASSET_MAX_SIZE);
+
+  uint8_t *buf = (uint8_t *)calloc(1, len);
+  TEST_ASSERT_NOT_NULL(buf);
+  memcpy(buf, k_rgb565a8_2x2, SKIN_IMAGE_HEADER_SIZE);
+  buf[4] = 0x00; /* w = 1024 */
+  buf[5] = 0x04;
+  buf[6] = 0x58; /* h = 600 */
+  buf[7] = 0x02;
+  buf[8] = 0x00; /* stride = 2048 */
+  buf[9] = 0x08;
+  TEST_ASSERT_EQUAL_INT(SKIN_IMAGE_OK, skin_image_header_check(buf, len));
+  TEST_ASSERT_EQUAL_INT(SKIN_IMAGE_ERR_TRUNCATED, skin_image_header_check(buf, len - 1));
+  free(buf);
+}
+
+void test_cf_allowed_is_the_allowlist(void) {
+  TEST_ASSERT_TRUE(skin_image_cf_allowed(SKIN_IMAGE_CF_RGB565));
+  TEST_ASSERT_TRUE(skin_image_cf_allowed(SKIN_IMAGE_CF_RGB565A8));
+  TEST_ASSERT_FALSE(skin_image_cf_allowed(0x00));
+  TEST_ASSERT_FALSE(skin_image_cf_allowed(0x0E));
+  TEST_ASSERT_FALSE(skin_image_cf_allowed(0x10));
+  TEST_ASSERT_FALSE(skin_image_cf_allowed(0xFF));
+}
+
+void test_cf_name(void) {
+  TEST_ASSERT_EQUAL_STRING("RGB565", skin_image_cf_name(SKIN_IMAGE_CF_RGB565));
+  TEST_ASSERT_EQUAL_STRING("RGB565A8", skin_image_cf_name(SKIN_IMAGE_CF_RGB565A8));
+  TEST_ASSERT_EQUAL_STRING("unknown", skin_image_cf_name(0x10));
+}
+
+/* ── skin_asset_load: an image file end to end ──────────────────────────────
+ *
+ * The file goes in the working directory (ctest runs each test in the build
+ * tree), so no directory has to be created: mkdir differs on MinGW.
+ */
+
+#define TMP_IMAGE "test_skin_assets_image.bin"
+
+static void write_image(const uint8_t *bytes, size_t len) {
+  FILE *f = fopen(TMP_IMAGE, "wb");
+  TEST_ASSERT_NOT_NULL(f);
+  TEST_ASSERT_EQUAL_size_t(len, fwrite(bytes, 1, len, f));
+  fclose(f);
+}
+
+static esp_err_t load_image(skin_asset_runtime_t *rt) {
+  memset(rt, 0, sizeof(*rt));
+  esp_err_t err = skin_asset_load(".", TMP_IMAGE, SKIN_ASSET_IMAGE, rt);
+  remove(TMP_IMAGE);
+  return err;
+}
+
+void test_asset_load_accepts_rgb565a8(void) {
+  write_image(k_rgb565a8_2x2, sizeof(k_rgb565a8_2x2));
+  skin_asset_runtime_t rt;
+  TEST_ASSERT_EQUAL(ESP_OK, load_image(&rt));
+  TEST_ASSERT_NOT_NULL(rt.psram_buf);
+  TEST_ASSERT_EQUAL_size_t(sizeof(k_rgb565a8_2x2), rt.size);
+  TEST_ASSERT_EQUAL_MEMORY(k_rgb565a8_2x2, rt.psram_buf, sizeof(k_rgb565a8_2x2));
+  TEST_ASSERT_EQUAL_STRING(TMP_IMAGE, rt.base.path);
+  TEST_ASSERT_EQUAL_INT(SKIN_ASSET_IMAGE, rt.base.type);
+  skin_asset_free(&rt);
+}
+
+void test_asset_load_refuses_unsupported_color_format(void) {
+  uint8_t buf[sizeof(k_rgb565a8_2x2)];
+  memcpy(buf, k_rgb565a8_2x2, sizeof(buf));
+  buf[1] = 0x10; /* ARGB8888 */
+  write_image(buf, sizeof(buf));
+  skin_asset_runtime_t rt;
+  TEST_ASSERT_EQUAL(ESP_ERR_NOT_SUPPORTED, load_image(&rt));
+  TEST_ASSERT_NULL(rt.psram_buf);
+}
+
+void test_asset_load_refuses_compressed(void) {
+  uint8_t buf[sizeof(k_rgb565_2x2)];
+  memcpy(buf, k_rgb565_2x2, sizeof(buf));
+  buf[2] = 0x08;
+  write_image(buf, sizeof(buf));
+  skin_asset_runtime_t rt;
+  TEST_ASSERT_EQUAL(ESP_ERR_NOT_SUPPORTED, load_image(&rt));
+  TEST_ASSERT_NULL(rt.psram_buf);
+}
+
+void test_asset_load_refuses_truncated(void) {
+  write_image(k_rgb565a8_2x2, sizeof(k_rgb565a8_2x2) - 1);
+  skin_asset_runtime_t rt;
+  TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, load_image(&rt));
+  TEST_ASSERT_NULL(rt.psram_buf);
+}
+
+void test_asset_load_refuses_bad_stride(void) {
+  uint8_t buf[sizeof(k_rgb565_2x2)];
+  memcpy(buf, k_rgb565_2x2, sizeof(buf));
+  buf[8] = 0x01;
+  write_image(buf, sizeof(buf));
+  skin_asset_runtime_t rt;
+  TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, load_image(&rt));
+  TEST_ASSERT_NULL(rt.psram_buf);
+}
+
 /* The text the error screen shows for a failed load, boot and runtime alike. */
 void test_load_error_str_maps_each_error(void) {
   TEST_ASSERT_EQUAL_STRING("missing file", skin_engine_load_error_str(ESP_ERR_NOT_FOUND));
   TEST_ASSERT_EQUAL_STRING("out of memory or too many assets", skin_engine_load_error_str(ESP_ERR_NO_MEM));
   TEST_ASSERT_EQUAL_STRING("asset too small or too large", skin_engine_load_error_str(ESP_ERR_INVALID_SIZE));
   TEST_ASSERT_EQUAL_STRING("corrupt asset", skin_engine_load_error_str(ESP_ERR_INVALID_ARG));
+  TEST_ASSERT_EQUAL_STRING("unsupported image format", skin_engine_load_error_str(ESP_ERR_NOT_SUPPORTED));
   TEST_ASSERT_EQUAL_STRING("load failed", skin_engine_load_error_str(ESP_FAIL));
 }
 
@@ -417,6 +624,28 @@ int main(void) {
   RUN_TEST(test_asset_free_clears_image_descriptor);
   RUN_TEST(test_asset_free_clears_font_slot);
   RUN_TEST(test_asset_free_twice_is_safe);
+
+  /* image header check */
+  RUN_TEST(test_header_check_accepts_rgb565);
+  RUN_TEST(test_header_check_accepts_rgb565a8);
+  RUN_TEST(test_header_check_accepts_trailing_bytes);
+  RUN_TEST(test_header_check_rejects_other_color_formats);
+  RUN_TEST(test_header_check_rejects_compressed);
+  RUN_TEST(test_header_check_rejects_rgb565_one_byte_short);
+  RUN_TEST(test_header_check_rejects_rgb565a8_missing_last_alpha_byte);
+  RUN_TEST(test_header_check_rejects_rgb565a8_without_alpha_plane);
+  RUN_TEST(test_header_check_rejects_stride_below_width);
+  RUN_TEST(test_header_check_rejects_bad_magic_null_and_short);
+  RUN_TEST(test_header_check_full_screen_rgb565a8_fits_the_asset_limit);
+  RUN_TEST(test_cf_allowed_is_the_allowlist);
+  RUN_TEST(test_cf_name);
+
+  /* image load */
+  RUN_TEST(test_asset_load_accepts_rgb565a8);
+  RUN_TEST(test_asset_load_refuses_unsupported_color_format);
+  RUN_TEST(test_asset_load_refuses_compressed);
+  RUN_TEST(test_asset_load_refuses_truncated);
+  RUN_TEST(test_asset_load_refuses_bad_stride);
 
   /* load error text */
   RUN_TEST(test_load_error_str_maps_each_error);

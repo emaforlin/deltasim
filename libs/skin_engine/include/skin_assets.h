@@ -20,6 +20,14 @@
  *     10      2     Reserved
  *     12      ...   Pixel data
  *
+ *   A skin's images use one of two color formats (the allowlist,
+ *   skin_image_cf_allowed()), uncompressed:
+ *     0x12  RGB565    stride * h bytes of little-endian RGB565
+ *     0x14  RGB565A8  the same RGB565 plane, then (stride / 2) * h bytes of
+ *                     8-bit alpha
+ *   The skin editor writes RGB565 for an opaque image and RGB565A8 for one
+ *   with any transparency. docs/architecture/skin-widgets.md has the rest.
+ *
  * Note: Fonts remain unchanged here, assuming LVGF is custom or LVGL 8
  * compatible format.
  */
@@ -74,7 +82,7 @@ extern "C" {
 bool skin_font_magic_valid(const uint8_t *buf, size_t len);
 
 /**
- * @brief Check whether a buffer starts with the image magic bytes ("LVGI").
+ * @brief Check whether a buffer starts with the image magic byte (0x19).
  *
  * @param buf  Pointer to the start of the binary buffer.
  * @param len  Number of bytes available in @p buf.
@@ -96,8 +104,7 @@ bool skin_image_magic_valid(const uint8_t *buf, size_t len);
  * @return true  on success (magic valid, buf large enough).
  * @return false otherwise.
  */
-bool skin_image_read_dims(const uint8_t *buf, size_t len, uint16_t *w_out,
-						  uint16_t *h_out);
+bool skin_image_read_dims(const uint8_t *buf, size_t len, uint16_t *w_out, uint16_t *h_out);
 
 /**
  * @brief Search an asset registry for an entry matching @p path.
@@ -120,9 +127,12 @@ int skin_asset_find(const skin_asset_t *assets, size_t count, const char *path);
  *   2. Opens the file; validates size (>= header size, <= SKIN_ASSET_MAX_SIZE).
  *   3. Allocates a PSRAM buffer with heap_caps_malloc(MALLOC_CAP_SPIRAM) and
  *      reads the entire file into it.
- *   4. Validates the magic header according to @p type.
- *   5. For images: reads width/height into runtime->img_dsc.
- *   6. Stores buffer pointer, size, path, and type in @p runtime.
+ *   4. Validates the header according to @p type: the magic for a font,
+ *      skin_image_header_check() for an image. A refused image is logged with
+ *      the full path and the reason (the color format, the flags, or the
+ *      pixel bytes missing).
+ *   5. Stores buffer pointer, size, path, and type in @p runtime. The image
+ *      descriptor is filled later, by skin_engine_get_image().
  *
  * On any error all open handles and partial allocations are released before
  * returning.
@@ -131,11 +141,14 @@ int skin_asset_find(const skin_asset_t *assets, size_t count, const char *path);
  * @param rel_path  Path to the binary file relative to @p skin_dir.
  * @param type      SKIN_ASSET_FONT or SKIN_ASSET_IMAGE.
  * @param runtime   Pre-allocated output struct; populated on success.
- * @return ESP_OK on success, ESP_ERR_INVALID_ARG / ESP_ERR_NOT_FOUND /
- *         ESP_ERR_INVALID_SIZE / ESP_ERR_NO_MEM / ESP_FAIL on error.
+ * @return ESP_OK on success. On error: ESP_ERR_NOT_FOUND (no file),
+ *         ESP_ERR_INVALID_SIZE (too small, too large, or an image with less
+ *         pixel data than its header declares), ESP_ERR_NO_MEM,
+ *         ESP_ERR_INVALID_ARG (bad magic or image header),
+ *         ESP_ERR_NOT_SUPPORTED (an image color format outside the allowlist,
+ *         or a compressed image), ESP_FAIL (short read).
  */
-esp_err_t skin_asset_load(const char *skin_dir, const char *rel_path,
-						  skin_asset_type_t type,
+esp_err_t skin_asset_load(const char *skin_dir, const char *rel_path, skin_asset_type_t type,
 						  skin_asset_runtime_t *runtime);
 
 /**
@@ -163,6 +176,48 @@ const char *skin_engine_load_error_str(esp_err_t err);
  * @param err  What skin_engine_stage() returned.
  */
 const char *skin_engine_stage_error_str(esp_err_t err);
+
+/* Image color formats a skin may ship: byte 1 of the header, LVGL v9 values.
+ * The skin format owns these numbers; skin_engine.c checks them against LVGL. */
+#define SKIN_IMAGE_CF_RGB565 0x12U
+#define SKIN_IMAGE_CF_RGB565A8 0x14U
+/* LV_IMAGE_FLAGS_COMPRESSED: lv_conf.h builds neither RLE nor LZ4. */
+#define SKIN_IMAGE_FLAG_COMPRESSED 0x0008U
+
+typedef enum {
+	SKIN_IMAGE_OK = 0,
+	SKIN_IMAGE_ERR_HEADER,	   /* NULL, shorter than the header, bad magic, stride < 2 * w */
+	SKIN_IMAGE_ERR_CF,		   /* color format not in the allowlist */
+	SKIN_IMAGE_ERR_COMPRESSED, /* compression flag set */
+	SKIN_IMAGE_ERR_TRUNCATED,  /* less pixel data than the header declares */
+} skin_image_check_t;
+
+/**
+ * @brief Whether @p cf (byte 1 of an image header) is a color format a skin
+ *        may ship: SKIN_IMAGE_CF_RGB565 or SKIN_IMAGE_CF_RGB565A8.
+ */
+bool skin_image_cf_allowed(uint8_t cf);
+
+/**
+ * @brief Name of an image color format for logs: "RGB565", "RGB565A8", or
+ *        "unknown" for any other value. Never NULL.
+ */
+const char *skin_image_cf_name(uint8_t cf);
+
+/**
+ * @brief Check that an image binary is one the dash can draw.
+ *
+ * In this order: the magic byte, the color format against the allowlist, the
+ * compression flag, a stride of at least 2 * width, and at least as much pixel
+ * data after the header as it declares: stride * height, plus
+ * (stride / 2) * height of alpha for RGB565A8. Trailing bytes are accepted.
+ * Pure: no I/O, no logging; skin_asset_load() logs the reason.
+ *
+ * @param buf  The whole file.
+ * @param len  Its length in bytes.
+ * @return SKIN_IMAGE_OK, or the first check that failed.
+ */
+skin_image_check_t skin_image_header_check(const uint8_t *buf, size_t len);
 
 #ifdef __cplusplus
 }
