@@ -6,7 +6,9 @@
  * tests/ is LVGL-free by design, so this lives in the simulation build:
  * a headless display (no SDL), the real skin_engine, render_engine and
  * telemetry libraries, and throwaway skins built in the working directory
- * from the fonts and image of simulation/tests/fixtures/test_skin.
+ * from the fonts and image of simulation/tests/fixtures/test_skin, plus small
+ * images the tests write themselves. The flush callback keeps what was drawn,
+ * so a test can read pixels back.
  *
  * Leaks (NFR-2) are counted by wrapping malloc/calloc/realloc/free at link
  * time (-Wl,--wrap, see simulation/CMakeLists.txt). LVGL is configured with
@@ -49,6 +51,8 @@
 #define DIR_STRIP_BAD_RANGE ROOT "/strip_bad_range"
 #define DIR_STRIP_MISSING_ASSET ROOT "/strip_missing_asset"
 #define DIR_FUEL ROOT "/fuel"
+#define DIR_ALPHA ROOT "/alpha"
+#define DIR_BAD_CF ROOT "/bad_cf"
 
 /* ── Allocation counter ─────────────────────────────────────────────────── */
 
@@ -123,6 +127,37 @@ static void write_file(const char *path, const char *contents) {
 	TEST_ASSERT_NOT_NULL_MESSAGE(f, path);
 	fputs(contents, f);
 	fclose(f);
+}
+
+static void write_bytes(const char *path, const uint8_t *bytes, size_t len) {
+	FILE *f = fopen(path, "wb");
+	TEST_ASSERT_NOT_NULL_MESSAGE(f, path);
+	TEST_ASSERT_EQUAL_size_t(len, fwrite(bytes, 1, len, f));
+	fclose(f);
+}
+
+/* An 8x8 image laid out the way the skin editor writes one (stride w * 2,
+ * flags 0, the alpha plane after the colors): white, its left half at alpha 0
+ * and its right half at alpha 255. Any @p cf other than RGB565A8 gets the same
+ * bytes, which is all a refusal needs. */
+#define HALF_IMAGE_SIDE 8
+static void write_half_transparent_image(const char *path, lv_color_format_t cf) {
+	enum { W = HALF_IMAGE_SIDE, H = HALF_IMAGE_SIDE, HEADER = 12 };
+	uint8_t img[HEADER + W * H * 3];
+	memset(img, 0, HEADER);
+	img[0] = 0x19; /* LV_IMAGE_HEADER_MAGIC */
+	img[1] = (uint8_t)cf;
+	img[4] = W;
+	img[6] = H;
+	img[8] = W * 2;
+	memset(&img[HEADER], 0xFF, W * H * 2);
+	uint8_t *alpha = &img[HEADER + W * H * 2];
+	for (int y = 0; y < H; y++) {
+		for (int x = 0; x < W; x++) {
+			alpha[y * W + x] = (x < W / 2) ? 0x00 : 0xFF;
+		}
+	}
+	write_bytes(path, img, sizeof(img));
 }
 
 static void copy_file(const char *from, const char *to) {
@@ -210,6 +245,17 @@ static const char *SKIN_FUEL_JSON =
 	"\"binding\":\"powertrain.fuel_used\",\"static_text\":\"-\"}"
 	"]}]}";
 
+/* One image over an opaque blue page (#105). The test writes the image: an
+ * RGB565A8 one for "alpha", an ARGB8888 one, outside the allowlist, for
+ * "bad_cf". */
+#define ALPHA_IMAGE_X 100
+#define ALPHA_IMAGE_Y 100
+static const char *SKIN_ALPHA_JSON =
+	"{\"schema_version\":1,\"name\":\"Alpha\",\"resolution\":[1024,600],\"pages\":[{"
+	"\"name\":\"T0\",\"bg_color\":\"#0000FFFF\",\"widgets\":["
+	"{\"type\":\"image\",\"x\":100,\"y\":100,\"w\":8,\"h\":8,\"src\":\"assets/half.bin\"}"
+	"]}]}";
+
 #define A_BINDINGS 1
 #define B_BINDINGS 2
 #define STRIP_BINDINGS 2
@@ -254,6 +300,16 @@ static void make_fixtures(void) {
 
 	make_dir(DIR_FUEL);
 	write_file(DIR_FUEL "/skin.json", SKIN_FUEL_JSON);
+
+	make_dir(DIR_ALPHA);
+	make_dir(DIR_ALPHA "/assets");
+	write_file(DIR_ALPHA "/skin.json", SKIN_ALPHA_JSON);
+	write_half_transparent_image(DIR_ALPHA "/assets/half.bin", LV_COLOR_FORMAT_RGB565A8);
+
+	make_dir(DIR_BAD_CF);
+	make_dir(DIR_BAD_CF "/assets");
+	write_file(DIR_BAD_CF "/skin.json", SKIN_ALPHA_JSON);
+	write_half_transparent_image(DIR_BAD_CF "/assets/half.bin", LV_COLOR_FORMAT_ARGB8888);
 }
 
 /* Make missing_asset loadable by supplying the font it asks for. */
@@ -272,9 +328,22 @@ static lv_display_t *display;
 static lv_obj_t *blank_screen;
 static uint8_t draw_buf[1024 * 40 * 4];
 
+/* What the last frame put on the panel, as the display holds it (RGB565). */
+#define FB_W 1024
+#define FB_H 600
+static uint16_t framebuffer[FB_H][FB_W];
+
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map) {
-	(void)area;
-	(void)px_map;
+	const int32_t w = lv_area_get_width(area);
+	const uint32_t stride = lv_draw_buf_width_to_stride((uint32_t)w, lv_display_get_color_format(disp));
+	if (area->x1 >= 0 && area->x2 < FB_W) {
+		for (int32_t y = area->y1; y <= area->y2 && y < FB_H; y++) {
+			if (y >= 0) {
+				memcpy(&framebuffer[y][area->x1], px_map + (size_t)(y - area->y1) * stride,
+					   (size_t)w * sizeof(uint16_t));
+			}
+		}
+	}
 	lv_display_flush_ready(disp);
 }
 
@@ -697,6 +766,44 @@ void test_fuel_used_label_shows_the_stint(void) {
 	render_frame();
 }
 
+/* ── Image color formats (#105) ─────────────────────────────────────────── */
+
+/* An RGB565A8 image keeps its alpha on screen: the page shows through the
+ * transparent half, and the opaque half is the image's own white. Alpha 0 and
+ * 255 blend exactly, so the pixels compare equal. */
+void test_rgb565a8_image_shows_page_through_transparent_pixels(void) {
+	TEST_ASSERT_EQUAL(LV_COLOR_FORMAT_RGB565, lv_display_get_color_format(display));
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_ALPHA));
+	assert_skin_on_screen("/alpha", 1, 0);
+	render_frame();
+
+	const uint16_t page_blue = 0x001F; /* #0000FF in RGB565 */
+	const uint16_t white = 0xFFFF;
+	const int x = ALPHA_IMAGE_X, y = ALPHA_IMAGE_Y + 2;
+	TEST_ASSERT_EQUAL_HEX16_MESSAGE(page_blue, framebuffer[ALPHA_IMAGE_Y - 1][x + 6], "page above the image");
+	TEST_ASSERT_EQUAL_HEX16_MESSAGE(page_blue, framebuffer[y][x + 1], "transparent half");
+	TEST_ASSERT_EQUAL_HEX16_MESSAGE(white, framebuffer[y][x + HALF_IMAGE_SIDE - 2], "opaque half");
+}
+
+/* A color format outside the allowlist fails the asset load, so the previous
+ * skin comes back... */
+void test_unsupported_image_format_rolls_back(void) {
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_A));
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_ROLLED_BACK, switch_to(DIR_BAD_CF));
+	assert_skin_on_screen("/a", 1, A_BINDINGS);
+	render_frame();
+}
+
+/* ...and with nothing to roll back to, the error screen gives the reason. */
+void test_unsupported_image_format_shows_its_reason(void) {
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_FAILED, switch_to(DIR_BAD_CF));
+	TEST_ASSERT_TRUE(engine.fallback_active);
+	TEST_ASSERT_EQUAL_PTR(engine.placeholder, lv_screen_active());
+	const char *text = lv_label_get_text(engine.placeholder_label);
+	TEST_ASSERT_NOT_NULL_MESSAGE(strstr(text, "(unsupported image format)"), text);
+	render_frame();
+}
+
 int main(void) {
 	lv_init();
 	display = lv_display_create(1024, 600);
@@ -731,6 +838,9 @@ int main(void) {
 	RUN_TEST(test_led_strip_bad_range_is_rejected_at_stage);
 	RUN_TEST(test_led_strip_missing_asset_rolls_back_without_leaking);
 	RUN_TEST(test_fuel_used_label_shows_the_stint);
+	RUN_TEST(test_rgb565a8_image_shows_page_through_transparent_pixels);
+	RUN_TEST(test_unsupported_image_format_rolls_back);
+	RUN_TEST(test_unsupported_image_format_shows_its_reason);
 
 	return UNITY_END();
 }
