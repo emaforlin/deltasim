@@ -89,6 +89,7 @@ session_type_t ParseSessionType(const char* s) {
 IRacingProvider::IRacingProvider()
     : m_last_connect_attempt(),
       m_last_session_num(-1),
+      m_sub_session_id(0),
       m_last_lap_completed(-1),
       m_fuel_at_lap_start(0.0f),
       m_fuel_per_lap(0.0f) {}
@@ -97,7 +98,11 @@ const char* IRacingProvider::Name() const { return "iRacing"; }
 
 bool IRacingProvider::Connect() {
     m_last_connect_attempt = std::chrono::steady_clock::now();
-    return m_client.Connect();
+    if (!m_client.Connect()) {
+        return false;
+    }
+    m_stint_fuel.Reset();  // a new mapping may be a new sim run: no stint carries over
+    return true;
 }
 
 const char* IRacingProvider::Key() const { return "ir"; }
@@ -182,6 +187,9 @@ void IRacingProvider::UpdateSessionIdentity(NormalizedTelemetry& out) {
     const size_t len = yaml.size();
 
     char value[128];
+
+    // Session: SubSessionID tells two servers apart whose SessionNum is the same
+    m_sub_session_id = YamlFindValue(y, len, "SubSessionID", value, sizeof(value)) ? std::atoi(value) : 0;
 
     // Track
     if (YamlFindValue(y, len, "TrackDisplayName", value, sizeof(value))) {
@@ -286,6 +294,7 @@ bool IRacingProvider::Poll(NormalizedTelemetry& out) {
     out.brake = m_client.GetFloat(m_ids.brake);
     out.clutch = m_client.GetFloat(m_ids.clutch);
     out.fuel_remaining = m_client.GetFloat(m_ids.fuel_level);
+    // fuel_used is derived below, once the session it belongs to is known
     out.water_temp = m_client.GetFloat(m_ids.water_temp);
     out.oil_temp = m_client.GetFloat(m_ids.oil_temp);
 
@@ -356,6 +365,12 @@ bool IRacingProvider::Poll(NormalizedTelemetry& out) {
     }
 
     UpdateFuelPerLap(out);
+
+    /* Every drop of FuelLevel since the last refuel or session change. After the
+     * identity above, so the frame a session changes on already starts the new
+     * stint. A car without FuelLevel reads NaN here, and fuel_used is no value. */
+    out.fuel_used = m_stint_fuel.Update(m_client.GetFloat(m_ids.fuel_level, TELEM_FLOAT_NONE),
+                                        StintFuelTracker::SessionKey(m_sub_session_id, session_num));
 
     return true;
 }

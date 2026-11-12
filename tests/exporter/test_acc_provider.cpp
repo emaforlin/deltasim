@@ -414,6 +414,84 @@ static void test_unterminated_tyre_compound_is_unknown(void) {
     TEST_ASSERT_EQUAL_INT(TYRE_UNKNOWN, t.tyre_compound);
 }
 
+/* ── fuel_used: derived from the fuel level, not copied from usedFuel ────── */
+
+/* One frame of a fuel sequence: what ACC publishes, and the stint it means. */
+struct FuelStep {
+    int session_index;
+    float level;
+    float used;
+};
+
+/* Polls each step into one struct, as TelemetryPump does. */
+static void PollFuelSteps(ACCProvider& provider, const FuelStep* steps, size_t count) {
+    NormalizedTelemetry t = PoisonedTelemetry();
+    for (size_t i = 0; i < count; i++) {
+        g_acc->graphics.sessionIndex = steps[i].session_index;
+        g_acc->physics.fuel = steps[i].level;
+        TEST_ASSERT_TRUE(provider.Poll(t));
+        TEST_ASSERT_FLOAT_WITHIN(0.001f, steps[i].used, t.fuel_used);
+    }
+}
+
+static void test_fuel_used_follows_the_stint(void) {
+    ACCProvider provider;
+    WriteNominalFrame(*g_acc);
+    g_acc->graphics.usedFuel = 99.0f;  // never read: a value of its own shows it if it were
+    TEST_ASSERT_TRUE(provider.Connect());
+
+    const FuelStep steps[] = {
+        {0, 50.0f, 0.0f},   // the stint starts
+        {0, 48.0f, 2.0f},   // draining
+        {0, 48.0f, 2.0f},   // stopped, no fuel: holds
+        {0, 48.04f, 2.0f},  // a rise within the noise: still holds
+        {0, 48.08f, 2.0f},  //
+        {0, 48.16f, 0.0f},  // ACC refuels a little each frame: past the threshold, a refuel
+        {0, 48.24f, 0.0f},  // still filling
+        {0, 70.0f, 0.0f},   //
+        {0, 69.0f, 1.0f},   // draining again
+        {1, 69.0f, 0.0f},   // the next session
+        {1, 68.5f, 0.5f},   //
+    };
+    PollFuelSteps(provider, steps, sizeof(steps) / sizeof(steps[0]));
+}
+
+/* Leaving to the menus ends the session: no stint until a car is live again,
+ * whatever the next session's index. */
+static void test_fuel_used_restarts_after_the_menus(void) {
+    ACCProvider provider;
+    WriteNominalFrame(*g_acc);
+    TEST_ASSERT_TRUE(provider.Connect());
+    const FuelStep before[] = {{0, 50.0f, 0.0f}, {0, 45.0f, 5.0f}};
+    PollFuelSteps(provider, before, 2);
+
+    g_acc->graphics.status = ACC_OFF;
+    NormalizedTelemetry t = PoisonedTelemetry();
+    TEST_ASSERT_TRUE(provider.Poll(t));
+    TEST_ASSERT_TRUE(isnan(t.fuel_used));
+
+    g_acc->graphics.status = ACC_LIVE;
+    const FuelStep after[] = {{0, 40.0f, 0.0f}, {0, 39.0f, 1.0f}};
+    PollFuelSteps(provider, after, 2);
+}
+
+/* A replay shows the replayed car's fuel: the live stint holds through it. */
+static void test_fuel_used_holds_through_a_replay(void) {
+    ACCProvider provider;
+    WriteNominalFrame(*g_acc);
+    TEST_ASSERT_TRUE(provider.Connect());
+    const FuelStep live[] = {{0, 50.0f, 0.0f}, {0, 45.0f, 5.0f}};
+    PollFuelSteps(provider, live, 2);
+
+    g_acc->graphics.status = ACC_REPLAY;
+    const FuelStep replay[] = {{0, 60.0f, 5.0f}, {0, 30.0f, 5.0f}};
+    PollFuelSteps(provider, replay, 2);
+
+    g_acc->graphics.status = ACC_LIVE;
+    const FuelStep back[] = {{0, 45.0f, 5.0f}, {0, 44.0f, 6.0f}};
+    PollFuelSteps(provider, back, 2);
+}
+
 int main(void) {
     UNITY_BEGIN();
 
@@ -438,6 +516,10 @@ int main(void) {
     RUN_TEST(test_session_type_is_mapped_onto_the_contract);
     RUN_TEST(test_tyre_compound_comes_from_its_name);
     RUN_TEST(test_unterminated_tyre_compound_is_unknown);
+
+    RUN_TEST(test_fuel_used_follows_the_stint);
+    RUN_TEST(test_fuel_used_restarts_after_the_menus);
+    RUN_TEST(test_fuel_used_holds_through_a_replay);
 
     return UNITY_END();
 }

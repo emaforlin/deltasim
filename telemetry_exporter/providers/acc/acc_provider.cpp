@@ -80,6 +80,7 @@ bool ACCProvider::Connect() {
         return false;
     }
 
+    stint_fuel.Reset();  // a new connection may be a new game run: no stint carries over
     return true;
 }
 
@@ -106,6 +107,25 @@ bool ACCProvider::Poll(NormalizedTelemetry& out) {
     out.brake = physicsData->brake;
     out.clutch = physicsData->clutch;
     out.fuel_remaining = physicsData->fuel;
+    /* fuel_used is derived from the fuel level, not copied from usedFuel. ACC
+     * documents usedFuel as "used fuel since last time refueling" but says nothing
+     * of a new session, which the contract also resets on, and that can only be
+     * checked in the game. The tracker meets the whole contract by construction,
+     * the same way the iRacing provider does. A new session is a different session
+     * type or sessionIndex, or a pass through the menus (ACC_OFF). */
+    switch (graphicsData->status) {
+        case ACC_OFF:
+            stint_fuel.Reset();
+            out.fuel_used = TELEM_FLOAT_NONE;
+            break;
+        case ACC_REPLAY:  // the replay's fuel level, not the car's: the live stint holds
+            out.fuel_used = stint_fuel.Used();
+            break;
+        default:
+            out.fuel_used = stint_fuel.Update(
+                physicsData->fuel, StintFuelTracker::SessionKey(graphicsData->session, graphicsData->sessionIndex));
+            break;
+    }
     out.fuel_per_lap = graphicsData->fuelXLap;
     out.laps_remaining_on_fuel = graphicsData->fuelEstimatedLaps;
     out.water_temp = physicsData->waterTemp;
