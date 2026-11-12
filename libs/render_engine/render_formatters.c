@@ -166,6 +166,7 @@ static const render_binding_entry_t binding_table[] = {
 	{"powertrain.gear", TELEM_PKT_POWERTRAIN, fmt_gear, offsetof(telemetry_powertrain_t, gear)},
 	{"powertrain.speed_kph", TELEM_PKT_POWERTRAIN, fmt_float0, offsetof(telemetry_powertrain_t, speed)},
 	{"powertrain.fuel_remaining", TELEM_PKT_POWERTRAIN, fmt_float1, offsetof(telemetry_powertrain_t, fuel_remaining)},
+	{"powertrain.fuel_used", TELEM_PKT_POWERTRAIN, fmt_float1, offsetof(telemetry_powertrain_t, fuel_used)},
 	{"powertrain.fuel_per_lap", TELEM_PKT_POWERTRAIN, fmt_float1, offsetof(telemetry_powertrain_t, fuel_per_lap)},
 	{"powertrain.laps_remaining_on_fuel", TELEM_PKT_POWERTRAIN, fmt_float1,
 	 offsetof(telemetry_powertrain_t, laps_remaining_on_fuel)},

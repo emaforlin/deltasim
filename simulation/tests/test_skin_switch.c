@@ -18,6 +18,8 @@
 #include "lvgl.h"
 #include "render_engine.h"
 #include "skin_engine.h"
+#include "telemetry_consumer.h"
+#include "telemetry_protocol.h"
 #include "unity.h"
 #include <dirent.h>
 #include <stdio.h>
@@ -46,6 +48,7 @@
 #define DIR_STRIP ROOT "/strip"
 #define DIR_STRIP_BAD_RANGE ROOT "/strip_bad_range"
 #define DIR_STRIP_MISSING_ASSET ROOT "/strip_missing_asset"
+#define DIR_FUEL ROOT "/fuel"
 
 /* ── Allocation counter ─────────────────────────────────────────────────── */
 
@@ -199,6 +202,14 @@ static const char *SKIN_STRIP_MISSING_ASSET_JSON =
 	"\"font\":\"fonts/nope.bin\",\"static_text\":\"x\"}"
 	"]}]}";
 
+/* One label bound to the stint's fuel used (#110). */
+static const char *SKIN_FUEL_JSON =
+	"{\"schema_version\":1,\"name\":\"Fuel\",\"resolution\":[1024,600],\"pages\":[{"
+	"\"name\":\"F0\",\"bg_color\":\"#FF000000\",\"widgets\":["
+	"{\"type\":\"label\",\"x\":10,\"y\":10,\"w\":200,\"h\":30,\"text_color\":\"#FFFFFFFF\","
+	"\"binding\":\"powertrain.fuel_used\",\"static_text\":\"-\"}"
+	"]}]}";
+
 #define A_BINDINGS 1
 #define B_BINDINGS 2
 #define STRIP_BINDINGS 2
@@ -240,6 +251,9 @@ static void make_fixtures(void) {
 	make_dir(DIR_STRIP_MISSING_ASSET);
 	make_dir(DIR_STRIP_MISSING_ASSET "/fonts");
 	write_file(DIR_STRIP_MISSING_ASSET "/skin.json", SKIN_STRIP_MISSING_ASSET_JSON);
+
+	make_dir(DIR_FUEL);
+	write_file(DIR_FUEL "/skin.json", SKIN_FUEL_JSON);
 }
 
 /* Make missing_asset loadable by supplying the font it asks for. */
@@ -640,6 +654,49 @@ void test_led_strip_missing_asset_rolls_back_without_leaking(void) {
 	TEST_ASSERT_EQUAL_INT32(baseline, live_allocs);
 }
 
+/* ── powertrain.fuel_used (#110) ────────────────────────────────────────── */
+
+/* Frame a powertrain payload of @p len bytes and push it through the parser
+ * one byte at a time, as the UART task does. */
+static void feed_powertrain(const telemetry_powertrain_t *pt, uint8_t len) {
+	uint8_t frame[TELEMETRY_MAX_FRAME_SIZE];
+	frame[0] = TELEMETRY_START_BYTE_1;
+	frame[1] = TELEMETRY_START_BYTE_2;
+	frame[2] = TELEM_PKT_POWERTRAIN;
+	frame[3] = len;
+	memcpy(&frame[4], pt, len);
+	frame[4 + len] = telemetry_crc8(&frame[2], (uint8_t)(len + 2));
+	for (size_t i = 0; i < (size_t)len + 5; i++) {
+		telemetry_consumer_feed_byte(frame[i]);
+	}
+}
+
+/* A skin binds fuel_used like any powertrain key: the label shows the stint
+ * in liters, and "--" when an exporter from before #110 sends no such field
+ * while still driving the rest of the packet. */
+void test_fuel_used_label_shows_the_stint(void) {
+	telemetry_consumer_init();
+	TEST_ASSERT_EQUAL(SKIN_SWITCH_OK, switch_to(DIR_FUEL));
+	assert_skin_on_screen("/fuel", 1, 1);
+	lv_obj_t *label = lv_obj_get_child(engine.pages[0], 0);
+	TEST_ASSERT_NOT_NULL(label);
+	TEST_ASSERT_EQUAL_STRING("-", lv_label_get_text(label));
+
+	telemetry_powertrain_t pt;
+	memset(&pt, 0, sizeof(pt));
+	pt.fuel_remaining = 61.0f;
+	pt.fuel_used = 12.34f;
+	feed_powertrain(&pt, sizeof(pt));
+	render_engine_poll_telemetry(&render);
+	TEST_ASSERT_EQUAL_STRING("12.3", lv_label_get_text(label));
+	render_frame();
+
+	feed_powertrain(&pt, TELEM_POWERTRAIN_MIN_PAYLOAD);
+	render_engine_poll_telemetry(&render);
+	TEST_ASSERT_EQUAL_STRING("--", lv_label_get_text(label));
+	render_frame();
+}
+
 int main(void) {
 	lv_init();
 	display = lv_display_create(1024, 600);
@@ -673,6 +730,7 @@ int main(void) {
 	RUN_TEST(test_led_strip_skin_switches_without_leaking);
 	RUN_TEST(test_led_strip_bad_range_is_rejected_at_stage);
 	RUN_TEST(test_led_strip_missing_asset_rolls_back_without_leaking);
+	RUN_TEST(test_fuel_used_label_shows_the_stint);
 
 	return UNITY_END();
 }
