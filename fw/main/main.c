@@ -6,6 +6,7 @@
 #include "esp_ota_ops.h"
 #include "esp_private/esp_clk.h"
 #include "esp_system.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "i2c.h"
 #include "io_extension.h"
@@ -23,6 +24,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+
+/* Test-only (#121), set by fw/main/CMakeLists.txt from -DFW_SELFTEST_FORCE_FAIL=ON. */
+#ifdef FW_SELFTEST_FORCE_FAIL
+#warning "self-test forced to fail: test image"
+#endif
 
 static const char *TAG = "MAIN";
 static const char *UART_TASK_TAG = "UART_READ";
@@ -180,8 +186,9 @@ static void set_backlight(bool on) {
  * app_main; the hooks below get it as their user pointer. */
 typedef struct {
 	dash_app_t app;
-	bool resync_pending; /* a switch touched the display; resync after unlock */
-	size_t psram_before; /* heap at before_commit, for the switch log */
+	bool resync_pending;   /* a switch touched the display; resync after unlock */
+	bool selftest_pending; /* this image is still to be judged (selftest_armed()) */
+	size_t psram_before;   /* heap at before_commit, for the switch log */
 	size_t internal_before;
 } fw_dash_t;
 
@@ -237,6 +244,9 @@ static void render_task(void *arg);
 
 /* "none" when esp_ota_get_state_partition() finds no entry: blank otadata after idf.py flash. */
 static const char *ota_state_name(esp_err_t err, esp_ota_img_states_t state) {
+	if (err != ESP_OK)
+		return "none";
+
 	switch (state) {
 	case ESP_OTA_IMG_NEW:
 		return "NEW";
@@ -262,6 +272,74 @@ static void log_ota_boot(void) {
 	const esp_partition_t *invalid = esp_ota_get_last_invalid_partition();
 	ESP_LOGI(TAG, "ota: running %s, state %s, last invalid %s", running->label, ota_state_name(err, state),
 			 invalid ? invalid->label : "none");
+}
+
+/* ── Self-test of a new OTA image ──
+ *
+ * An image installed with esp_ota_set_boot_partition() boots PENDING_VERIFY,
+ * and any reset before it is marked valid sends the bootloader back to the
+ * other slot. The render task judges it once, on its first iteration at least
+ * SELFTEST_DELAY_US after boot. LCD and LVGL are up by then, since the render
+ * task starts after them; telemetry is not waited for, so a dash with no
+ * exporter attached still validates. */
+#define SELFTEST_DELAY_US (10LL * 1000 * 1000) /* since boot (esp_timer), not since the task started */
+
+/* Set by the task watchdog ISR. The TWDT stays a warning, with no panic and no
+ * reset: this flag is how a starved idle task fails the self-test. */
+static volatile bool s_twdt_fired;
+
+/* Overrides the weak hook task_wdt_isr() calls on a timeout. ISR context: no
+ * ESP_LOGx. It stays in main.c: task_wdt.c only references it weakly, which
+ * does not pull an object out of a .a, while main.c is linked in for
+ * app_main. */
+void esp_task_wdt_isr_user_handler(void) { s_twdt_fired = true; }
+
+/* Only a PENDING_VERIFY image is judged, as in ESP-IDF's native_ota_example.
+ * One that is VALID, or has no state (blank otadata after idf.py flash, a slot
+ * picked with otatool), never is, so a later watchdog event cannot roll back a
+ * validated image. FW_SELFTEST_FORCE_FAIL judges, and fails, any image.
+ *
+ * Reading otadata maps flash, which suspends the cache: app_main calls this
+ * before the RGB panel starts streaming from PSRAM. */
+static bool selftest_armed(void) {
+#ifdef FW_SELFTEST_FORCE_FAIL
+	return true;
+#else
+	esp_ota_img_states_t state;
+	return esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
+		   state == ESP_OTA_IMG_PENDING_VERIFY;
+#endif
+}
+
+/* One result line either way. Fail: mark the image invalid and reboot into the
+ * other slot. Pass: mark it valid, which rewrites an otadata sector. While the
+ * flash is written the cache is off and the RGB panel loses sync, so the
+ * backlight goes off first and the render loop's settle-and-resync brings the
+ * panel back, as after a skin switch. Runs outside the LVGL lock. */
+static void selftest_run(fw_dash_t *fw) {
+#ifdef FW_SELFTEST_FORCE_FAIL
+	const char *fail = "forced by FW_SELFTEST_FORCE_FAIL";
+#else
+	const char *fail = s_twdt_fired ? "task watchdog fired since boot" : NULL;
+#endif
+
+	if (fail != NULL) {
+		ESP_LOGE(TAG, "self-test: FAIL (%s), rolling back", fail);
+		/* Returns only when no other slot holds a bootable image. */
+		esp_err_t err = esp_ota_mark_app_invalid_rollback_and_reboot();
+		ESP_LOGE(TAG, "self-test: no slot to roll back to (%s), keeping this image", esp_err_to_name(err));
+		return;
+	}
+
+	set_backlight(false);
+	esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
+	fw->resync_pending = true;
+	if (err == ESP_OK) {
+		ESP_LOGI(TAG, "self-test: PASS, image marked valid");
+	} else {
+		/* Still PENDING_VERIFY, so the next reset rolls it back. */
+		ESP_LOGE(TAG, "self-test: PASS, but marking the image valid failed (%s)", esp_err_to_name(err));
+	}
 }
 
 void app_main(void) {
@@ -321,6 +399,9 @@ void app_main(void) {
 
 	const dash_app_boot_opts_t boot = {.storage_ok = sd_ok, .default_skin = CONFIG_SKIN_ENGINE_DEFAULT_SKIN};
 	dash_app_boot_prepare(&fw.app, &boot);
+
+	/* Still before the panel streams: reading otadata suspends the cache. */
+	fw.selftest_pending = selftest_armed();
 
 	// 4. Start display and turn off backlight
 	ESP_LOGI(TAG, "Initializing RGB LCD...");
@@ -403,9 +484,17 @@ static void render_task(void *arg) {
 			iterations = 0;
 		}
 
-		/* After a skin switch: the same settle-and-resync as boot step 8, and
-		 * only now, with the lock released, can LVGL render the new skin into
-		 * both buffers. Once per iteration however many switches were drained.
+		/* Once, outside the lock. A pass sets resync_pending, handled by the
+		 * block below in this same iteration. */
+		if (fw->selftest_pending && esp_timer_get_time() >= SELFTEST_DELAY_US) {
+			fw->selftest_pending = false;
+			selftest_run(fw);
+		}
+
+		/* After a skin switch or a self-test pass: the same settle-and-resync
+		 * as boot step 8, and only now, with the lock released, can LVGL render
+		 * the new skin into both buffers. Once per iteration however many
+		 * switches were drained.
 		 * The backlight comes back only if the host had not turned it off. */
 		if (fw->resync_pending) {
 			vTaskDelay(pdMS_TO_TICKS(200));
