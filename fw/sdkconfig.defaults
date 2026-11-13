@@ -21,10 +21,12 @@ CONFIG_IDF_EXPERIMENTAL_FEATURES=y
 CONFIG_SPIRAM_SPEED_80M=y
 
 # XIP from PSRAM is deliberately OFF. It only pays off when code must keep
-# running during MSPI1 flash operations; this firmware never writes flash at
-# runtime (SD card goes through SDMMC). Leaving it on routes every I-cache and
-# rodata miss to PSRAM, where it starves the RGB LCD's ~62 MB/s bounce-buffer
-# refill and produces torn/sheared scanlines.
+# running during MSPI1 flash operations. The firmware writes flash at runtime
+# only to mark a new OTA image valid (one otadata sector, once per image, with
+# the backlight off and the panel resynced after; fw/main/main.c) and for a
+# core dump after a panic. Leaving XIP on routes every I-cache and rodata miss
+# to PSRAM, where it starves the RGB LCD's ~62 MB/s bounce-buffer refill and
+# produces torn/sheared scanlines.
 # CONFIG_SPIRAM_XIP_FROM_PSRAM is not set
 # CONFIG_SPIRAM_FETCH_INSTRUCTIONS is not set
 # CONFIG_SPIRAM_RODATA is not set

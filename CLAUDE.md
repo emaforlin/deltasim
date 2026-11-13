@@ -9,7 +9,9 @@ SimRacing dashboard monorepo: ESP32-S3 firmware for a physical sim racing displa
 ## Build Commands
 
 ### Desktop: CMake presets (primary)
+
 `CMakePresets.json` at the root; Ninja + GCC (MinGW on Windows), build trees in `build/<preset>/`. Same commands from PowerShell and bash.
+
 ```bash
 cmake --preset sim && cmake --build --preset sim   # simulation_main
 cmake --workflow --preset host-tests               # tests/ only: no SDL2, no LVGL
@@ -17,9 +19,11 @@ cmake --workflow --preset sim-test                 # simulation + test_skin_swit
 cmake --workflow --preset sim-test-asan            # same, with ASan (Linux)
 cmake --preset exporter && cmake --build --preset exporter   # exporter CLI + GUI (Windows)
 ```
+
 SDL2 for `sim*` and `exporter` (vcpkg `x64-mingw-static/share/sdl2` on Windows): `SDL2_DIR` environment variable, or `-DSDL2_DIR=…` / `make config SDL2_DIR=…` once per build tree (cached). `WARNINGS_AS_ERRORS=ON` in the environment for `-Werror`.
 
 The Makefile is a thin wrapper over the presets:
+
 ```bash
 make config / make build / make rebuild / make distclean   # preset sim
 make sim SKIN=… SERIAL=…    # runs ./build/sim/bin/simulation_main
@@ -28,8 +32,8 @@ make test-all               # preset sim-test
 make config-exporter / make build-exporter
 ```
 
-
 ### ESP-IDF firmware (in fw/)
+
 ```bash
 cd fw/
 . $HOME/esp/esp-idf/export.sh   # once per shell
@@ -39,6 +43,7 @@ idf.py monitor                  # serial monitor at 115200 baud
 ```
 
 ### Optional CMake flags (the presets set the first three)
+
 - `-DBUILD_SIMULATION=ON|OFF` — the simulation; ON fetches LVGL and needs SDL2
 - `-DENABLE_TESTING=ON` — the root adds `tests/` (and the simulation's `test_skin_switch`)
 - `-DBUILD_TELEMETRY_EXPORTER=ON` — the exporter; CLI and GUI on Windows, portable libraries elsewhere
@@ -48,11 +53,14 @@ idf.py monitor                  # serial monitor at 115200 baud
 ## Architecture
 
 ### Dual build system
+
 The repo has two independent build systems:
+
 1. **Root CMake** — standard CMake for every desktop build: the simulation, `tests/` and `telemetry_exporter/` (the latter two also configure on their own). Every `FetchContent` dependency (LVGL, cJSON, Unity, Dear ImGui) is declared once in `cmake/Dependencies.cmake`, pinned to a release tag; LVGL matches `fw/dependencies.lock`. Builds the portable libraries straight from `libs/` through `cmake/SharedLibraries.cmake`, which `tests/` includes too. The simulation's `lv_conf.h` is `simulation/lv_conf.h` (wraps `libs/lv_conf/lv_conf.h`).
 2. **ESP-IDF CMake** (`fw/CMakeLists.txt`) — uses `idf.py` / ESP-IDF's own CMake integration. Cannot be added as a subdirectory of the root build. Picks up `libs/` through `EXTRA_COMPONENT_DIRS` and `libs/lv_conf/` as an include directory. `fw/components/` holds the board drivers only.
 
 `libs/` holds the portable libraries: no board dependency, and ESP-IDF APIs only through `esp_compat`. `libs/` itself must not get a `CMakeLists.txt`: ESP-IDF would then treat the whole directory as one component.
+
 - `protocol` — header-only (`SimRacing::Protocol`): `telemetry_protocol.h`, the wire packets, linked by `telemetry` and the exporter; `trec_format.h`, the `.trec` recording format, written by the exporter's recorder and read by `tools/telemetry_replay`.
 - `esp_compat` — the single `esp_compat.h`: ESP-IDF error, log, heap and timer shims for desktop builds, empty under `ESP_PLATFORM`. `ESP_COMPAT_FROZEN_CLOCK` freezes `esp_timer_get_time()` at 0; `tests/` defines it.
 - `telemetry`, `render_engine`, `skin_engine`, `dash_app` — see the data flow below. `skin_engine` does not know the board's LVGL port: `skin_engine_init()` takes a `skin_engine_lock_ops_t` (the firmware passes `lvgl_port_lock`/`lvgl_port_unlock`, the simulation `NULL`).
@@ -60,20 +68,26 @@ The repo has two independent build systems:
 These libraries have dual-mode CMakeLists that detect `IDF_PATH` to work under both systems. On the desktop each defines an LVGL-free core target (`render_engine_core`, `skin_engine_core`), plus the full target when an `lvgl` target exists. `tests/` links the cores and the exporter's portable libraries; it never lists component sources. Its stub builds (`render_engine` per debug configuration, `dash_app` against fake engines, `iracing_provider` and `acc_provider` against a fake `windows.h`) come from `render_engine_add_library()`, `dash_app_add_library()`, `iracing_provider_add_library()` and `acc_provider_add_library()`, which the libraries define.
 
 ### Data flow (firmware)
+
 ```
 uart_rx task (Core 1)  ──bytes──▸  telemetry_consumer  ──snapshot──▸  render task (Core 0): render_engine  ──▸  LVGL task (Core 1)
                                            └──commands──▸  render task: dash_app  ──▸  skin_engine / board hooks
 ```
+
 - **telemetry_consumer** — byte-by-byte state-machine parser. Platform-abstracted: uses FreeRTOS semaphores on ESP32, pthreads on desktop.
 - **render_engine** — binds telemetry fields to LVGL widgets via formatter functions and `offsetof`-based field selection. Only re-renders when the formatted text actually changes (cache comparison), plus `render_engine_tick()`, which both render loops call after the poll to re-apply blinking `led_strip`s between packets.
-- **skin_engine** — loads dashboard layouts (`skin.json` plus fonts and images) at runtime from a *skins root*: `CONFIG_SKIN_ENGINE_ROOT` on the SD card (default `/sdcard/skins`), `simulation/skins` in the simulation (`make sim` passes it as `--skins-root`; the binary alone defaults to `./skins`). A skin is addressed by its directory name; `skin_catalog` validates names, resolves paths and picks the boot skin (`<root>/.active`, then `CONFIG_SKIN_ENGINE_DEFAULT_SKIN`, then the first skin found). Switching (`SET_SKIN <name>`, `RELOAD_SKIN`) is two-phase: `skin_engine_stage()` parses and validates with no LVGL, then `skin_engine_commit()` runs under the LVGL lock, unloads the old skin, loads the new one, rolls back on failure and shows a built-in error screen if the rollback fails too. A successful `SET_SKIN` is persisted to `.active`. Design: `docs/architecture/skin-switch.md`.
+- **skin_engine** — loads dashboard layouts (`skin.json` plus fonts and images) at runtime from a _skins root_: `CONFIG_SKIN_ENGINE_ROOT` on the SD card (default `/sdcard/skins`), `simulation/skins` in the simulation (`make sim` passes it as `--skins-root`; the binary alone defaults to `./skins`). A skin is addressed by its directory name; `skin_catalog` validates names, resolves paths and picks the boot skin (`<root>/.active`, then `CONFIG_SKIN_ENGINE_DEFAULT_SKIN`, then the first skin found). Switching (`SET_SKIN <name>`, `RELOAD_SKIN`) is two-phase: `skin_engine_stage()` parses and validates with no LVGL, then `skin_engine_commit()` runs under the LVGL lock, unloads the old skin, loads the new one, rolls back on failure and shows a built-in error screen if the rollback fails too. A successful `SET_SKIN` is persisted to `.active`. Design: `docs/architecture/skin-switch.md`.
 - **dash_app** — executes system commands and the boot sequence, once for both platforms. Boot is two phases: `dash_app_boot_prepare()` picks the skin and loads its assets with no LVGL, and `dash_app_boot_finish()` builds the UI or shows the error screen, under the LVGL lock. The firmware keeps the LCD and LVGL bring-up between them, so the SD reads stay before the panel streams from PSRAM; the simulation calls them back to back. `dash_app_dispatch()` checks arguments, wraps screens, and runs the whole skin switch (stage → is-current → commit → refresh → persist `.active`). The render loop calls it under the LVGL lock. Platform actions come in as nullable `dash_app_hooks_t`: the firmware blanks the backlight around a commit and sets its resync flag, drives `SET_BACKLIGHT` and `REBOOT`; the simulation passes no hooks. A new opcode is one edit, in `libs/dash_app/dash_app.c`, with its test in `tests/dash_app/`.
 
 ### Telemetry protocol
-Binary packet format over serial: `[0xAA 0x55] [TYPE] [LEN] [PAYLOAD] [CRC8]`. Packet types: powertrain (0x01), session (0x02), electronics (0x03), tyres (0x04), session_id (0x05), system command (0x10), heartbeat (0xFE). System commands (page and skin switching, backlight, reboot) are queued by the consumer, deduped by (COMMAND, SEQ), and dispatched by the render loop through `dash_app`; the exporter sends them from its stdin console. CRC-8/MAXIM over TYPE+LENGTH+PAYLOAD. A field the game does not have carries its "no value" sentinel (`TELEM_*_NONE` in `telemetry_protocol.h`), which the exporter's packer applies and the formatters show as `--` or `-:--.---`. Protocol structs in `libs/protocol/telemetry_protocol.h` must stay in sync with the external Telemetry Exporter application.
+
+Binary packet format over serial: `[0xAA 0x55] [TYPE] [LEN] [PAYLOAD] [CRC8]`. Packet types: powertrain (0x01), session (0x02), electronics (0x03), tyres (0x04), session*id (0x05), system command (0x10), heartbeat (0xFE). System commands (page and skin switching, backlight, reboot) are queued by the consumer, deduped by (COMMAND, SEQ), and dispatched by the render loop through `dash_app`; the exporter sends them from its stdin console. CRC-8/MAXIM over TYPE+LENGTH+PAYLOAD. A field the game does not have carries its "no value" sentinel (`TELEM*\*\_NONE`in`telemetry_protocol.h`), which the exporter's packer applies and the formatters show as `--`or`-:--.---`. Protocol structs in `libs/protocol/telemetry_protocol.h` must stay in sync with the external Telemetry Exporter application.
 
 ### Target hardware
+
 ESP32-S3 with octal SPIRAM, 16MB flash, RGB LCD (1024x600), GT911 touch controller, I2C IO expander. Config in `fw/sdkconfig.defaults`.
+
+Flash layout in fw/partitions.csv: nvs, otadata, phy_init, two 4 MB OTA slots (ota_0, ota_1) and a 64 KB coredump partition; 0x830000-16 MB is unallocated. Bootloader rollback is on: a PENDING_VERIFY image validates itself 10 s after boot (fw/main/main.c).
 
 ## Documentation
 
