@@ -251,7 +251,7 @@ static const char *ota_state_name(esp_err_t err, esp_ota_img_states_t state) {
 	case ESP_OTA_IMG_UNDEFINED:
 		return "UNDEFINED";
 	}
-	return "none";
+	return "STATE_NOT_HANDLED";
 }
 /* NEW, PENDING_VERIFY, VALID, INVALID, ABORTED, UNDEFINED */
 
