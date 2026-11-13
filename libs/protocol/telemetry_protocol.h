@@ -197,6 +197,8 @@ TELEMETRY_STATIC_ASSERT(sizeof(telemetry_system_command_t) <= TELEMETRY_MAX_PAYL
 #define TELEM_SESSION_MIN_PAYLOAD 30	 /* up to total_cars */
 #define TELEM_ELECTRONICS_MIN_PAYLOAD 20 /* up to brake_temp */
 #define TELEM_POWERTRAIN_MIN_PAYLOAD 30	 /* up to oil_temp */
+#define TELEM_TYRES_MIN_PAYLOAD 32
+#define TELEM_SESSION_ID_MIN_PAYLOAD 48
 
 /* Pin the layouts that firmware already in the field reads. The consumer copies a
  * payload by offset, so a field inserted mid-struct moves every field after it, and
