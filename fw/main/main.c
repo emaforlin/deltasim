@@ -3,6 +3,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_log_level.h"
+#include "esp_ota_ops.h"
 #include "esp_private/esp_clk.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -179,8 +180,8 @@ static void set_backlight(bool on) {
  * app_main; the hooks below get it as their user pointer. */
 typedef struct {
 	dash_app_t app;
-	bool resync_pending;	/* a switch touched the display; resync after unlock */
-	size_t psram_before;	/* heap at before_commit, for the switch log */
+	bool resync_pending; /* a switch touched the display; resync after unlock */
+	size_t psram_before; /* heap at before_commit, for the switch log */
 	size_t internal_before;
 } fw_dash_t;
 
@@ -234,8 +235,38 @@ static void hook_after_commit(void *user, skin_switch_result_t result) {
 
 static void render_task(void *arg);
 
+/* "none" when esp_ota_get_state_partition() finds no entry: blank otadata after idf.py flash. */
+static const char *ota_state_name(esp_err_t err, esp_ota_img_states_t state) {
+	switch (state) {
+	case ESP_OTA_IMG_NEW:
+		return "NEW";
+	case ESP_OTA_IMG_PENDING_VERIFY:
+		return "PENDING_VERIFY";
+	case ESP_OTA_IMG_VALID:
+		return "VALID";
+	case ESP_OTA_IMG_INVALID:
+		return "INVALID";
+	case ESP_OTA_IMG_ABORTED:
+		return "ABORTED";
+	case ESP_OTA_IMG_UNDEFINED:
+		return "UNDEFINED";
+	}
+	return "none";
+}
+/* NEW, PENDING_VERIFY, VALID, INVALID, ABORTED, UNDEFINED */
+
+static void log_ota_boot(void) {
+	const esp_partition_t *running = esp_ota_get_running_partition();
+	esp_ota_img_states_t state;
+	esp_err_t err = esp_ota_get_state_partition(running, &state);
+	const esp_partition_t *invalid = esp_ota_get_last_invalid_partition();
+	ESP_LOGI(TAG, "ota: running %s, state %s, last invalid %s", running->label, ota_state_name(err, state),
+			 invalid ? invalid->label : "none");
+}
+
 void app_main(void) {
 	esp_log_level_set("*", ESP_LOG_DEBUG);
+	log_ota_boot();
 
 	// 0. Telemetry parser state + ctx mutex. Must run before any task or the
 	//    render loop touches the consumer API.
