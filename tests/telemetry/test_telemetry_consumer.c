@@ -200,8 +200,7 @@ void test_electronics_old_layout_is_accepted_and_zero_filled(void) {
 	elec.brake_temp[3] = 412.5f;
 	elec.tc_cut = 9; /* past the old layout: not sent */
 
-	TEST_ASSERT_EQUAL(TELEM_PACKET_READY,
-					  feed_packet(TELEM_PKT_ELECTRONICS, &elec, TELEM_ELECTRONICS_MIN_PAYLOAD));
+	TEST_ASSERT_EQUAL(TELEM_PACKET_READY, feed_packet(TELEM_PKT_ELECTRONICS, &elec, TELEM_ELECTRONICS_MIN_PAYLOAD));
 
 	telemetry_electronics_t out = {0};
 	TEST_ASSERT_TRUE(telemetry_consumer_get_electronics(&out));
@@ -276,6 +275,128 @@ void test_powertrain_shorter_than_old_layout_is_dropped(void) {
 
 	telemetry_powertrain_t out = {0};
 	TEST_ASSERT_FALSE(telemetry_consumer_get_powertrain(&out));
+}
+
+/* ── Tests: tyres and session_id layouts ───────────────────────────────── */
+
+/* A newer exporter may append a field to tyres: the known ones still land,
+ * and the extra byte is ignored. */
+void test_tyres_longer_payload_keeps_known_fields(void) {
+	telemetry_tyres_t ty = {0};
+	ty.tyre_pressure[0] = 27.5f;
+	ty.tyre_temp[3] = 88.0f;
+	ty.tyre_compound = 2;
+	uint8_t payload[sizeof(telemetry_tyres_t) + 1];
+	memcpy(payload, &ty, sizeof(ty));
+	payload[sizeof(ty)] = 0xAB;
+
+	TEST_ASSERT_EQUAL(TELEM_PACKET_READY, feed_packet(TELEM_PKT_TYRES, payload, sizeof(payload)));
+
+	telemetry_tyres_t out = {0};
+	TEST_ASSERT_TRUE(telemetry_consumer_get_tyres(&out));
+	TEST_ASSERT_EQUAL_MEMORY(&ty, &out, sizeof(ty));
+	TEST_ASSERT_EQUAL_UINT32(1, telemetry_consumer_get_snapshot()->tyres_update_count);
+}
+
+/* An exporter from before a field is appended sends exactly the minimum. A full
+ * packet goes first, so the bytes past the minimum must read as zero rather than
+ * keep that packet's values. */
+void test_tyres_minimum_payload_is_accepted(void) {
+	telemetry_tyres_t full;
+	memset(&full, 0x5A, sizeof(full));
+	feed_packet(TELEM_PKT_TYRES, &full, sizeof(full));
+
+	telemetry_tyres_t ty = {0};
+	ty.tyre_pressure[3] = 26.5f;
+	ty.tyre_temp[1] = 91.0f;
+	ty.tyre_compound = 3;
+	TEST_ASSERT_EQUAL(TELEM_PACKET_READY, feed_packet(TELEM_PKT_TYRES, &ty, TELEM_TYRES_MIN_PAYLOAD));
+
+	telemetry_tyres_t expected = {0};
+	memcpy(&expected, &ty, TELEM_TYRES_MIN_PAYLOAD);
+	telemetry_tyres_t out = {0};
+	TEST_ASSERT_TRUE(telemetry_consumer_get_tyres(&out));
+	TEST_ASSERT_EQUAL_MEMORY(&expected, &out, sizeof(out));
+	TEST_ASSERT_EQUAL_UINT32(2, telemetry_consumer_get_snapshot()->tyres_update_count);
+}
+
+/* Below the minimum the packet is dropped: the snapshot keeps the last good
+ * packet, its count does not move and no redraw is flagged. */
+void test_tyres_shorter_than_minimum_is_dropped(void) {
+	telemetry_tyres_t ty = {0};
+	ty.tyre_temp[0] = 85.0f;
+	ty.tyre_compound = 1;
+	feed_packet(TELEM_PKT_TYRES, &ty, sizeof(ty));
+	telemetry_consumer_take_dirty();
+
+	telemetry_tyres_t other;
+	memset(&other, 0x5A, sizeof(other));
+	feed_packet(TELEM_PKT_TYRES, &other, TELEM_TYRES_MIN_PAYLOAD - 1);
+
+	telemetry_tyres_t out = {0};
+	TEST_ASSERT_TRUE(telemetry_consumer_get_tyres(&out));
+	TEST_ASSERT_EQUAL_MEMORY(&ty, &out, sizeof(ty));
+	TEST_ASSERT_EQUAL_UINT32(1, telemetry_consumer_get_snapshot()->tyres_update_count);
+	TEST_ASSERT_FALSE(telemetry_consumer_take_dirty() & DIRTY_TYRES);
+}
+
+/* Same three cases for session_id, whose track and car name a skin shows. */
+void test_session_id_longer_payload_keeps_known_fields(void) {
+	telemetry_session_id_t sid = {
+		.track_name = "monza",
+		.car_model = "gt3_car",
+		.session_type = 2,
+	};
+	uint8_t payload[sizeof(telemetry_session_id_t) + 1];
+	memcpy(payload, &sid, sizeof(sid));
+	payload[sizeof(sid)] = 0xAB;
+
+	TEST_ASSERT_EQUAL(TELEM_PACKET_READY, feed_packet(TELEM_PKT_SESSION_ID, payload, sizeof(payload)));
+
+	telemetry_session_id_t out = {0};
+	TEST_ASSERT_TRUE(telemetry_consumer_get_session_id(&out));
+	TEST_ASSERT_EQUAL_MEMORY(&sid, &out, sizeof(sid));
+	TEST_ASSERT_EQUAL_UINT32(1, telemetry_consumer_get_snapshot()->session_id_update_count);
+}
+
+void test_session_id_minimum_payload_is_accepted(void) {
+	telemetry_session_id_t full;
+	memset(&full, 0x5A, sizeof(full));
+	feed_packet(TELEM_PKT_SESSION_ID, &full, sizeof(full));
+
+	telemetry_session_id_t sid = {
+		.track_name = "spa",
+		.car_model = "gt4_car",
+		.session_type = 3,
+	};
+	TEST_ASSERT_EQUAL(TELEM_PACKET_READY, feed_packet(TELEM_PKT_SESSION_ID, &sid, TELEM_SESSION_ID_MIN_PAYLOAD));
+
+	telemetry_session_id_t expected = {0};
+	memcpy(&expected, &sid, TELEM_SESSION_ID_MIN_PAYLOAD);
+	telemetry_session_id_t out = {0};
+	TEST_ASSERT_TRUE(telemetry_consumer_get_session_id(&out));
+	TEST_ASSERT_EQUAL_MEMORY(&expected, &out, sizeof(out));
+	TEST_ASSERT_EQUAL_UINT32(2, telemetry_consumer_get_snapshot()->session_id_update_count);
+}
+
+void test_session_id_shorter_than_minimum_is_dropped(void) {
+	telemetry_session_id_t sid = {
+		.track_name = "monza",
+		.car_model = "gt3_car",
+		.session_type = 1,
+	};
+	feed_packet(TELEM_PKT_SESSION_ID, &sid, sizeof(sid));
+	telemetry_consumer_take_dirty();
+
+	telemetry_session_id_t other;
+	memset(&other, 0x5A, sizeof(other));
+	feed_packet(TELEM_PKT_SESSION_ID, &other, TELEM_SESSION_ID_MIN_PAYLOAD - 1);
+
+	telemetry_session_id_t out = {0};
+	TEST_ASSERT_TRUE(telemetry_consumer_get_session_id(&out));
+	TEST_ASSERT_EQUAL_MEMORY(&sid, &out, sizeof(sid));
+	TEST_ASSERT_EQUAL_UINT32(1, telemetry_consumer_get_snapshot()->session_id_update_count);
+	TEST_ASSERT_FALSE(telemetry_consumer_take_dirty() & DIRTY_SESSION_INFO);
 }
 
 /* ── Tests: unknown type still returns error ───────────────────────────── */
@@ -546,6 +667,12 @@ int main(void) {
 	RUN_TEST(test_powertrain_old_layout_is_accepted_and_fuel_used_is_none);
 	RUN_TEST(test_powertrain_old_layout_clears_a_previous_fuel_used);
 	RUN_TEST(test_powertrain_shorter_than_old_layout_is_dropped);
+	RUN_TEST(test_tyres_longer_payload_keeps_known_fields);
+	RUN_TEST(test_tyres_minimum_payload_is_accepted);
+	RUN_TEST(test_tyres_shorter_than_minimum_is_dropped);
+	RUN_TEST(test_session_id_longer_payload_keeps_known_fields);
+	RUN_TEST(test_session_id_minimum_payload_is_accepted);
+	RUN_TEST(test_session_id_shorter_than_minimum_is_dropped);
 	RUN_TEST(test_unknown_type_returns_error);
 	RUN_TEST(test_snapshot_update_counts);
 

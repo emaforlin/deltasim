@@ -361,8 +361,8 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
 			break;
 
 		case TELEM_PKT_ELECTRONICS:
-			if (copy_payload(&ctx.snapshot.electronics, sizeof(telemetry_electronics_t),
-							 TELEM_ELECTRONICS_MIN_PAYLOAD, pkt)) {
+			if (copy_payload(&ctx.snapshot.electronics, sizeof(telemetry_electronics_t), TELEM_ELECTRONICS_MIN_PAYLOAD,
+							 pkt)) {
 				ctx.snapshot.electronics_valid = true;
 				ctx.snapshot.electronics_update_count++;
 				ctx.dirty |= DIRTY_ELECTRONICS;
@@ -371,8 +371,9 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
 			break;
 
 		case TELEM_PKT_SESSION_ID:
-			if (pkt->length >= sizeof(telemetry_session_id_t)) {
-				memcpy(&ctx.snapshot.session_id, pkt->payload, sizeof(telemetry_session_id_t));
+			if (copy_payload(&ctx.snapshot.session_id, sizeof(telemetry_session_id_t), TELEM_SESSION_ID_MIN_PAYLOAD,
+							 pkt)) {
+				// memcpy(&ctx.snapshot.session_id, pkt->payload, sizeof(telemetry_session_id_t));
 				ctx.snapshot.session_id_valid = true;
 				ctx.snapshot.session_id_update_count++;
 				ctx.dirty |= DIRTY_SESSION_INFO;
@@ -381,8 +382,8 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
 			break;
 
 		case TELEM_PKT_TYRES:
-			if (pkt->length >= sizeof(telemetry_tyres_t)) {
-				memcpy(&ctx.snapshot.tyres, pkt->payload, sizeof(telemetry_tyres_t));
+			if (copy_payload(&ctx.snapshot.tyres, sizeof(telemetry_tyres_t), TELEM_TYRES_MIN_PAYLOAD, pkt)) {
+				// memcpy(&ctx.snapshot.tyres, pkt->payload, sizeof(telemetry_tyres_t));
 				ctx.snapshot.tyres_valid = true;
 				ctx.snapshot.tyres_update_count++;
 				ctx.dirty |= DIRTY_TYRES;
