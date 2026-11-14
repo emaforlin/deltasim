@@ -8,6 +8,7 @@
 #include <cwctype>
 
 #include "acc_shmem.h"
+#include "providers/common/wide_string.h"
 
 namespace {
 
@@ -49,21 +50,6 @@ tyre_compound_t MapTyreCompound(const wchar_t (&name)[N]) {
         return TYRE_SLICKS;
     }
     return TYRE_UNKNOWN;
-}
-
-// Convert a wide ACC shared-memory string into a fixed-size narrow buffer,
-// always null-terminated. Windows-only (WideCharToMultiByte); this provider
-// depends on <windows.h> anyway, so no portability concern here.
-void CopyWideToNarrow(char* dst, size_t dst_size, const wchar_t* src) {
-    if (dst_size == 0) {
-        return;
-    }
-    int written = WideCharToMultiByte(CP_UTF8, 0, src, -1, dst, static_cast<int>(dst_size), nullptr, nullptr);
-    if (written <= 0) {
-        // Conversion failed or the source did not fit; yield an empty string.
-        dst[0] = '\0';
-    }
-    dst[dst_size - 1] = '\0';
 }
 }  // namespace
 
