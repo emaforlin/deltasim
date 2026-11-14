@@ -133,11 +133,9 @@ static int parse_led_strip_blink(const cJSON *jw, skin_widget_desc_t *w, int si,
 		return SKIN_PARSE_ERR_INVALID_WIDGET;
 	}
 	w->led_strip.blink.blink_above = parse_field_float(jblink, "blink_above", w->led_strip.max_val);
-	if (w->led_strip.blink.blink_above < w->led_strip.min_val ||
-		w->led_strip.blink.blink_above > w->led_strip.max_val) {
-		ESP_LOGE(SKIN_PARSER_TAG,
-				 "page %d widget %d: led_strip blink_above %.1f must be between min_val %.1f and max_val %.1f", si, wi,
-				 (double)w->led_strip.blink.blink_above, (double)w->led_strip.min_val, (double)w->led_strip.max_val);
+	if (w->led_strip.blink.blink_above < w->led_strip.min_val) {
+		ESP_LOGE(SKIN_PARSER_TAG, "page %d widget %d: led_strip blink_above %.1f must be greater than min_val %.1f", si,
+				 wi, (double)w->led_strip.blink.blink_above, (double)w->led_strip.min_val);
 		return SKIN_PARSE_ERR_INVALID_WIDGET;
 	}
 
