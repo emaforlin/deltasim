@@ -21,7 +21,7 @@ make build-exporter
 cmake -S telemetry_exporter -B build/exporter-standalone
 ```
 
-> The CLI and GUI use Windows shared memory and device APIs (`OpenFileMappingW`, `MapViewOfFile`, winmm, setupapi) and only build on Windows (`EXPORTER_BUILD_APPS`, on by default there). The portable libraries (`common`, `game_provider`, `recorder`, `telemetry_packer`, `console`, `input_names`, `config`, `log_buffer`) configure on any host; the host tests link them. `iracing_provider` and `acc_provider` need `<windows.h>`, so `iracing_provider_add_library()` and `acc_provider_add_library()` let tests/ build a copy of each against its stub.
+> The CLI and GUI use Windows shared memory and device APIs (`OpenFileMappingW`, `MapViewOfFile`, winmm, setupapi) and only build on Windows (`EXPORTER_BUILD_APPS`, on by default there). The portable libraries (`common`, `game_provider`, `recorder`, `telemetry_packer`, `console`, `input_names`, `config`, `log_buffer`) configure on any host; the host tests link them. `iracing_provider`, `acc_provider` and `ac1_provider` need `<windows.h>`, so `iracing_provider_add_library()`, `acc_provider_add_library()` and `ac1_provider_add_library()` let tests/ build a copy of each against its stub.
 
 ## Shared Protocol
 
@@ -48,8 +48,9 @@ telemetry_exporter/
   main.cpp        the CLI, nothing but flag parsing
   common/         NormalizedTelemetry, ExporterConfig, LogSink — shared by every group
   providers/      one directory per game, reading its shared memory
-    common/         IGameProvider + the two SharedMem* views
+    common/         IGameProvider, the two SharedMem* views, wide_string.h, kunos_game.h
     acc/            ACCProvider            (Windows)
+    ac1/            AC1Provider            (Windows)
     iracing/        IRacingProvider
   pipeline/       TelemetryPump — poll → normalize → pack → send   (Windows)
   io/             everything a packet leaves through
@@ -92,12 +93,13 @@ it, so the CLI and the GUI (#56) stay the same program.
 - **`TelemetryPump`** (`pipeline/`) — the main loop driver; calls `Tick()` at ~60 Hz.
 - **`TelemetryPacker`** (`io/packer/`) — stateless helpers that curate `NormalizedTelemetry` into protocol payloads, then frame them with a 4-byte header and CRC-8 trailer.
 - **`ACCProvider`** (`providers/acc/`) — concrete `IGameProvider` for Assetto Corsa Competizione; three fixed structs read via `SharedMemReader<T>` (`providers/common/shmem_reader.h`).
+- **`AC1Provider`** (`providers/ac1/`) — the same for the original Assetto Corsa (`--game ac1`, key `"ac1"`). Its structs (`ac1_shmem.h`, in `namespace ac1`) end at the last field read, with `static_assert`ed offsets. AC1 and ACC publish the same block names, so `ExporterSession` tells them apart by process: `ClassifyKunosProcesses()` (`providers/common/kunos_game.h`, portable) over `ListProcessNames()` (`app/platform/processes.h`, Windows). On auto, `acs.exe` picks AC1, `AC2-Win64-Shipping.exe` or neither picks ACC, both picks no Kunos provider; an explicit `acc`/`ac1` is not connected while the other one runs. Both Kunos providers copy their wide strings with `CopyWideToNarrow` (`providers/common/wide_string.h`), which truncates rather than empties.
 - **`IRacingProvider`** (`providers/iracing/`) — concrete `IGameProvider` for iRacing. Its shared memory is self-describing rather than a fixed struct, so it is split into `irsdk_defines.h` (the SDK's raw layout), `irsdk_client.{h,cpp}` (variable table, rotating buffers, torn-read detection, mapped via `SharedMemRegion` in `providers/common/shmem_region.h`), `iracing_yaml.{h,cpp}` (a line scanner for the session info document) and `iracing_provider.{h,cpp}` (the mapping onto `NormalizedTelemetry`).
 
 ## Usage
 
 ```
-telemetry_exporter [--port <COMn>] [--game acc|iracing] [--record <path.trec>] [--dump-vars]
+telemetry_exporter [--port <COMn>] [--game acc|ac1|iracing] [--record <path.trec>] [--dump-vars]
 ```
 
 `--port` names the COM port the dashboard is on (`--port COM5`); the session
@@ -112,7 +114,8 @@ away later (a failed or short write closes it) is `SerialState::kLost`:
 `Tick()` calls `Serial::reopen()` about once a second, and `Send()` records
 commands but doesn't send them meanwhile. Writes time out after 500 ms so a
 stuck port can't freeze the tick.
-Without `--game`, whichever simulator is already running is autodetected.
+Without `--game`, whichever simulator is already running is autodetected (iRacing first,
+then the Kunos title the process list names; see `AC1Provider` above).
 `--dump-vars` prints iRacing's telemetry variable table and exits — the set of
 variables depends on the car being driven, so this is how you find out what a
 given car actually publishes.
@@ -144,7 +147,7 @@ platform-free half (`app/input/input_names.{h,cpp}`: key names ↔ VK codes via
 
 ### Car → skin switching
 
-`car_skins` in `exporter.json` (`ExporterConfig::car_skins`, `"<game>:<car id>"` → skin name) makes the session switch the dash skin from the car. The key's game part is `IGameProvider::Key()` (`"acc"`, `"ir"`), not the `game` field's `"iracing"`; the car id is `NormalizedTelemetry::car_id` (ACC `carModel`; iRacing `CarPath` of the `Drivers` entry of `PlayerCarIdx`), exporter-only and never on the wire. `CarSkinSwitcher` (`app/config/car_skin_map.{h,cpp}`) lower-cases keys, resolves unmapped cars to `"default"` (which the dash falls back on) and returns a `MakeSetSkin()` command for the first non-empty id and each change; an empty table switches nothing. `Tick()` only feeds it after a frame, and `Reset()`s it when a lost port reopens so the skin is sent again. `ExporterSession::Start()` builds it, `Tick()` feeds it and sends through `Send()`; edits apply at the next Start. Edit `exporter.json` with the GUI closed: `Save()` rewrites it. Tested in `tests/exporter/test_car_skin_map.cpp` and `test_config_file.cpp`.
+`car_skins` in `exporter.json` (`ExporterConfig::car_skins`, `"<game>:<car id>"` → skin name) makes the session switch the dash skin from the car. The key's game part is `IGameProvider::Key()` (`"acc"`, `"ac1"`, `"ir"`), not the `game` field's `"iracing"`; the car id is `NormalizedTelemetry::car_id` (ACC and AC1 `carModel`; iRacing `CarPath` of the `Drivers` entry of `PlayerCarIdx`), exporter-only and never on the wire. `CarSkinSwitcher` (`app/config/car_skin_map.{h,cpp}`) lower-cases keys, resolves unmapped cars to `"default"` (which the dash falls back on) and returns a `MakeSetSkin()` command for the first non-empty id and each change; an empty table switches nothing. `Tick()` only feeds it after a frame, and `Reset()`s it when a lost port reopens so the skin is sent again. `ExporterSession::Start()` builds it, `Tick()` feeds it and sends through `Send()`; edits apply at the next Start. Edit `exporter.json` with the GUI closed: `Save()` rewrites it. Tested in `tests/exporter/test_car_skin_map.cpp` and `test_config_file.cpp`.
 
 ### Adding a new game provider
 
@@ -160,8 +163,9 @@ platform-free half (`app/input/input_names.{h,cpp}`: key names ↔ VK codes via
 The exporter is Windows-only, but the parts of the iRacing provider that are just
 arithmetic over a byte buffer run on the host: `tests/stubs/windows.h` stands in
 for the Win32 mapping calls and `tests/exporter/` builds a synthetic irsdk region.
-The ACC provider runs there too: the stub hands each of its three block names the
-struct `test_acc_provider.cpp` registered in `winstub_named_mappings`. The packer's
+The ACC and AC1 providers run there too: the stub hands each of their three block names
+the struct `test_acc_provider.cpp` / `test_ac1_provider.cpp` registered in
+`winstub_named_mappings`, and `test_kunos_game.cpp` covers the process check. The packer's
 "no value" curation is tested in `test_telemetry_packer.cpp`.
 The same goes for the console parser, key names, the binding capture and the
 settings file. Run them from the repo root with `cmake --workflow --preset

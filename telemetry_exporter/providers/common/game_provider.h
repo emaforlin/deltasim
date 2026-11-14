@@ -16,6 +16,6 @@ class IGameProvider {
   virtual const char* Name() const = 0;
 
   // Returns the game's short key, the prefix of a car_skins entry ("acc",
-  // "ir"). Not the exporter.json `game` value ("iracing").. Used to identify the game in the car_skins map
+  // "ac1", "ir"). Not the exporter.json `game` value ("iracing").. Used to identify the game in the car_skins map
   virtual const char* Key() const = 0;
 };

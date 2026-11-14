@@ -28,6 +28,7 @@ class InputBindings;
 class Recorder;
 class Serial;
 class TelemetryPump;
+enum class KunosGame;  // providers/common/kunos_game.h
 
 /* One Tick() per this, matching the ~60 Hz the sims publish at. */
 constexpr auto kSessionTickInterval = std::chrono::milliseconds(16);
@@ -100,7 +101,8 @@ class ExporterSession {
     void Log(const std::string& message) const { m_log(LogLevel::kInfo, message); }
     void LogError(const std::string& message) const { m_log(LogLevel::kError, message); }
 
-    std::unique_ptr<IGameProvider> SelectProvider(GameChoice game);
+    /** `running`: the Kunos title the process list shows, which decides between AC1 and ACC on auto. */
+    std::unique_ptr<IGameProvider> SelectProvider(GameChoice game, KunosGame running);
 
     /** A failed write closes the Serial; notice that once and start retrying. */
     void CheckSerial();

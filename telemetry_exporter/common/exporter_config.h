@@ -14,7 +14,8 @@
 
 enum class GameChoice {
     kAuto,  // whichever simulator is already running
-    kAcc,
+    kAcc,   // Assetto Corsa Competizione
+    kAc1,   // the original Assetto Corsa
     kIRacing,
 };
 

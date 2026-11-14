@@ -4,8 +4,8 @@ This project is a telemetry exporter for simracing games, capable of reading tel
 
 ## Features
 
-- Read telemetry data from multiple simracing games — Assetto Corsa Competizione
-  and iRacing, both over shared memory
+- Read telemetry data from multiple simracing games — Assetto Corsa Competizione,
+  the original Assetto Corsa and iRacing, all over shared memory
 - Export telemetry data to a serial port
 - Record a session to a `.trec` file for later replay (`tools/telemetry_replay`)
 
@@ -32,7 +32,7 @@ Windows only the portable libraries configure, the ones the host tests link
 ## Usage
 
 ```bash
-telemetry_exporter [--port <COMn>] [--game acc|iracing] [--record <path.trec>] [--dump-vars]
+telemetry_exporter [--port <COMn>] [--game acc|ac1|iracing] [--record <path.trec>] [--dump-vars]
                    [--key-next <key>] [--key-prev <key>]
                    [--button-next <n>] [--button-prev <n>] [--joystick <id>]
 ```
@@ -47,16 +47,22 @@ telemetry_exporter [--port <COMn>] [--game acc|iracing] [--record <path.trec>] [
   reboot takes the port with it — the exporter logs it, keeps running and
   reopens it about once a second; console commands typed meanwhile are
   recorded but not sent.
-- `--game` — which simulator to read from. Omit it to autodetect whichever one is
-  already running.
+- `--game` — which simulator to read from: `acc` (Assetto Corsa Competizione), `ac1`
+  (the original Assetto Corsa, from 1.10) or `iracing`. Omit it to autodetect whichever
+  one is already running. The two Assetto Corsas publish their shared memory under the
+  same names, so they are told apart by their process (`acs.exe` or
+  `AC2-Win64-Shipping.exe`); with both running neither is read, and an explicit `acc` or
+  `ac1` is not read while the other one is the game running.
 - `--record` — capture every packet built to a file, replayable with
   `tools/telemetry_replay`. See `docs/guides/e2e-test-plan.md`.
 - `--dump-vars` — print iRacing's telemetry variable table and exit. iRacing's
   variable set depends on the car, so this is how you check what a given car
   publishes.
 
-The exporter can be started before the game: iRacing is picked up as soon as a
-session loads, and leaving for the garage or pausing doesn't end the run.
+The exporter can be started before iRacing: it is picked up as soon as a session
+loads, and leaving for the garage or pausing doesn't end the run. ACC and Assetto
+Corsa have to be running when the exporter starts: their shared memory is opened
+only then.
 
 ### Console commands
 
@@ -125,7 +131,7 @@ first to the front.
 
 - **Connection:**
   - **Port** lists the serial ports present, by their Device Manager name.
-  - **Game** is Auto-detect, ACC or iRacing.
+  - **Game** is Auto-detect, Assetto Corsa Competizione, Assetto Corsa or iRacing.
   - **Record** saves every packet to a `.trec` file of your choice.
   - **Start / Stop** runs the session. The settings above it are locked while
     it streams.
@@ -160,8 +166,9 @@ first to the front.
 "car_skins": { "acc:ferrari_488_gt3": "gt3_red", "ir:fia_f4": "f4" }
 ```
 
-- **Key:** `<game>:<car id>`, compared without regard to case. The game is `acc` or `ir`
-  (not `iracing`, which is the name of the `game` field). The car id is ACC's `carModel` or
+- **Key:** `<game>:<car id>`, compared without regard to case. The game is `acc`, `ac1` or
+  `ir` (not `iracing`, which is the name of the `game` field). The car id is ACC's or
+  Assetto Corsa's `carModel` (AC's car folder name, e.g. `ac1:ks_ferrari_488_gt3`) or
   iRacing's `CarPath`.
 - **Value:** the skin directory name on the dash's SD card.
 - **Unmapped cars** get `SET_SKIN default`; the dash does not have a skin of that name and
@@ -197,7 +204,7 @@ The directories follow the path a sample takes, from the game to the COM port:
 ```text
 main.cpp        the CLI, nothing but flag parsing
 common/         NormalizedTelemetry, ExporterConfig, LogSink — shared by every group
-providers/      one directory per game  (common/ holds IGameProvider, then acc/, iracing/)
+providers/      one directory per game  (common/ holds IGameProvider, then acc/, ac1/, iracing/)
 pipeline/       TelemetryPump — poll → normalize → pack → send
 io/             serial/, recorder/, packer/ — everything a packet leaves through
 app/            session/, config/, console/, input/, platform/

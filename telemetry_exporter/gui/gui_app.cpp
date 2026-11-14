@@ -28,6 +28,7 @@ struct GameItem {
 constexpr GameItem kGames[] = {
     {GameChoice::kAuto, "Auto-detect"},
     {GameChoice::kAcc, "Assetto Corsa Competizione"},
+    {GameChoice::kAc1, "Assetto Corsa"},
     {GameChoice::kIRacing, "iRacing"},
 };
 

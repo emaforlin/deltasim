@@ -107,6 +107,10 @@ target_link_libraries(iracing_provider_stubbed PUBLIC host_stubs)
 acc_provider_add_library(acc_provider_stubbed)
 target_link_libraries(acc_provider_stubbed PUBLIC host_stubs)
 
+# The Assetto Corsa (AC1) provider: the same three names, its own structs.
+ac1_provider_add_library(ac1_provider_stubbed)
+target_link_libraries(ac1_provider_stubbed PUBLIC host_stubs)
+
 # ==============================================================================
 # Tests
 # ==============================================================================
@@ -155,6 +159,11 @@ add_host_test(test_iracing_provider exporter/test_iracing_provider.cpp iracing_p
 # telemetry_exporter: ACC provider. The packer is linked too, so a test can
 # follow a raw ACC value to what goes on the wire.
 add_host_test(test_acc_provider exporter/test_acc_provider.cpp acc_provider_stubbed telemetry_packer)
+
+# telemetry_exporter: Assetto Corsa (AC1) provider, the same way, and the process
+# check that tells AC1 from ACC (header-only, no Windows).
+add_host_test(test_ac1_provider exporter/test_ac1_provider.cpp ac1_provider_stubbed telemetry_packer)
+add_host_test(test_kunos_game exporter/test_kunos_game.cpp game_provider)
 
 # telemetry_exporter: packet packer. Linking the firmware's consumer lets the
 # tests feed a packed frame straight into its parser — the only place the host

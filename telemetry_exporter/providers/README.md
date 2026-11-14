@@ -87,9 +87,9 @@ into these conventions rather than passing raw values through. The struct is gro
 the protocol packet each block maps to (`PKT_SESSION_ID`, `PKT_SESSION`, `PKT_TYRES`,
 `PKT_POWERTRAIN`, `PKT_ELECTRONICS`).
 
-There are two reference implementations, and they're worth reading for different
-reasons. `ACCProvider::Poll` is the simple case: three fixed structs, dereference and
-assign. `IRacingProvider::Poll` is the awkward case: fields looked up by name in a
+There are two kinds of reference implementation, and they're worth reading for different
+reasons. `ACCProvider::Poll` (and `AC1Provider::Poll`, its twin for the original Assetto
+Corsa) is the simple case: three fixed structs, dereference and assign. `IRacingProvider::Poll` is the awkward case: fields looked up by name in a
 runtime table, a set of fields that changes with the car, and identity strings that have
 to be scraped out of a YAML document.
 
@@ -102,7 +102,7 @@ than passing raw ints through:
 
 | Group (packet)                          | Field                                                                                     | Type              | Convention                                                                                                                                                                                 |
 | --------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Session Identity (`PKT_SESSION_ID`)     | `track_name` / `car_model`                                                                | `char[24]`        | null-terminated string; must fit in 24 bytes incl. terminator (ACC converts its wide shared-memory strings via `CopyWideToNarrow`)                                                         |
+| Session Identity (`PKT_SESSION_ID`)     | `track_name` / `car_model`                                                                | `char[24]`        | null-terminated string, at most 23 bytes; ACC and AC1 convert their wide shared-memory strings with `CopyWideToNarrow` (`providers/common/wide_string.h`), which cuts a longer one at a character boundary                                                         |
 |                                         | `session_type`                                                                            | `session_type_t`  | map your game's session enum onto the values above; `SESSION_UNKNOWN` for one with no equivalent                                                                                           |
 | Session & Timing (`PKT_SESSION`)        | `delta_time_ms`                                                                           | `int`             | delta to reference lap, ms                                                                                                                                                                 |
 |                                         | `current_lap_time_ms` / `best_lap_time_ms` / `last_lap_time_ms` / `predicted_lap_time_ms` | `int`             | milliseconds; `0` or negative when the game has no value. The packer sends any time <= 0 or over `TELEM_TIME_MAX_MS` (24 h) as `TELEM_TIME_NONE`                                           |
@@ -146,26 +146,29 @@ includes. Write:
 
 ### Fields a given game may not have
 
-No sim publishes all of this, and the two providers differ in what they leave out:
+No sim publishes all of this, and the three providers differ in what they leave out:
 
-| Field                                            | ACC                                                                                   | iRacing                                                              |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `oil_temp`                                       | `TELEM_FLOAT_NONE` (no such field)                                                    | real value                                                           |
-| `headlights_on`                                  | `lightsStage != 0`                                                                    | explicit `false` (no such variable)                                  |
-| `starter_engaged`                                | real value                                                                            | explicit `false` (no such variable)                                  |
-| `tc_working`                                     | real value                                                                            | explicit `false` (only the `dcTractionControl` _setting_ exists)     |
-| `brake_temp[4]`                                  | real values                                                                           | `TELEM_FLOAT_NONE` (`LFbrakeLinePress` is pressure, not temperature) |
-| `current_sector_time_ms` / `last_sector_time_ms` | real values                                                                           | `TELEM_TIME_NONE` (no sector splits in the telemetry stream)         |
-| `delta_time_ms`                                  | real `iDeltaLapTime`, signed by `isDeltaPositive`                                     | real `LapDeltaToSessionBestLap`                                      |
-| `total_laps`                                     | `TELEM_COUNT_NONE` (`numberOfLaps` is not filled)                                     | `SessionLaps` from the session YAML, `0` in a timed session          |
-| `total_cars`                                     | static `numCars` (`activeCars` counts only the cars on track)                         | entries in `Drivers`, minus the pace car                             |
-| `session_type`                                   | 0-3 one to one, hot stint superpole as `SESSION_QUALIFY`, any other `SESSION_UNKNOWN` | parsed from the free-text `SessionType`                              |
-| `tyre_compound`                                  | from the `tyreCompound` name: `wet` → `TYRE_WET`, `dry` → `TYRE_SLICKS`               | `TYRE_UNKNOWN` (no verified source)                                  |
-| `abs_level` / `tc_level` / `engine_map`          | always present                                                                        | **car-dependent** — `0` when the car has no such control             |
-| `tc_cut`                                         | always present (`TCCUT`)                                                              | **car-dependent** — `dcTractionControl2`, `0` if absent              |
-| `flashing_headlights`                            | real value (`flashingLights`)                                                         | **car-dependent** — `dcHeadlightFlash`, `false` if absent            |
-| `predicted_lap_time_ms`                          | real `iEstimatedLapTime`                                                              | best lap + `LapDeltaToSessionBestLap`, `0` until both are valid      |
-| `fuel_used`                                      | derived from `fuel` by `StintFuelTracker` (`usedFuel` is not read); `TELEM_FLOAT_NONE` in the menus | derived from `FuelLevel` by `StintFuelTracker`; `TELEM_FLOAT_NONE` without `FuelLevel` |
+| Field | ACC | AC1 | iRacing |
+| --- | --- | --- | --- |
+| `oil_temp` | `TELEM_FLOAT_NONE` (no such field) | `TELEM_FLOAT_NONE` (no such field) | real value |
+| `water_temp` | real value | `TELEM_FLOAT_NONE` (no such field) | real value |
+| `fuel_per_lap` / `laps_remaining_on_fuel` | real `fuelXLap` / `fuelEstimatedLaps` | `TELEM_FLOAT_NONE` (no such fields) | derived from the fuel used per lap |
+| `ignition` | real value | explicit `false` (no such field) | on track and not stalled |
+| `headlights_on` | `lightsStage != 0` | explicit `false` (no such field) | explicit `false` (no such variable) |
+| `starter_engaged` | real value | explicit `false` (no such field) | explicit `false` (no such variable) |
+| `tc_working` | real value | `tc > 0`, as ACC reads it (to be confirmed in game, #132) | explicit `false` (only the `dcTractionControl` _setting_ exists) |
+| `brake_temp[4]` | real values | real values (`brakeTemp`) | `TELEM_FLOAT_NONE` (`LFbrakeLinePress` is pressure, not temperature) |
+| `current_sector_time_ms` / `last_sector_time_ms` | real values | `0` (no running sector time) / real `lastSectorTime` | `TELEM_TIME_NONE` (no sector splits in the telemetry stream) |
+| `delta_time_ms` | real `iDeltaLapTime`, signed by `isDeltaPositive` | `0` (no delta; the field has no "no value") | real `LapDeltaToSessionBestLap` |
+| `total_laps` | `TELEM_COUNT_NONE` (`numberOfLaps` is not filled) | `numberOfLaps`, `TELEM_COUNT_NONE` when it is 0 (a timed session) | `SessionLaps` from the session YAML, `0` in a timed session |
+| `total_cars` | static `numCars` (`activeCars` counts only the cars on track) | static `numCars` | entries in `Drivers`, minus the pace car |
+| `session_type` | 0-3 one to one, hot stint superpole as `SESSION_QUALIFY`, any other `SESSION_UNKNOWN` | 0-3 one to one, time attack, drift and drag `SESSION_UNKNOWN` | parsed from the free-text `SessionType` |
+| `tyre_compound` | from the `tyreCompound` name: `wet` → `TYRE_WET`, `dry` → `TYRE_SLICKS` | from the `tyreCompound` name: `inter` → `TYRE_INTERMEDIATE`, `wet` → `TYRE_WET`, any other → `TYRE_SLICKS` (a dry tyre), empty `TYRE_UNKNOWN` | `TYRE_UNKNOWN` (no verified source) |
+| `abs_level` / `tc_level` / `engine_map` | always present | always `0` (no setting indexes in the blocks) | **car-dependent** — `0` when the car has no such control |
+| `tc_cut` | always present (`TCCUT`) | always `0` | **car-dependent** — `dcTractionControl2`, `0` if absent |
+| `flashing_headlights` | real value (`flashingLights`) | explicit `false` (no such field) | **car-dependent** — `dcHeadlightFlash`, `false` if absent |
+| `predicted_lap_time_ms` | real `iEstimatedLapTime` | `0` (no estimate) | best lap + `LapDeltaToSessionBestLap`, `0` until both are valid |
+| `fuel_used` | derived from `fuel` by `StintFuelTracker` (`usedFuel` is not read); `TELEM_FLOAT_NONE` in the menus | derived from `fuel` by `StintFuelTracker`, a new session being a new session type; `TELEM_FLOAT_NONE` in the menus | derived from `FuelLevel` by `StintFuelTracker`; `TELEM_FLOAT_NONE` without `FuelLevel` |
 
 Write every field, including the ones your game doesn't have. `out` is not zeroed
 between polls and `TelemetryPump`'s `NormalizedTelemetry` member is
@@ -309,6 +312,15 @@ Notes specific to this helper:
   graphics, and static blocks separately) — don't try to merge them into one struct.
 - `init()` is idempotent, so `Connect()` can be safely retried or called twice
   (autodetection in `ExporterSession::SelectProvider()` probes a provider before adopting it).
+- Two games can publish the same block names. Assetto Corsa and ACC both use
+  `Local\acpmf_physics`, `_graphics` and `_static`, with different layouts, and nothing in
+  the blocks says which game wrote them. The session tells them apart by the running
+  process (`ClassifyKunosProcesses()` in `providers/common/kunos_game.h`, fed by
+  `ListProcessNames()` in `app/platform/processes.h`), and does not connect a provider while
+  the other game is the one running.
+- A struct may stop at the last field the provider reads, as `ac1_shmem.h` does: the view is
+  `sizeof(T)`, and one larger than the block the game created does not map. `static_assert`
+  the offsets of what you read, so a field dropped or resized by mistake fails the build.
 
 **Variable-size regions** (iRacing): `SharedMemRegion` (`providers/common/shmem_region.h`) maps the
 whole section instead, because its real length is only discoverable by reading the header

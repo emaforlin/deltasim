@@ -24,7 +24,7 @@ struct Options {
 };
 
 void PrintUsage() {
-    std::cout << "Usage: telemetry_exporter [--port <COMn>] [--game acc|iracing] [--record <path.trec>] "
+    std::cout << "Usage: telemetry_exporter [--port <COMn>] [--game acc|ac1|iracing] [--record <path.trec>] "
                  "[--dump-vars]\n"
                  "                          [--key-next <key>] [--key-prev <key>]\n"
                  "                          [--button-next <n>] [--button-prev <n>] [--joystick <id>]\n"
@@ -32,8 +32,10 @@ void PrintUsage() {
                  "  --port    COM port the dashboard is on, e.g. COM5. The \\\\.\\ prefix is\n"
                  "            added for you. Omit it to run without a dashboard attached,\n"
                  "            which is only useful together with --record.\n"
-                 "  --game    Which simulator to read from. Omit to autodetect: the first\n"
-                 "            one whose shared memory is available wins.\n"
+                 "  --game    Which simulator to read from: acc (Assetto Corsa Competizione),\n"
+                 "            ac1 (the original Assetto Corsa) or iracing. Omit to autodetect\n"
+                 "            whichever is running; the two Assetto Corsas are told apart by\n"
+                 "            their process, since they share one shared-memory name.\n"
                  "  --record  Capture every packet built to a .trec file, replayable with\n"
                  "            tools/telemetry_replay (see docs/guides/e2e-test-plan.md).\n"
                  "  --dump-vars\n"
@@ -117,10 +119,12 @@ Options ParseArgs(int argc, char** argv) {
         config.game = GameChoice::kAuto;
     } else if (std::strcmp(game, "acc") == 0) {
         config.game = GameChoice::kAcc;
+    } else if (std::strcmp(game, "ac1") == 0) {
+        config.game = GameChoice::kAc1;
     } else if (std::strcmp(game, "iracing") == 0) {
         config.game = GameChoice::kIRacing;
     } else {
-        std::cerr << "Unknown game: " << game << " (expected 'acc' or 'iracing')" << std::endl;
+        std::cerr << "Unknown game: " << game << " (expected 'acc', 'ac1' or 'iracing')" << std::endl;
         opts.valid = false;
     }
 
@@ -169,8 +173,9 @@ int main(int argc, char** argv) {
     }
 
     if (opts.dump_vars) {
-        if (opts.config.game == GameChoice::kAcc) {
-            std::cerr << "--dump-vars only applies to iRacing; ACC's layout is a fixed struct." << std::endl;
+        if (opts.config.game == GameChoice::kAcc || opts.config.game == GameChoice::kAc1) {
+            std::cerr << "--dump-vars only applies to iRacing; ACC and Assetto Corsa publish fixed structs."
+                      << std::endl;
             return 1;
         }
         return RunDumpVars();

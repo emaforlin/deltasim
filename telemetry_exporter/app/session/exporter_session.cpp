@@ -5,15 +5,18 @@
 #include <random>
 #include <utility>
 
+#include "ac1_provider.h"
 #include "acc_provider.h"
 #include "app/config/car_skin_map.h"
 #include "app/input/input_bindings.h"
 #include "app/input/input_names.h"
+#include "app/platform/processes.h"
 #include "io/packer/telemetry_packer.h"
 #include "io/recorder/recorder.h"
 #include "io/serial/serial.h"
 #include "iracing_provider.h"
 #include "pipeline/telemetry_pump.h"
+#include "providers/common/kunos_game.h"
 
 namespace {
 
@@ -61,6 +64,18 @@ std::string ToUpper(std::string text) {
     return text;
 }
 
+/* The Kunos title an explicit choice reads; kNone for auto and iRacing. */
+KunosGame KunosChoice(GameChoice game) {
+    switch (game) {
+        case GameChoice::kAcc:
+            return KunosGame::kAcc;
+        case GameChoice::kAc1:
+            return KunosGame::kAc1;
+        default:
+            return KunosGame::kNone;
+    }
+}
+
 }  // namespace
 
 ExporterSession::ExporterSession(LogSink log) : m_log(std::move(log)) {}
@@ -72,13 +87,22 @@ ExporterSession::~ExporterSession() { Stop(); }
  *
  * With an explicit game a failed Connect() is not fatal — the provider keeps
  * trying as the loop runs, so the exporter can be started before the game.
- * On auto, whichever simulator is already running wins; if neither is, we
- * settle on iRacing because it is the one that can attach late (ACCProvider
- * only opens its mappings inside Connect(), which nothing calls again).
+ *
+ * On auto, whichever simulator is already running wins: iRacing first, then the
+ * Kunos title the process list names. Assetto Corsa and ACC publish the same
+ * block names with different layouts, so opening them cannot say which game is
+ * up (providers/common/kunos_game.h). With neither process but the blocks there,
+ * ACC is kept: another title that publishes ACC's layout opens the same names.
+ * If nothing is running we settle on iRacing, because it is the one that can
+ * attach late (the Kunos providers only open their mappings inside Connect(),
+ * which nothing calls again).
  */
-std::unique_ptr<IGameProvider> ExporterSession::SelectProvider(GameChoice game) {
+std::unique_ptr<IGameProvider> ExporterSession::SelectProvider(GameChoice game, KunosGame running) {
     if (game == GameChoice::kAcc) {
         return std::make_unique<ACCProvider>();
+    }
+    if (game == GameChoice::kAc1) {
+        return std::make_unique<AC1Provider>();
     }
     if (game == GameChoice::kIRacing) {
         return std::make_unique<IRacingProvider>();
@@ -90,10 +114,24 @@ std::unique_ptr<IGameProvider> ExporterSession::SelectProvider(GameChoice game) 
         return iracing;
     }
 
-    auto acc = std::make_unique<ACCProvider>();
-    if (acc->Connect()) {
-        Log("Autodetected ACC.");
-        return acc;
+    if (running == KunosGame::kBoth) {
+        LogError("Assetto Corsa and ACC are both running, and they publish the same shared memory: close one of them.");
+        Log("Waiting for iRacing.");
+        return iracing;
+    }
+
+    if (running == KunosGame::kAc1) {
+        auto ac1 = std::make_unique<AC1Provider>();
+        if (ac1->Connect()) {
+            Log("Autodetected Assetto Corsa.");
+            return ac1;
+        }
+    } else {
+        auto acc = std::make_unique<ACCProvider>();
+        if (acc->Connect()) {
+            Log("Autodetected ACC.");
+            return acc;
+        }
     }
 
     Log("No simulator running yet; waiting for iRacing.");
@@ -103,8 +141,15 @@ std::unique_ptr<IGameProvider> ExporterSession::SelectProvider(GameChoice game) 
 bool ExporterSession::Start(const ExporterConfig& config) {
     Stop();
 
-    m_game = SelectProvider(config.game);
-    if (m_game->Connect()) {
+    const KunosGame running = ClassifyKunosProcesses(ListProcessNames());
+    m_game = SelectProvider(config.game, running);
+    const KunosGame other = OtherKunosGameRunning(KunosChoice(config.game), running);
+    if (other != KunosGame::kNone) {
+        /* Not fatal either, but nothing is read: the blocks hold the other game's
+         * layout, and reading them as this one's would put garbage on the dash. */
+        LogError(std::string(KunosGameName(other)) + " is running, not " + m_game->Name() +
+                 ": not reading its shared memory.");
+    } else if (m_game->Connect()) {
         Log(std::string("Connected to ") + m_game->Name() + "!");
     } else {
         // Not fatal: Tick() keeps polling so the game can be started afterwards.

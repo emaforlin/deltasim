@@ -16,7 +16,9 @@ target_link_libraries(session
     game_provider
     telemetry_pump
     acc_provider
+    ac1_provider
     iracing_provider
+    platform
     telemetry_packer
     serial
     recorder

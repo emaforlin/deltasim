@@ -34,6 +34,8 @@ const char* GameName(GameChoice game) {
     switch (game) {
         case GameChoice::kAcc:
             return "acc";
+        case GameChoice::kAc1:
+            return "ac1";
         case GameChoice::kIRacing:
             return "iracing";
         case GameChoice::kAuto:
@@ -45,6 +47,7 @@ const char* GameName(GameChoice game) {
 std::optional<GameChoice> ParseGame(std::string_view name) {
     if (name == "auto") return GameChoice::kAuto;
     if (name == "acc") return GameChoice::kAcc;
+    if (name == "ac1") return GameChoice::kAc1;
     if (name == "iracing") return GameChoice::kIRacing;
     return std::nullopt;
 }
@@ -274,7 +277,7 @@ ConfigLoad ConfigFromJson(std::string_view json) {
         if (const std::optional<GameChoice> choice = ParseGame(game)) {
             config.exporter.game = *choice;
         } else {
-            Warn(warnings, "game", "expected auto, acc or iracing, got '" + game + "'");
+            Warn(warnings, "game", "expected auto, acc, ac1 or iracing, got '" + game + "'");
         }
     }
 

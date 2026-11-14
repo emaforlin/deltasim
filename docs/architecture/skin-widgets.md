@@ -128,8 +128,15 @@ What has no value depends on the game:
 - **iRacing:** the sector times, the brake temperatures and `tyres.compound` always, a lap
   time until that lap exists, and `session.predicted_lap_time` until there is a best lap in
   the session and a valid delta.
+- **Assetto Corsa (AC1):** `water_temp_c`, `oil_temp_c`, `fuel_per_lap`,
+  `laps_remaining_on_fuel`, `session.current_sector_time` and `session.predicted_lap_time`
+  always, `total_laps` in a timed session, `fuel_used` in the menus, a lap time until that
+  lap exists, `tyres.compound` when the game names no tyre, and `session_type` in a time
+  attack, drift or drag session. `session.delta_time` has no placeholder and reads `+0.000`:
+  AC1 publishes no delta.
 
-`abs_level`, `tc_level`, `tc_cut` and `engine_map` show `0` on a car without that control.
+`abs_level`, `tc_level`, `tc_cut` and `engine_map` show `0` on a car without that control,
+and always from AC1, which publishes none of them.
 
 ### Fuel used
 
@@ -143,10 +150,11 @@ What has no value depends on the game:
 - It shows `--` when the game has no fuel level, in ACC's menus, and with an exporter or
   recording older than this field.
 
-The exporter derives it from the fuel level for both games, so ACC and iRacing count the
-stint the same way. A new session is a new `SessionNum` or `SubSessionID` in iRacing, and
-a new session type or session index in ACC, or a pass through its menus. During an ACC
-replay it holds the live stint's value.
+The exporter derives it from the fuel level for every game, so they all count the stint
+the same way. A new session is a new `SessionNum` or `SubSessionID` in iRacing, a new
+session type or session index in ACC, and a new session type in AC1, which has no session
+index; in ACC and AC1 a pass through the menus is one too. During an ACC or AC1 replay it
+holds the live stint's value.
 
 ### `electronics.flags`
 
@@ -169,7 +177,8 @@ A flash with the headlights off sets bit 6 alone. Bit 7 is unused. Read one with
 
 From iRacing, bits 1, 4 and 5 are always 0: iRacing publishes no starter, traction control
 intervention or headlights state. From ACC, bit 5 is on at every light switch position but
-off.
+off. From AC1, bits 0, 1, 5 and 6 are always 0: AC1 publishes no ignition, starter or
+lights.
 
 ## `label`
 

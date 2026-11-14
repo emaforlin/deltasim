@@ -198,6 +198,34 @@ static void test_session_identity_strings_are_converted(void) {
     TEST_ASSERT_EQUAL_STRING("mercedes_amg_gt3_evo", t.car_id);
 }
 
+/* car_model is 24 bytes. A longer id used to arrive empty; now it is cut to the
+ * 23 characters that fit, and car_id (64 bytes) keeps all of it. */
+static void test_long_car_model_is_truncated_not_emptied(void) {
+    ACCProvider provider;
+    WriteNominalFrame(*g_acc);
+    wcscpy(g_acc->statics.carModel, L"lamborghini_huracan_gt3_evo2");
+    TEST_ASSERT_TRUE(provider.Connect());
+    NormalizedTelemetry t = PoisonedTelemetry();
+    TEST_ASSERT_TRUE(provider.Poll(t));
+
+    TEST_ASSERT_EQUAL_STRING("lamborghini_huracan_gt3", t.car_model);
+    TEST_ASSERT_EQUAL_STRING("lamborghini_huracan_gt3_evo2", t.car_id);
+}
+
+/* Every one of the track's 33 characters set, with no NUL: read up to the
+ * array's end, never past it. */
+static void test_unterminated_track_is_read_within_its_array(void) {
+    ACCProvider provider;
+    WriteNominalFrame(*g_acc);
+    for (wchar_t& c : g_acc->statics.track) {
+        c = L'x';
+    }
+    TEST_ASSERT_TRUE(provider.Connect());
+    NormalizedTelemetry t = PoisonedTelemetry();
+    TEST_ASSERT_TRUE(provider.Poll(t));
+    TEST_ASSERT_EQUAL_STRING("xxxxxxxxxxxxxxxxxxxxxxx", t.track_name);  // 23 of the 33
+}
+
 static void test_electronics_are_copied(void) {
     ACCProvider provider;
     const NormalizedTelemetry t = PollNominal(provider);
@@ -502,6 +530,8 @@ int main(void) {
     RUN_TEST(test_powertrain_is_copied);
     RUN_TEST(test_gear_is_shifted_to_the_contract);
     RUN_TEST(test_session_identity_strings_are_converted);
+    RUN_TEST(test_long_car_model_is_truncated_not_emptied);
+    RUN_TEST(test_unterminated_track_is_read_within_its_array);
     RUN_TEST(test_electronics_are_copied);
     RUN_TEST(test_tyres_are_copied);
     RUN_TEST(test_lap_times_are_copied_raw);
