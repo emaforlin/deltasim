@@ -156,6 +156,10 @@ add_host_test(test_iracing_provider exporter/test_iracing_provider.cpp iracing_p
 # follow a raw ACC value to what goes on the wire.
 add_host_test(test_acc_provider exporter/test_acc_provider.cpp acc_provider_stubbed telemetry_packer)
 
+# telemetry_exporter: the process check that tells Assetto Corsa from ACC
+# (header-only, no Windows).
+add_host_test(test_kunos_game exporter/test_kunos_game.cpp game_provider)
+
 # telemetry_exporter: packet packer. Linking the firmware's consumer lets the
 # tests feed a packed frame straight into its parser — the only place the host
 # and dash halves of the protocol are checked against each other.

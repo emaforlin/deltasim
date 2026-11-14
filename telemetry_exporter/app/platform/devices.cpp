@@ -14,18 +14,9 @@
 #include <cstdlib>
 #include <cwchar>
 
-namespace {
+#include "utf8.h"
 
-std::string ToUtf8(const wchar_t* text) {
-    const int size = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
-    if (size <= 1) {
-        return {};
-    }
-    std::string out(static_cast<size_t>(size), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text, -1, out.data(), size, nullptr, nullptr);
-    out.pop_back();  // the terminator WideCharToMultiByte counted
-    return out;
-}
+namespace {
 
 /* "COM12" → 12; anything else sorts after every COM port. */
 long ComPortNumber(const std::string& port) {
