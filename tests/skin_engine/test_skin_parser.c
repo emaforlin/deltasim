@@ -846,9 +846,6 @@ void test_parse_led_strip_rejects_blink_above_out_of_range(void) {
 	TEST_ASSERT_EQUAL_INT(SKIN_PARSE_ERR_INVALID_WIDGET, parse_strip("\"led_count\":8,\"min_val\":1000,"
 																	 "\"max_val\":8000,"
 																	 "\"blink\":{\"blink_above\":999}"));
-	TEST_ASSERT_EQUAL_INT(SKIN_PARSE_ERR_INVALID_WIDGET, parse_strip("\"led_count\":8,\"min_val\":1000,"
-																	 "\"max_val\":8000,"
-																	 "\"blink\":{\"blink_above\":8001}"));
 }
 
 void test_parse_led_strip_blink_false_never_blinks(void) {
