@@ -242,7 +242,9 @@ static void hook_after_commit(void *user, skin_switch_result_t result) {
 
 static void render_task(void *arg);
 
-/* "none" when esp_ota_get_state_partition() finds no entry: blank otadata after idf.py flash. */
+/* "none" when esp_ota_get_state_partition() finds no otadata entry for the slot. Not after
+ * idf.py flash: with no factory app, the bootloader writes ota_0 as VALID on the first boot
+ * that finds otadata blank (bootloader_utility.c, set_actual_ota_seq()). */
 static const char *ota_state_name(esp_err_t err, esp_ota_img_states_t state) {
 	if (err != ESP_OK)
 		return "none";
@@ -263,7 +265,6 @@ static const char *ota_state_name(esp_err_t err, esp_ota_img_states_t state) {
 	}
 	return "STATE_NOT_HANDLED";
 }
-/* NEW, PENDING_VERIFY, VALID, INVALID, ABORTED, UNDEFINED */
 
 static void log_ota_boot(void) {
 	const esp_partition_t *running = esp_ota_get_running_partition();
@@ -295,9 +296,10 @@ static volatile bool s_twdt_fired;
 void esp_task_wdt_isr_user_handler(void) { s_twdt_fired = true; }
 
 /* Only a PENDING_VERIFY image is judged, as in ESP-IDF's native_ota_example.
- * One that is VALID, or has no state (blank otadata after idf.py flash, a slot
- * picked with otatool), never is, so a later watchdog event cannot roll back a
- * validated image. FW_SELFTEST_FORCE_FAIL judges, and fails, any image.
+ * One that is VALID (ota_0 after idf.py flash, marked by the bootloader on the
+ * first boot), UNDEFINED (a slot picked with otatool) or has no otadata entry
+ * never is, so a later watchdog event cannot roll back a validated image. FW_SELFTEST_FORCE_FAIL judges, and fails, any
+ * image.
  *
  * Reading otadata maps flash, which suspends the cache: app_main calls this
  * before the RGB panel starts streaming from PSRAM. */
