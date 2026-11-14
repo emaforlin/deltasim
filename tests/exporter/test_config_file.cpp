@@ -131,10 +131,24 @@ void test_bad_field_keeps_the_rest(void) {
 void test_game(void) {
     TEST_ASSERT_EQUAL_INT(static_cast<int>(GameChoice::kIRacing),
                           static_cast<int>(parse("{\"game\": \"iracing\"}", 0).exporter.game));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(GameChoice::kAc1),
+                          static_cast<int>(parse("{\"game\": \"ac1\"}", 0).exporter.game));
     TEST_ASSERT_EQUAL_INT(static_cast<int>(GameChoice::kAuto),
                           static_cast<int>(parse("{\"game\": \"rf2\"}", 1).exporter.game));
     TEST_ASSERT_EQUAL_INT(static_cast<int>(GameChoice::kAuto),
                           static_cast<int>(parse("{\"game\": \"ACC\"}", 1).exporter.game));
+}
+
+/* Every choice is saved under its own name and loads back as itself. */
+void test_every_game_round_trips(void) {
+    const GameChoice games[] = {GameChoice::kAuto, GameChoice::kAcc, GameChoice::kAc1, GameChoice::kIRacing};
+    for (GameChoice game : games) {
+        SavedConfig config;
+        config.exporter.game = game;
+        ConfigLoad load = ConfigFromJson(ConfigToJson(config));
+        TEST_ASSERT_EQUAL_size_t(0, load.warnings.size());
+        TEST_ASSERT_EQUAL_INT(static_cast<int>(game), static_cast<int>(load.config.exporter.game));
+    }
 }
 
 /* Keys are saved by name and come back in KeyName()'s spelling. */
@@ -323,6 +337,7 @@ int main(void) {
     RUN_TEST(test_other_version_is_all_defaults);
     RUN_TEST(test_bad_field_keeps_the_rest);
     RUN_TEST(test_game);
+    RUN_TEST(test_every_game_round_trips);
     RUN_TEST(test_keys_are_normalised);
     RUN_TEST(test_bad_bindings);
     RUN_TEST(test_recent_skins_from_file);
