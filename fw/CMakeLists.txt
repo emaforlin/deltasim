@@ -11,4 +11,17 @@ include_directories("${CMAKE_CURRENT_LIST_DIR}/../libs/lv_conf")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
+# App version (#121): fw-v1.2.3 -> 1.2.3; no fw-v* tag reachable -> 0.0.0-<hash>.
+# git_describe() is IDF's helper (tools/cmake/third_party/GetGitRevisionDescription.cmake): it
+# adds --always --tags --dirty and reconfigures when HEAD moves. A new tag on the same commit
+# needs `idf.py reconfigure`.
+git_describe(_fw_describe "${CMAKE_CURRENT_LIST_DIR}" --match "fw-v*")
+if(_fw_describe MATCHES "^fw-v(.+)$")
+    set(PROJECT_VER "${CMAKE_MATCH_1}")
+elseif(_fw_describe MATCHES "NOTFOUND")
+    set(PROJECT_VER "0.0.0-unknown")
+else()
+    set(PROJECT_VER "0.0.0-${_fw_describe}")
+endif()
+
 project(fw)

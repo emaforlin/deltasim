@@ -107,6 +107,8 @@ the current skin from disk after you edit its `skin.json`.
 
 #### Build & Flash
 
+The first flash onto the two-slot OTA layout (#121) must be a full idf.py flash: delete fw/sdkconfig and run idf.py fullclean first, since an existing sdkconfig keeps the old single-app table. idf.py app-flash is not enough.
+
 ```bash
 cd fw/
 idf.py build

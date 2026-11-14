@@ -182,6 +182,7 @@ jobs:
             fw/build/fw.elf
             fw/build/bootloader/bootloader.bin
             fw/build/partition_table/partition-table.bin
+            fw/build/ota_data_initial.bin
             fw/build/flash_args
             fw/build/flasher_args.json
           if-no-files-found: error
