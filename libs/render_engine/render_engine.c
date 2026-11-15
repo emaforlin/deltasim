@@ -6,16 +6,16 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if RENDER_ENGINE_DEBUG
 #ifdef ESP_PLATFORM
 #include "esp_log.h"
+#if RENDER_ENGINE_DEBUG
 #include "esp_timer.h"
+#endif
 #else
 #include "esp_compat.h"
 #endif
 
 static const char *TAG = "render_engine";
-#endif
 
 void render_engine_init(render_engine_t *engine) { memset(engine, 0, sizeof(*engine)); }
 
@@ -42,9 +42,10 @@ void render_engine_bind(render_engine_t *engine, render_target_t target, telemet
 		engine->bindings[engine->count] = b;
 		engine->count++;
 	} else {
+		/* Logged in every build: the widget silently never updates otherwise. */
+		ESP_LOGW(TAG, "Binding table full (%d) — dropped '%s'", RENDER_MAX_BINDINGS, name ? name : "?");
 #if RENDER_ENGINE_DEBUG
 		engine->dropped++;
-		ESP_LOGW(TAG, "Binding table full (%d) — dropped '%s'", RENDER_MAX_BINDINGS, name ? name : "?");
 #endif
 	}
 }

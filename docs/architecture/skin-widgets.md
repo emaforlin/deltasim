@@ -36,10 +36,13 @@ is in [skin-switch.md](skin-switch.md); how to add a new widget type is in
 
 ### Limits across the skin
 
-- **Bindings:** the render engine holds 64 (`RENDER_MAX_BINDINGS`) for the whole skin, all
+- **Bindings:** the render engine holds 256 (`RENDER_MAX_BINDINGS`) for the whole skin, all
   pages together. Each `label`, `bar`, `indicator` and `led_strip` with a known `binding`
-  takes one. Past 64 the binding is dropped and that widget never updates; only a
-  `RENDER_ENGINE_DEBUG` build logs it.
+  takes one, so even 4 full pages of 64 bound widgets fit; the firmware does not build if
+  the page or widget limits outgrow the table. A binding past the table is dropped, that
+  widget never updates, and the log says `Binding table full (256) — dropped '<key>'`.
+  More than 64 needs this firmware: older firmware holds 64 and drops the bindings past them,
+  in page order, logging it only in a `RENDER_ENGINE_DEBUG` build.
 - **Assets:** up to 16 distinct font and image files (`SKIN_MAX_ASSETS`), each up to 2 MiB
   (`SKIN_ASSET_MAX_SIZE`). The same path used twice is loaded once.
 

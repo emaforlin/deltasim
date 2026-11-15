@@ -14,7 +14,13 @@
 #include <stdint.h>
 
 #define RENDER_MAX_TEXT_LEN 16
-#define RENDER_MAX_BINDINGS 64
+
+/* Sized for the largest skin the parser accepts, so a valid skin never runs out:
+ * 4 pages (SKIN_MAX_PAGES_DESC) of 64 widgets (SKIN_MAX_WIDGETS_DESC), and a
+ * widget takes one binding at most. skin_builder.c fails the build if the skin
+ * limits outgrow it. The firmware keeps the engine in a static (fw/main/main.c),
+ * in internal RAM: about 36 bytes per binding, 48 under RENDER_ENGINE_DEBUG. */
+#define RENDER_MAX_BINDINGS 256
 
 /* ── Debug instrumentation flag ─────────────────────────────────────────
  * Off by default: the binding metadata, the update trace and the on-screen
