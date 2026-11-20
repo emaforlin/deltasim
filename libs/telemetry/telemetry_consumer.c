@@ -452,6 +452,7 @@ static bool is_known_command(uint8_t cmd) {
 	case SYS_CMD_SET_BACKLIGHT:
 	case SYS_CMD_DEBUG_OVERLAY:
 	case SYS_CMD_GET_INFO:
+	case SYS_CMD_ENTER_UPDATE:
 	case SYS_CMD_REBOOT:
 		return true;
 	}

@@ -46,9 +46,8 @@ void test_xfer_status_values(void) {
 	TEST_ASSERT_EQUAL_INT(0, XFER_OK);
 	TEST_ASSERT_EQUAL_INT(1, XFER_READY);
 	/* Every failure has its own value, above READY. */
-	const int errs[] = {XFER_ERR_SHA256,	XFER_ERR_SHORT,	  XFER_ERR_TOO_LARGE, XFER_ERR_RESTARTED,
-						XFER_ERR_ABORTED,	XFER_ERR_TIMEOUT, XFER_ERR_FLASH,	  XFER_ERR_IMAGE,
-						XFER_ERR_PROTOCOL};
+	const int errs[] = {XFER_ERR_SHA256,  XFER_ERR_SHORT, XFER_ERR_TOO_LARGE, XFER_ERR_RESTARTED, XFER_ERR_ABORTED,
+						XFER_ERR_TIMEOUT, XFER_ERR_FLASH, XFER_ERR_IMAGE,	  XFER_ERR_PROTOCOL};
 	const size_t n = sizeof errs / sizeof errs[0];
 	for (size_t i = 0; i < n; i++) {
 		TEST_ASSERT_GREATER_THAN_INT(XFER_READY, errs[i]);
