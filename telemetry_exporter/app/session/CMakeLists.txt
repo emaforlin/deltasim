@@ -11,6 +11,8 @@ target_link_libraries(session
     common
     console
     input
+    dash_info
+    dash_stream_reader
     PRIVATE
     config
     game_provider
