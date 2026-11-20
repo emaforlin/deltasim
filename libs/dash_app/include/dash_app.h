@@ -37,6 +37,11 @@ typedef struct {
 	 *  dash_app_fill_device_info()). NULL: logged and ignored; the
 	 *  simulation has no host link. */
 	void (*send_device_info)(void *user);
+	/** ENTER_UPDATE (#124): hand the link to the bulk transfer at @p baud
+	 *  (0 = stay at 115200). Called on the render loop under the LVGL lock, so
+	 *  it only records the request; the platform parks rendering after the
+	 *  unlock. NULL: logged and ignored; the simulation has nothing to update. */
+	void (*enter_update)(void *user, uint32_t baud);
 	/** SET_SKIN / RELOAD_SKIN: the staged skin is valid and is not the one on
 	 *  screen, and the old skin is about to be torn down. */
 	void (*before_commit)(void *user);

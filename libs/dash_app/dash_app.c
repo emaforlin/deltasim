@@ -319,6 +319,20 @@ void dash_app_dispatch(dash_app_t *app, const telemetry_command_t *cmd) {
 		app->hooks.send_device_info(app->hooks.user);
 		break;
 
+	case SYS_CMD_ENTER_UPDATE: {
+		REQUIRE_ARGS(4);
+		const uint32_t baud = (uint32_t)cmd->args[0] | ((uint32_t)cmd->args[1] << 8) | ((uint32_t)cmd->args[2] << 16) |
+							  ((uint32_t)cmd->args[3] << 24);
+		if (!app->hooks.enter_update) {
+			ESP_LOGI(TAG, "ENTER_UPDATE %lu (seq %u): nothing to update on this platform — ignored",
+					 (unsigned long)baud, cmd->seq);
+			break;
+		}
+		ESP_LOGW(TAG, "ENTER_UPDATE at %lu baud requested by host (seq %u)", (unsigned long)baud, cmd->seq);
+		app->hooks.enter_update(app->hooks.user, baud);
+		break;
+	}
+
 	default:
 		ESP_LOGW(TAG, "unknown system command 0x%02X (seq %u), ignored", cmd->command, cmd->seq);
 		break;
