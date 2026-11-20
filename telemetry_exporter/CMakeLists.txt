@@ -50,6 +50,7 @@ add_subdirectory(providers/acc)
 add_subdirectory(providers/iracing)
 add_subdirectory(io/recorder)
 add_subdirectory(io/packer)
+add_subdirectory(io/serial)  # dash_stream_reader here; serial itself only with the apps
 add_subdirectory(io/replay)
 add_subdirectory(app/console)
 add_subdirectory(app/input)
@@ -61,7 +62,6 @@ if(NOT EXPORTER_BUILD_APPS)
 endif()
 
 # Windows only.
-add_subdirectory(io/serial)
 add_subdirectory(app/platform)
 add_subdirectory(pipeline)
 add_subdirectory(app/session)

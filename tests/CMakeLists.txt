@@ -171,6 +171,10 @@ add_host_test(test_telemetry_packer exporter/test_telemetry_packer.cpp telemetry
 # back with the reader tools/telemetry_replay uses (libs/protocol/trec_format.h).
 add_host_test(test_trec_format exporter/test_trec_format.cpp recorder)
 
+# telemetry_exporter: what the dash sends back (#122) — its log lines and its
+# frames, split apart on one serial stream.
+add_host_test(test_dash_stream_reader exporter/test_dash_stream_reader.cpp dash_stream_reader)
+
 # telemetry_exporter: stdin console. The tests pack what it parses and feed that
 # to the firmware's consumer: console line in, dash command out.
 add_host_test(test_console_commands exporter/test_console_commands.cpp
