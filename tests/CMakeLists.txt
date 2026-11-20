@@ -145,6 +145,12 @@ add_host_test(test_led_strip_render_release render_engine/test_led_strip_render.
 dash_app_add_library(dash_app_faked)
 add_host_test(test_dash_app dash_app/test_dash_app.c dash_app_faked)
 
+# protocol: the shared frame builder, the version and the DEVICE_INFO layout.
+# The C test feeds built frames to the firmware's consumer; the C++ one checks
+# the header as the exporter compiles it.
+add_host_test(test_telemetry_frame     protocol/test_telemetry_frame.c         SimRacing::Protocol SimRacing::Telemetry)
+add_host_test(test_telemetry_frame_cpp protocol/test_telemetry_frame_cpp.cpp   SimRacing::Protocol)
+
 # telemetry
 add_host_test(test_telemetry_consumer telemetry/test_telemetry_consumer.c SimRacing::Telemetry)
 
