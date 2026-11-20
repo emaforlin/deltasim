@@ -157,24 +157,13 @@ telemetry_tyres_t CurateTyres(const NormalizedTelemetry& t) {
 
 bool PackPacket(telemetry_packet_type_t type, const void* payload, uint8_t payload_len, uint8_t* out_buf,
                 size_t* out_len) {
-    if (payload_len > TELEMETRY_MAX_PAYLOAD) {
+    // out_buf holds TELEMETRY_MAX_FRAME_SIZE bytes (the contract in telemetry_packer.h).
+    const size_t n = telemetry_frame_build(static_cast<uint8_t>(type), payload, payload_len, out_buf,
+                                           TELEMETRY_MAX_FRAME_SIZE);
+    if (n == 0) {
         return false;
     }
-
-    size_t idx = 0;
-    out_buf[idx++] = TELEMETRY_START_BYTE_1;
-    out_buf[idx++] = TELEMETRY_START_BYTE_2;
-    out_buf[idx++] = static_cast<uint8_t>(type);
-    out_buf[idx++] = payload_len;
-
-    if (payload_len > 0 && payload != nullptr) {
-        std::memcpy(&out_buf[idx], payload, payload_len);
-        idx += payload_len;
-    }
-
-    uint8_t crc = telemetry_crc8(&out_buf[2], 2 + payload_len);
-    out_buf[idx++] = crc;
-    *out_len = idx;
+    *out_len = n;
     return true;
 }
 
