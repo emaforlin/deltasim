@@ -21,11 +21,11 @@ make build-exporter
 cmake -S telemetry_exporter -B build/exporter-standalone
 ```
 
-> The CLI and GUI use Windows shared memory and device APIs (`OpenFileMappingW`, `MapViewOfFile`, winmm, setupapi) and only build on Windows (`EXPORTER_BUILD_APPS`, on by default there). The portable libraries (`common`, `game_provider`, `recorder`, `telemetry_packer`, `console`, `input_names`, `config`, `log_buffer`) configure on any host; the host tests link them. `iracing_provider` and `acc_provider` need `<windows.h>`, so `iracing_provider_add_library()` and `acc_provider_add_library()` let tests/ build a copy of each against its stub.
+> The CLI and GUI use Windows shared memory and device APIs (`OpenFileMappingW`, `MapViewOfFile`, winmm, setupapi) and only build on Windows (`EXPORTER_BUILD_APPS`, on by default there). The portable libraries (`common`, `game_provider`, `recorder`, `telemetry_packer`, `console`, `input_names`, `config`, `log_buffer`, `dash_stream_reader`, `dash_info`) configure on any host; the host tests link them. `iracing_provider` and `acc_provider` need `<windows.h>`, so `iracing_provider_add_library()` and `acc_provider_add_library()` let tests/ build a copy of each against its stub.
 
 ## Shared Protocol
 
-`telemetry_protocol.h` lives in `libs/protocol/` and is shared with the firmware and simulation. The exporter links it as the `SimRacing::Protocol` CMake target — there is no local copy. Any protocol changes are a single commit. The `.trec` recording format is there too, in `trec_format.h`: the recorder writes it, `tools/telemetry_replay` reads it.
+`telemetry_protocol.h` lives in `libs/protocol/` and is shared with the firmware and simulation. The exporter links it as the `SimRacing::Protocol` CMake target — there is no local copy. Any protocol changes are a single commit. Its packet list: POWERTRAIN 0x01, SESSION 0x02, ELECTRONICS 0x03, TYRES 0x04, SESSION_ID 0x05, SYSTEM 0x10 (system commands, among them GET_INFO 0x07) and HEARTBEAT 0xFE go to the dash; every type from 0x20 comes from it, today DEVICE_INFO 0x20. The version is `TELEM_PROTOCOL_MAJOR.MINOR` (1.0): appending a field to a payload or adding a packet type or command is a minor bump, anything else a major one. `PackPacket()` and the firmware both frame with `telemetry_frame_build()`. The `.trec` recording format is there too, in `trec_format.h`: the recorder writes it, `tools/telemetry_replay` reads it.
 
 ## Code Conventions
 
@@ -53,13 +53,14 @@ telemetry_exporter/
     iracing/        IRacingProvider
   pipeline/       TelemetryPump — poll → normalize → pack → send   (Windows)
   io/             everything a packet leaves through
-    serial/         Serial                 (Windows)
+    serial/         Serial (Windows), DashStreamReader
     recorder/       Recorder (.trec)
     packer/         TelemetryPacker
   app/            the application around the pipeline
     session/        ExporterSession, SessionRunner   (Windows)
     config/         SavedConfig (the GUI's settings file)
     console/        the stdin command parser
+    dash/           dash_info: DEVICE_INFO and the "dash: fw ..." status
     input/          input_names (portable) + input_bindings (Windows)
     platform/       COM port / joystick enumeration  (Windows)
   gui/            telemetry_exporter_gui, plus the portable log_buffer
@@ -74,6 +75,12 @@ Game (shared memory)
               ├─▶ TelemetryPacker      — curates NormalizedTelemetry into protocol structs,
               │                          frames them as binary packets (header + CRC-8/MAXIM)
               └─▶ Serial               — writes raw bytes to a COM port
+
+Dash (UART0: ESP_LOG text + DEVICE_INFO frames)
+  └─▶ Serial::read()                — non-blocking, once per ExporterSession::Tick()
+        └─▶ DashStreamReader        — CRC-checked frames and log lines
+              ├─▶ DashInfoTracker   — "dash: fw <v>, protocol <M>.<m>" / "dash: unknown (pre-1.0)"
+              └─▶ LogSink (kDash)   — "dash: <line>"; the CLI prints it, the GUI drops it
 ```
 
 `main.cpp` is only the CLI: it maps flags onto an `ExporterConfig`
@@ -112,6 +119,20 @@ away later (a failed or short write closes it) is `SerialState::kLost`:
 `Tick()` calls `Serial::reopen()` about once a second, and `Send()` records
 commands but doesn't send them meanwhile. Writes time out after 500 ms so a
 stuck port can't freeze the tick.
+
+The port is read too (#122). Every open and reopen sends `GET_INFO` through
+`Send()` (so it is recorded like any command) and the dash answers with
+`DEVICE_INFO`. The session prints `dash: fw <version>, protocol <major>.<minor>`
+once per change, or `dash: unknown (pre-1.0)` when nothing arrives within ~2 s
+(`kDashInfoTimeoutTicks`); telemetry keeps flowing either way, and
+`SessionStatus::dash` carries the same text to the GUI's status bar. The dash's
+own ESP_LOG lines arrive on the same port: `DashStreamReader`
+(`io/serial/dash_stream_reader.h`) splits them from the frames, and the session
+logs each one as `LogLevel::kDash` prefixed `dash:`, which the CLI prints and
+`LogBuffer` (the GUI's pane) drops. Nothing read from the dash is recorded.
+`DashStreamReader` and `DashInfoTracker` (`app/dash/dash_info.h`) are tested in
+`tests/exporter/test_dash_stream_reader.cpp` and `test_dash_info.cpp`.
+
 Without `--game`, whichever simulator is already running is autodetected.
 `--dump-vars` prints iRacing's telemetry variable table and exits — the set of
 variables depends on the car being driven, so this is how you find out what a
