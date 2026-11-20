@@ -53,6 +53,7 @@ add_subdirectory(io/packer)
 add_subdirectory(io/serial)  # dash_stream_reader here; serial itself only with the apps
 add_subdirectory(io/replay)
 add_subdirectory(app/console)
+add_subdirectory(app/dash)
 add_subdirectory(app/input)
 add_subdirectory(app/config)
 add_subdirectory(gui)

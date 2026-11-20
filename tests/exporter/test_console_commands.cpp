@@ -296,6 +296,16 @@ void test_reboot_round_trips(void) {
     TEST_ASSERT_EQUAL_UINT8(0, out.arg_len);
 }
 
+/* #122: the session sends GET_INFO on every port open; it takes no args. */
+void test_get_info_round_trips(void) {
+    const PendingCommand cmd = MakeGetInfo();
+    TEST_ASSERT_EQUAL(SYS_CMD_GET_INFO, cmd.cmd);
+    TEST_ASSERT_EQUAL_STRING("GET_INFO", DescribeCommand(cmd).c_str());
+    telemetry_command_t out = send_to_dash(cmd, 23);
+    TEST_ASSERT_EQUAL_UINT8(SYS_CMD_GET_INFO, out.command);
+    TEST_ASSERT_EQUAL_UINT8(0, out.arg_len);
+}
+
 /* Scenario S7 from the host side: "skin dark" then "page 1" typed back to
  * back get consecutive seqs and reach the dash in order. */
 void test_skin_then_page_arrive_in_order(void) {
@@ -336,5 +346,6 @@ int main(void) {
     RUN_TEST(test_overlay_round_trips);
     RUN_TEST(test_reboot_round_trips);
     RUN_TEST(test_skin_then_page_arrive_in_order);
+    RUN_TEST(test_get_info_round_trips);
     return UNITY_END();
 }
