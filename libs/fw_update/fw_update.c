@@ -52,12 +52,37 @@ static const fw_update_sink_t *find_sink(const fw_update_t *u, uint8_t kind) {
 }
 
 static void on_begin(fw_update_t *u, const uint8_t *payload, uint8_t len) {
+	if (u->state == FW_UPDATE_RECEIVING) {
+		/* The host started over without an ABORT: drop this transfer, and the
+		 * host begins again from ENTER_UPDATE. */
+		fail(u, XFER_ERR_RESTARTED, ESP_OK);
+		return;
+	}
+	if (len < sizeof(telemetry_xfer_begin_t)) {
+		fail(u, XFER_ERR_PROTOCOL, ESP_OK);
+		return;
+	}
 	telemetry_xfer_begin_t b;
-	memcpy(&b, payload, len < sizeof b ? len : sizeof b);
+	memcpy(&b, payload, sizeof b);
 	const fw_update_sink_t *sink = find_sink(u, b.kind);
+	if (sink == NULL || b.size == 0) {
+		ESP_LOGW(TAG, "BEGIN kind %u, %u bytes: not something this dash takes", b.kind, (unsigned)b.size);
+		fail(u, XFER_ERR_PROTOCOL, ESP_OK);
+		return;
+	}
+	u->size = b.size;
+	if (b.size > sink->capacity) {
+		ESP_LOGW(TAG, "BEGIN %u bytes, the slot holds %u", (unsigned)b.size, (unsigned)sink->capacity);
+		fail(u, XFER_ERR_TOO_LARGE, ESP_OK);
+		return;
+	}
+
+	char version[TELEM_XFER_VERSION_LEN + 1];
+	memcpy(version, b.version, TELEM_XFER_VERSION_LEN);
+	version[TELEM_XFER_VERSION_LEN] = '\0';
+	ESP_LOGI(TAG, "BEGIN kind %u, %u bytes, version '%s'", b.kind, (unsigned)b.size, version);
 
 	u->sink = sink;
-	u->size = b.size;
 	esp_err_t err = sink->ops.begin(sink->ops.user, b.size);
 	if (err != ESP_OK) {
 		fail(u, XFER_ERR_FLASH, err);
@@ -71,7 +96,6 @@ static void on_begin(fw_update_t *u, const uint8_t *payload, uint8_t len) {
 	u->gap_acked = false;
 	u->block_len = 0;
 	u->state = FW_UPDATE_RECEIVING;
-	ESP_LOGI(TAG, "receiving kind %u, %u bytes", b.kind, (unsigned)b.size);
 	send_ack(u);
 }
 
@@ -88,6 +112,10 @@ static void flush_block(fw_update_t *u) {
 }
 
 static void on_data(fw_update_t *u, const uint8_t *payload, uint8_t len) {
+	if (u->state != FW_UPDATE_RECEIVING || len <= TELEM_XFER_DATA_HEADER) {
+		fail(u, XFER_ERR_PROTOCOL, ESP_OK);
+		return;
+	}
 	uint32_t offset;
 	memcpy(&offset, payload, sizeof offset);
 	const uint8_t *data = payload + TELEM_XFER_DATA_HEADER;
@@ -102,6 +130,10 @@ static void on_data(fw_update_t *u, const uint8_t *payload, uint8_t len) {
 			u->gap_acked = true;
 			send_ack(u);
 		}
+		return;
+	}
+	if (n > u->size - u->next_offset) {
+		fail(u, XFER_ERR_PROTOCOL, ESP_OK); /* runs past BEGIN's size */
 		return;
 	}
 
@@ -127,10 +159,27 @@ static void on_data(fw_update_t *u, const uint8_t *payload, uint8_t len) {
 }
 
 static void on_end(fw_update_t *u) {
+	if (u->state != FW_UPDATE_RECEIVING) {
+		fail(u, XFER_ERR_PROTOCOL, ESP_OK);
+		return;
+	}
+	if (u->next_offset != u->size) {
+		fail(u, XFER_ERR_SHORT, ESP_OK);
+		return;
+	}
+
+	/* The sink validates first (esp_ota_end(): image header and signature),
+	 * then the bytes must hash to what BEGIN announced. */
 	u->state = FW_UPDATE_VERIFYING;
 	esp_err_t err = u->sink->ops.end(u->sink->ops.user);
 	if (err != ESP_OK) {
 		fail(u, XFER_ERR_IMAGE, err);
+		return;
+	}
+	uint8_t digest[XFER_SHA256_LEN];
+	xfer_sha256_final(&u->hash, digest);
+	if (memcmp(digest, u->sha256, sizeof digest) != 0) {
+		fail(u, XFER_ERR_SHA256, ESP_OK);
 		return;
 	}
 	err = u->sink->ops.set_boot(u->sink->ops.user);
@@ -181,14 +230,22 @@ void fw_update_on_frame(fw_update_t *u, uint8_t type, const uint8_t *payload, ui
 	case TELEM_PKT_XFER_END:
 		on_end(u);
 		break;
+	case TELEM_PKT_XFER_ABORT:
+		fail(u, XFER_ERR_ABORTED, ESP_OK);
+		break;
 	default:
 		break;
 	}
 }
 
 void fw_update_tick(fw_update_t *u, uint32_t now_ms) {
-	(void)u;
-	(void)now_ms;
+	if (u->state != FW_UPDATE_PREPARE && u->state != FW_UPDATE_RECEIVING) {
+		return;
+	}
+	/* Unsigned difference: correct across a wrap of the millisecond clock. */
+	if ((uint32_t)(now_ms - u->last_frame_ms) >= TELEM_XFER_TIMEOUT_MS) {
+		fail(u, XFER_ERR_TIMEOUT, ESP_OK);
+	}
 }
 
 fw_update_state_t fw_update_state(const fw_update_t *u) { return u->state; }
