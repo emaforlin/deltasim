@@ -150,6 +150,8 @@ add_host_test(test_dash_app dash_app/test_dash_app.c dash_app_faked)
 # the header as the exporter compiles it.
 add_host_test(test_telemetry_frame     protocol/test_telemetry_frame.c         SimRacing::Protocol SimRacing::Telemetry)
 add_host_test(test_telemetry_frame_cpp protocol/test_telemetry_frame_cpp.cpp   SimRacing::Protocol)
+# protocol: the XFER bulk transfer's packets, layouts and CRC-32 (#124).
+add_host_test(test_xfer_protocol       protocol/test_xfer_protocol.c           SimRacing::Protocol SimRacing::Telemetry)
 
 # telemetry
 add_host_test(test_telemetry_consumer telemetry/test_telemetry_consumer.c SimRacing::Telemetry)
