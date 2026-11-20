@@ -8,6 +8,7 @@
 #include "esp_system.h"
 #include "esp_task_wdt.h"
 #include "esp_timer.h"
+#include "host_link.h"
 #include "i2c.h"
 #include "io_extension.h"
 #include "lvgl_port.h"
@@ -33,7 +34,6 @@
 static const char *TAG = "MAIN";
 static const char *UART_TASK_TAG = "UART_READ";
 
-#define ECHO_UART_PORT_NUM UART_NUM_0
 #define UART_TASK_STACK_SIZE 4096
 #define SERIAL_BUF_SIZE 256
 
@@ -60,20 +60,7 @@ void uart_task(void *pvParameters) {
 		return;
 	}
 
-	// Initialize UART driver (pin assignments should be added here)
-	uart_config_t uart_config = {
-		.baud_rate = 115200,
-		.data_bits = UART_DATA_8_BITS,
-		.parity = UART_PARITY_DISABLE,
-		.stop_bits = UART_STOP_BITS_1,
-		.flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
-		.source_clk = UART_SCLK_DEFAULT,
-	};
-	uart_driver_install(ECHO_UART_PORT_NUM, SERIAL_BUF_SIZE * 2, 0, 0, NULL, 0);
-	uart_param_config(ECHO_UART_PORT_NUM, &uart_config);
-	// Set UART pins (TX, RX, RTS, CTS)
-	uart_set_pin(ECHO_UART_PORT_NUM, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
-
+	/* The driver is host_link's, installed first thing in app_main. */
 	ESP_LOGI(UART_TASK_TAG, "UART task started");
 
 	uint32_t packets_ok = 0;
@@ -82,7 +69,7 @@ void uart_task(void *pvParameters) {
 
 	while (1) {
 		// Read data from the UART
-		int n = uart_read_bytes(ECHO_UART_PORT_NUM, buffer, (SERIAL_BUF_SIZE - 1), 20 / portTICK_PERIOD_MS);
+		int n = uart_read_bytes(HOST_LINK_UART, buffer, (SERIAL_BUF_SIZE - 1), 20 / portTICK_PERIOD_MS);
 
 		if (n > 0) {
 			for (int i = 0; i < n; i++) {
@@ -129,7 +116,6 @@ void uart_task(void *pvParameters) {
 	// Free the buffer and uninstall driver if the task ends (e.g., via a
 	// condition)
 	free(buffer);
-	uart_driver_delete(ECHO_UART_PORT_NUM);
 }
 
 static void sd_print_directory(const char *path) {
@@ -188,6 +174,9 @@ typedef struct {
 	dash_app_t app;
 	bool resync_pending;   /* a switch touched the display; resync after unlock */
 	bool selftest_pending; /* this image is still to be judged (selftest_armed()) */
+	/* What GET_INFO answers. Built once by device_info_init(), before the panel
+	 * streams; only the self-test changes it afterwards, on the render task. */
+	telemetry_device_info_t device_info;
 	size_t psram_before;   /* heap at before_commit, for the switch log */
 	size_t internal_before;
 } fw_dash_t;
@@ -207,6 +196,16 @@ static void hook_set_backlight(void *user, bool on) {
 static void hook_reboot(void *user) {
 	(void)user;
 	esp_restart(); /* does not return */
+}
+
+/* GET_INFO, and once at boot. Sends the copy built at boot: reading otadata
+ * again here would suspend the cache under the streaming panel. */
+static void hook_send_device_info(void *user) {
+	fw_dash_t *fw = user;
+	esp_err_t err = host_link_send_frame(TELEM_PKT_DEVICE_INFO, &fw->device_info, sizeof(fw->device_info));
+	if (err != ESP_OK) {
+		ESP_LOGW(TAG, "DEVICE_INFO not sent: %s", esp_err_to_name(err));
+	}
 }
 
 /* SET_SKIN / RELOAD_SKIN, the new skin staged and about to replace the old.
@@ -275,6 +274,32 @@ static void log_ota_boot(void) {
 			 invalid ? invalid->label : "none");
 }
 
+/* DEVICE_INFO's platform half: firmware version, running slot, rollback state.
+ * Reads otadata, so app_main calls it before the RGB panel streams from PSRAM.
+ * ROLLED_BACK is set exactly when a slot was marked invalid
+ * (esp_ota_get_last_invalid_partition()); PENDING_VERIFY while this image waits
+ * for its self-test, cleared by selftest_run() on a pass. */
+static void device_info_init(fw_dash_t *fw) {
+	const esp_partition_t *running = esp_ota_get_running_partition();
+	uint8_t flags = 0;
+	esp_ota_img_states_t state;
+	if (esp_ota_get_state_partition(running, &state) == ESP_OK && state == ESP_OTA_IMG_PENDING_VERIFY) {
+		flags |= TELEM_DEVINFO_FLAG_PENDING_VERIFY;
+	}
+	if (esp_ota_get_last_invalid_partition() != NULL) {
+		flags |= TELEM_DEVINFO_FLAG_ROLLED_BACK;
+	}
+	uint8_t slot = 0;
+	if (running->subtype >= ESP_PARTITION_SUBTYPE_APP_OTA_MIN && running->subtype < ESP_PARTITION_SUBTYPE_APP_OTA_MAX) {
+		slot = (uint8_t)(running->subtype - ESP_PARTITION_SUBTYPE_APP_OTA_MIN);
+	}
+	dash_app_fill_device_info(&fw->device_info, esp_app_get_description()->version, TELEM_DEVINFO_LAYOUT_AB_OTA,
+							  slot, flags);
+	ESP_LOGI(TAG, "device info: fw %s, protocol %d.%d, skin schema %u, slot %u, flags 0x%02X",
+			 fw->device_info.fw_version, TELEM_PROTOCOL_MAJOR, TELEM_PROTOCOL_MINOR, fw->device_info.skin_schema,
+			 slot, flags);
+}
+
 /* ── Self-test of a new OTA image ──
  *
  * An image installed with esp_ota_set_boot_partition() boots PENDING_VERIFY,
@@ -337,6 +362,7 @@ static void selftest_run(fw_dash_t *fw) {
 	esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
 	fw->resync_pending = true;
 	if (err == ESP_OK) {
+		fw->device_info.flags &= (uint8_t)~TELEM_DEVINFO_FLAG_PENDING_VERIFY;
 		ESP_LOGI(TAG, "self-test: PASS, image marked valid");
 	} else {
 		/* Still PENDING_VERIFY, so the next reset rolls it back. */
@@ -345,8 +371,16 @@ static void selftest_run(fw_dash_t *fw) {
 }
 
 void app_main(void) {
+	/* First: from here on every byte to the host, log or frame, goes through
+	 * host_link's mutex. */
+	ESP_ERROR_CHECK(host_link_init());
 	esp_log_level_set("*", ESP_LOG_DEBUG);
 	log_ota_boot();
+
+	/* Owned by app_main for the life of the program; the hooks and the render
+	 * task get it as their argument. */
+	static fw_dash_t fw;
+	device_info_init(&fw);
 
 	// 0. Telemetry parser state + ctx mutex. Must run before any task or the
 	//    render loop touches the consumer API.
@@ -389,10 +423,10 @@ void app_main(void) {
 	static const skin_engine_lock_ops_t lvgl_lock = {.lock = lvgl_port_lock, .unlock = lvgl_port_unlock};
 	ESP_ERROR_CHECK(skin_engine_init(&skin, &render, "", &lvgl_lock));
 
-	static fw_dash_t fw;
 	const dash_app_hooks_t hooks = {
 		.set_backlight = hook_set_backlight,
 		.reboot = hook_reboot,
+		.send_device_info = hook_send_device_info,
 		.before_commit = hook_before_commit,
 		.after_commit = hook_after_commit,
 		.user = &fw,
@@ -437,6 +471,10 @@ void app_main(void) {
 	ESP_LOGI(TAG, "Render engine: %zu binding(s) registered", render.count);
 	render_engine_dump_bindings(&render);
 	ESP_LOGI(TAG, "Initialization complete — entering render loop");
+
+	/* The boot DEVICE_INFO, for an exporter already listening. Before the render
+	 * task exists, so nothing else touches fw.device_info yet. */
+	hook_send_device_info(&fw);
 
 	/* Pinned to Core 1, alongside the LVGL task. app_main runs on Core 0, so the
 	 * RGB panel's bounce-buffer refill ISR is registered there too; that ISR has
