@@ -3,6 +3,7 @@
 #include "render_debug.h"
 #include "skin_assets.h"
 #include "skin_catalog.h"
+#include "skin_parser.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -16,6 +17,9 @@
 #endif
 
 static const char *TAG = "DASH_APP";
+
+TELEMETRY_STATIC_ASSERT(SKIN_SCHEMA_VERSION >= 0 && SKIN_SCHEMA_VERSION <= UINT8_MAX,
+						"DEVICE_INFO carries the skin schema version in one byte");
 
 void dash_app_init(dash_app_t *app, skin_engine_t *skin, render_engine_t *render, const char *skins_root,
 				   const dash_app_hooks_t *hooks) {
@@ -307,10 +311,33 @@ void dash_app_dispatch(dash_app_t *app, const telemetry_command_t *cmd) {
 		app->hooks.reboot(app->hooks.user);
 		break;
 
+	case SYS_CMD_GET_INFO:
+		if (!app->hooks.send_device_info) {
+			ESP_LOGI(TAG, "GET_INFO (seq %u): no host link on this platform — ignored", cmd->seq);
+			break;
+		}
+		app->hooks.send_device_info(app->hooks.user);
+		break;
+
 	default:
 		ESP_LOGW(TAG, "unknown system command 0x%02X (seq %u), ignored", cmd->command, cmd->seq);
 		break;
 	}
 
 #undef REQUIRE_ARGS
+}
+
+void dash_app_fill_device_info(telemetry_device_info_t *out, const char *fw_version, uint8_t layout,
+							   uint8_t running_slot, uint8_t flags) {
+	memset(out, 0, sizeof(*out));
+	out->proto_major = TELEM_PROTOCOL_MAJOR;
+	out->proto_minor = TELEM_PROTOCOL_MINOR;
+	out->skin_schema = (uint8_t)SKIN_SCHEMA_VERSION;
+	out->layout = layout;
+	out->running_slot = running_slot;
+	out->flags = flags;
+	if (fw_version) {
+		/* memset left the padding and the terminator in place. */
+		strncpy(out->fw_version, fw_version, sizeof(out->fw_version) - 1);
+	}
 }

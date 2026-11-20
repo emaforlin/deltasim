@@ -14,6 +14,7 @@
 
 #include "dash_app.h"
 #include "skin_catalog.h"
+#include "skin_parser.h"
 #include "unity.h"
 #include <dirent.h>
 #include <stdarg.h>
@@ -163,6 +164,11 @@ static void hook_reboot(void *user) {
 	record("reboot");
 }
 
+static void hook_send_device_info(void *user) {
+	TEST_ASSERT_EQUAL_PTR(&s_hook_user, user);
+	record("send_device_info");
+}
+
 static void hook_before_commit(void *user) {
 	TEST_ASSERT_EQUAL_PTR(&s_hook_user, user);
 	record("before");
@@ -176,6 +182,7 @@ static void hook_after_commit(void *user, skin_switch_result_t result) {
 static const dash_app_hooks_t k_hooks = {
 	.set_backlight = hook_set_backlight,
 	.reboot = hook_reboot,
+	.send_device_info = hook_send_device_info,
 	.before_commit = hook_before_commit,
 	.after_commit = hook_after_commit,
 	.user = &s_hook_user,
@@ -859,6 +866,73 @@ static void test_reboot_without_hook_is_ignored(void) {
 	TEST_ASSERT_EQUAL_STRING("", s_log);
 }
 
+/* ── GET_INFO (#122) ────────────────────────────────────────────────────── */
+
+static void test_init_copies_the_send_device_info_hook(void) {
+	TEST_ASSERT_EQUAL_PTR(hook_send_device_info, s_app.hooks.send_device_info);
+	dash_app_init(&s_app, &s_skin, &s_render, ROOT, NULL);
+	TEST_ASSERT_NULL(s_app.hooks.send_device_info);
+}
+
+static void test_get_info_calls_hook(void) {
+	dispatch(SYS_CMD_GET_INFO, 0, NULL);
+	TEST_ASSERT_EQUAL_STRING("send_device_info", s_log);
+}
+
+static void test_get_info_ignores_extra_args(void) {
+	uint8_t args[] = {1, 2};
+	dispatch(SYS_CMD_GET_INFO, sizeof(args), args);
+	TEST_ASSERT_EQUAL_STRING("send_device_info", s_log);
+}
+
+/* The simulation: no hook, nothing sent, nothing else touched. */
+static void test_get_info_without_hook_is_ignored(void) {
+	dash_app_init(&s_app, &s_skin, &s_render, ROOT, NULL);
+	dispatch(SYS_CMD_GET_INFO, 0, NULL);
+	TEST_ASSERT_EQUAL_STRING("", s_log);
+}
+
+static void test_fill_device_info_versions_and_platform_fields(void) {
+	telemetry_device_info_t info;
+	memset(&info, 0xEE, sizeof info);
+	dash_app_fill_device_info(&info, "1.4.0", TELEM_DEVINFO_LAYOUT_AB_OTA, 1,
+							  TELEM_DEVINFO_FLAG_ROLLED_BACK | TELEM_DEVINFO_FLAG_PENDING_VERIFY);
+
+	TEST_ASSERT_EQUAL_UINT8(TELEM_PROTOCOL_MAJOR, info.proto_major);
+	TEST_ASSERT_EQUAL_UINT8(TELEM_PROTOCOL_MINOR, info.proto_minor);
+	TEST_ASSERT_EQUAL_UINT8(SKIN_SCHEMA_VERSION, info.skin_schema);
+	TEST_ASSERT_EQUAL_UINT8(TELEM_DEVINFO_LAYOUT_AB_OTA, info.layout);
+	TEST_ASSERT_EQUAL_UINT8(1, info.running_slot);
+	TEST_ASSERT_EQUAL_HEX8(0x03, info.flags);
+	TEST_ASSERT_EQUAL_STRING("1.4.0", info.fw_version);
+}
+
+static void test_fill_device_info_pads_the_version_with_nul(void) {
+	telemetry_device_info_t info;
+	memset(&info, 0xEE, sizeof info);
+	dash_app_fill_device_info(&info, "0.0.0-abc", TELEM_DEVINFO_LAYOUT_AB_OTA, 0, 0);
+
+	char expected[TELEM_DEVINFO_FW_VERSION_LEN] = "0.0.0-abc";
+	TEST_ASSERT_EQUAL_MEMORY(expected, info.fw_version, sizeof expected);
+}
+
+static void test_fill_device_info_truncates_a_long_version(void) {
+	telemetry_device_info_t info;
+	dash_app_fill_device_info(&info, "0123456789012345678901234567890123456789", TELEM_DEVINFO_LAYOUT_AB_OTA, 0, 0);
+
+	TEST_ASSERT_EQUAL_size_t(TELEM_DEVINFO_FW_VERSION_LEN - 1, strnlen(info.fw_version, sizeof info.fw_version));
+	TEST_ASSERT_EQUAL_STRING("0123456789012345678901234567890", info.fw_version);
+}
+
+static void test_fill_device_info_null_version_is_empty(void) {
+	telemetry_device_info_t info;
+	memset(&info, 0xEE, sizeof info);
+	dash_app_fill_device_info(&info, NULL, TELEM_DEVINFO_LAYOUT_AB_OTA, 0, 0);
+
+	char expected[TELEM_DEVINFO_FW_VERSION_LEN] = {0};
+	TEST_ASSERT_EQUAL_MEMORY(expected, info.fw_version, sizeof expected);
+}
+
 int main(void) {
 	UNITY_BEGIN();
 	RUN_TEST(test_boot_from_active);
@@ -919,5 +993,13 @@ int main(void) {
 	RUN_TEST(test_debug_overlay_every_mode_is_accepted);
 	RUN_TEST(test_reboot_calls_hook);
 	RUN_TEST(test_reboot_without_hook_is_ignored);
+	RUN_TEST(test_init_copies_the_send_device_info_hook);
+	RUN_TEST(test_get_info_calls_hook);
+	RUN_TEST(test_get_info_ignores_extra_args);
+	RUN_TEST(test_get_info_without_hook_is_ignored);
+	RUN_TEST(test_fill_device_info_versions_and_platform_fields);
+	RUN_TEST(test_fill_device_info_pads_the_version_with_nul);
+	RUN_TEST(test_fill_device_info_truncates_a_long_version);
+	RUN_TEST(test_fill_device_info_null_version_is_empty);
 	return UNITY_END();
 }
