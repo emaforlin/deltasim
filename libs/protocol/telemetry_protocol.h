@@ -1,11 +1,11 @@
 /**
- * @file serial_telemetry_protocol.h
- * @brief Binary packet protocol for serial telemetry communication.
+ * @file telemetry_protocol.h
+ * @brief Binary packet protocol between the exporter (host) and the dash.
  *
- * Packet format:
+ * Packet format, the same in both directions:
  * ┌──────────┬──────┬────────┬─────────────┬──────┐
  * │ START(2) │ TYPE │ LENGTH │ PAYLOAD(N)  │ CRC8 │
- * │ 0xAA 55  │ 1B   │ 1B     │ 0..240B     │ 1B   │
+ * │ 0xAA 55  │ 1B   │ 1B     │ 0..64B      │ 1B   │
  * └──────────┴──────┴────────┴─────────────┴──────┘
  *
  * - START:   Two sync bytes (0xAA, 0x55) for frame detection.
@@ -13,6 +13,23 @@
  * - LENGTH:  Number of bytes in PAYLOAD (0..TELEMETRY_MAX_PAYLOAD).
  * - PAYLOAD: Type-specific binary data, little-endian.
  * - CRC8:    CRC-8/MAXIM over TYPE + LENGTH + PAYLOAD.
+ *
+ * telemetry_frame_build() packs a frame, for either direction.
+ *
+ * Packets, host -> dash: POWERTRAIN 0x01, SESSION 0x02, ELECTRONICS 0x03,
+ * TYRES 0x04, SESSION_ID 0x05, SYSTEM 0x10 (a system command, see
+ * system_cmd_ops_t; GET_INFO 0x07 asks for DEVICE_INFO), HEARTBEAT 0xFE.
+ * Packets, dash -> host: DEVICE_INFO 0x20. Every type at or above
+ * TELEM_PKT_DASH_TO_HOST_MIN (0x20) travels from the dash to the host. On the
+ * wire from the dash, frames sit between the dash's text log lines.
+ *
+ * Version (TELEM_PROTOCOL_MAJOR.TELEM_PROTOCOL_MINOR), reported in DEVICE_INFO:
+ * - MINOR: a field appended to the end of a payload, or a new packet type or
+ *   system command. Both sides keep working: the reader zero-fills what an
+ *   older layout lacks and ignores what a newer one adds.
+ * - MAJOR: anything else (a field moved, resized, removed or re-meant, a
+ *   changed frame). Minor resets to 0.
+ * A dash that never answers GET_INFO with DEVICE_INFO is "pre-1.0".
  */
 
 #ifndef TELEMETRY_PROTOCOL_H
@@ -25,6 +42,11 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* ── Protocol version (rules in the file comment) ─────────────────────── */
+
+#define TELEM_PROTOCOL_MAJOR 1 /* anything that is not a minor change */
+#define TELEM_PROTOCOL_MINOR 0 /* a field appended to a payload, or a new packet type */
 
 /* ── Framing constants ────────────────────────────────────────────────── */
 
@@ -46,7 +68,12 @@ typedef enum {
 	TELEM_PKT_SESSION_ID = 0x05,  /**< Track name, car model */
 	TELEM_PKT_SYSTEM = 0x10,	  /**< System control packet */
 	TELEM_PKT_HEARTBEAT = 0xFE,	  /**< Keep-alive, zero-length payload */
+
+	/* Dash -> host: every type from TELEM_PKT_DASH_TO_HOST_MIN up. */
+	TELEM_PKT_DEVICE_INFO = 0x20, /**< At boot and on SYS_CMD_GET_INFO */
 } telemetry_packet_type_t;
+
+#define TELEM_PKT_DASH_TO_HOST_MIN 0x20 /* types >= this travel from the dash to the host */
 
 /* ── "No value" ──────────────────────────────────────────────────────────
  * A field the game does not have, or has not set yet, carries a value its
@@ -154,6 +181,7 @@ typedef enum {
 	SYS_CMD_RELOAD_SKIN = 0x04,
 	SYS_CMD_SET_BACKLIGHT = 0x05, /* u8  0..100 percent        */
 	SYS_CMD_DEBUG_OVERLAY = 0x06, /* u8  0=hide 1=show 2=toggle*/
+	SYS_CMD_GET_INFO = 0x07,	  /* no args: the dash answers with DEVICE_INFO */
 	SYS_CMD_REBOOT = 0x7F,
 } system_cmd_ops_t;
 
@@ -173,6 +201,23 @@ typedef struct {
 	uint8_t args[TELEM_CMD_MAX_ARGS];
 } telemetry_command_t;
 
+/* ── Payload: Device info (TELEM_PKT_DEVICE_INFO, dash -> host) ───────── */
+#define TELEM_DEVINFO_LAYOUT_AB_OTA 1			 /* layout: two OTA app slots (#121) */
+#define TELEM_DEVINFO_FLAG_ROLLED_BACK (1u << 0)	 /* an image was rolled back at this boot */
+#define TELEM_DEVINFO_FLAG_PENDING_VERIFY (1u << 1) /* the running image awaits its self-test */
+#define TELEM_DEVINFO_FW_VERSION_LEN 32
+
+typedef struct __attribute__((packed)) {
+	uint8_t proto_major; /**< TELEM_PROTOCOL_MAJOR the dash was built with */
+	uint8_t proto_minor; /**< TELEM_PROTOCOL_MINOR the dash was built with */
+	uint8_t skin_schema; /**< SKIN_SCHEMA_VERSION, the one schema_version the parser accepts */
+	uint8_t layout;		 /**< partition layout: TELEM_DEVINFO_LAYOUT_AB_OTA */
+	uint8_t running_slot; /**< 0 = ota_0, 1 = ota_1 */
+	uint8_t flags;		  /**< TELEM_DEVINFO_FLAG_* */
+	char fw_version[TELEM_DEVINFO_FW_VERSION_LEN]; /**< esp_app_desc_t.version, NUL-padded */
+	/* New fields go here, at the end: a minor version bump. */
+} telemetry_device_info_t;
+
 #ifdef __cplusplus
 #define TELEMETRY_STATIC_ASSERT(cond, msg) static_assert(cond, msg)
 #else
@@ -186,6 +231,7 @@ TELEMETRY_STATIC_ASSERT(sizeof(telemetry_tyres_t) <= TELEMETRY_MAX_PAYLOAD, "tyr
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_session_id_t) <= TELEMETRY_MAX_PAYLOAD, "session id payload too large");
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_system_command_t) <= TELEMETRY_MAX_PAYLOAD,
 						"system command payload too large");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_device_info_t) <= TELEMETRY_MAX_PAYLOAD, "device info payload too large");
 
 /* The shortest payload each packet accepts: its layout before a field was appended
  * (#107 for session and electronics, #110 for powertrain). The consumer reads the
@@ -217,6 +263,7 @@ TELEMETRY_STATIC_ASSERT(sizeof(telemetry_powertrain_t) == 34, "powertrain layout
  * so a field added to the wire struct must be reflected here too. */
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_system_command_t) == TELEM_CMD_HEADER_SIZE + TELEM_CMD_MAX_ARGS,
 						"system command header size out of sync with wire struct");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_device_info_t) == 38, "device info layout changed: append, then update this");
 
 /* ── Raw packet structure (used internally by parser) ─────────────────── */
 typedef struct {
@@ -247,6 +294,36 @@ static inline uint8_t telemetry_crc8(const uint8_t *data, uint8_t len) {
 		}
 	}
 	return crc;
+}
+
+/* ── Frame builder ───────────────────────────────────────────────────── */
+
+/**
+ * @brief Pack one frame: START(2) TYPE LENGTH PAYLOAD CRC8.
+ * @param type     Packet type (telemetry_packet_type_t).
+ * @param payload  @p len bytes; may be NULL when @p len is 0.
+ * @param len      Payload length, 0..TELEMETRY_MAX_PAYLOAD.
+ * @param out      Destination buffer.
+ * @param out_size Size of @p out; TELEMETRY_MAX_FRAME_SIZE always fits.
+ * @return         Bytes written, or 0 (and @p out untouched) when @p len is
+ *                 over TELEMETRY_MAX_PAYLOAD or the frame does not fit @p out.
+ */
+static inline size_t telemetry_frame_build(uint8_t type, const void *payload, uint8_t len, uint8_t *out,
+										   size_t out_size) {
+	const size_t frame_len = (size_t)TELEMETRY_HEADER_SIZE + len + TELEMETRY_CRC_SIZE;
+	if (len > TELEMETRY_MAX_PAYLOAD || out == NULL || out_size < frame_len || (len > 0 && payload == NULL)) {
+		return 0;
+	}
+	const uint8_t *src = (const uint8_t *)payload;
+	out[0] = TELEMETRY_START_BYTE_1;
+	out[1] = TELEMETRY_START_BYTE_2;
+	out[2] = type;
+	out[3] = len;
+	for (uint8_t i = 0; i < len; i++) {
+		out[TELEMETRY_HEADER_SIZE + i] = src[i];
+	}
+	out[TELEMETRY_HEADER_SIZE + len] = telemetry_crc8(&out[2], (uint8_t)(2 + len));
+	return frame_len;
 }
 
 #ifdef __cplusplus

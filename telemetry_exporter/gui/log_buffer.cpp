@@ -3,6 +3,10 @@
 #include <algorithm>
 
 void LogBuffer::Add(LogLevel level, const std::string& message) {
+    // The dash's own log lines are for the CLI; the GUI's pane shows the exporter's.
+    if (level == LogLevel::kDash) {
+        return;
+    }
     const auto now = std::chrono::system_clock::now();
 
     std::lock_guard<std::mutex> lock(m_mutex);

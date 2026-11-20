@@ -4,6 +4,7 @@
 #include <optional>
 #include <random>
 #include <utility>
+#include <variant>
 
 #include "acc_provider.h"
 #include "app/config/car_skin_map.h"
@@ -32,6 +33,12 @@ constexpr uint32_t kSerialBaud = 115200;
 /* There is no ACK path, so every command goes out this many times back-to-back
  * with the same seq; the dash drops the repeats (#46). */
 constexpr int kCommandRepeats = 3;
+
+/* What the dash sends back is read once per tick in chunks of this size, at
+ * most kDashReadsPerTick of them: 115200 baud is ~185 bytes per 16 ms tick, so
+ * one read is the usual case and the cap only bounds a backlog. */
+constexpr size_t kDashReadChunk = 256;
+constexpr int kDashReadsPerTick = 8;
 
 /**
  * Turns a port name into something CreateFile() accepts.
@@ -162,6 +169,9 @@ bool ExporterSession::Start(const ExporterConfig& config) {
     }
 
     SetBindings(config.bindings);
+    if (m_serial) {
+        AskDashInfo();
+    }
     return true;
 }
 
@@ -174,6 +184,8 @@ void ExporterSession::Stop() {
     m_recorder.reset();
     m_game.reset();
     m_port.clear();
+    m_dash_reader.Reset();
+    m_dash_info = DashInfoTracker{};
 }
 
 void ExporterSession::SetBindings(const ScreenBindings& bindings) {
@@ -264,8 +276,51 @@ void ExporterSession::RetrySerial() {
         /* A car change while the port was lost was never delivered, and the
          * dash may have rebooted: send the car's skin again on the next frame. */
         m_car_skins->Reset();
+        /* The dash may be another one, or run another firmware now. */
+        AskDashInfo();
     } else {
         m_ticks_until_reopen = kSerialReopenTicks;
+    }
+}
+
+void ExporterSession::AskDashInfo() {
+    m_dash_reader.Reset();  // a partial line or frame from before is gone
+    m_dash_info.OnPortOpened();
+    Send(MakeGetInfo(), "dash info");
+}
+
+void ExporterSession::PollDash() {
+    if (!m_serial || m_serial_lost) {
+        return;
+    }
+
+    uint8_t buf[kDashReadChunk];
+    for (int i = 0; i < kDashReadsPerTick; i++) {
+        const size_t n = m_serial->read(buf, sizeof(buf));
+        if (n == 0) {
+            break;
+        }
+        for (const DashStreamEvent& event : m_dash_reader.Feed(buf, n)) {
+            if (const auto* line = std::get_if<DashLogLine>(&event)) {
+                m_log(LogLevel::kDash, "dash: " + line->text);
+                continue;
+            }
+            const DashFrame& frame = std::get<DashFrame>(event);
+            if (frame.type != TELEM_PKT_DEVICE_INFO) {
+                continue;  // a type from a newer dash; nothing to do with it here
+            }
+            const auto info = ParseDeviceInfo(frame.payload.data(), frame.payload.size());
+            if (!info) {
+                LogError("dash: DEVICE_INFO too short (" + std::to_string(frame.payload.size()) + " bytes), ignored.");
+            } else if (const auto message = m_dash_info.OnDeviceInfo(*info)) {
+                Log(*message);
+            }
+        }
+    }
+    CheckSerial();  // a failed read closes the port, like a failed write
+
+    if (const auto message = m_dash_info.Tick()) {
+        Log(*message);
     }
 }
 
@@ -275,6 +330,7 @@ bool ExporterSession::Tick() {
     }
 
     RetrySerial();
+    PollDash();
 
     /* Before the telemetry cycle, and whether or not a game is running, so the
      * screen can be switched with no sim open. */
@@ -320,6 +376,7 @@ SessionStatus ExporterSession::Status() const {
     status.serial = !m_serial ? SerialState::kOff : m_serial_lost ? SerialState::kLost : SerialState::kOpen;
     status.port = m_port;
     status.recording = m_recorder != nullptr;
+    status.dash = m_dash_info.Status();
     status.latest = m_telemetry->Latest();
     return status;
 }

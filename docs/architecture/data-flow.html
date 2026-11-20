@@ -597,7 +597,7 @@
 <!-- ================================================================== -->
 <section>
   <h2><span class="num">3</span> Packet Wire Format</h2>
-  <p class="section-sub">Binary protocol over UART &mdash; defined in <code>telemetry_protocol.h</code></p>
+  <p class="section-sub">Binary protocol over UART &mdash; defined in <code>telemetry_protocol.h</code>, version <code>TELEM_PROTOCOL_MAJOR.MINOR</code> (1.0). The same frame in both directions: types below <code>0x20</code> go host &rarr; dash, types from <code>0x20</code> go dash &rarr; host, between the dash's ESP_LOG lines on the same UART0.</p>
 
   <div class="packet">
     <div class="packet-field pf-sync">
@@ -610,10 +610,10 @@
     </div>
     <div class="packet-field pf-len">
       <span class="label">Length (1B)</span>
-      <span class="val">0&ndash;240</span>
+      <span class="val">0&ndash;64</span>
     </div>
     <div class="packet-field pf-pay">
-      <span class="label">Payload (0&ndash;240B)</span>
+      <span class="label">Payload (0&ndash;64B)</span>
       <span class="val">little-endian struct data</span>
     </div>
     <div class="packet-field pf-crc">
@@ -670,6 +670,17 @@
           <li><code>flags</code> &nbsp;uint8 (bitmask)</li>
           <li><code>brake_temp[4]</code> &nbsp;float</li>
           <li><code>tc_cut</code> &nbsp;uint8</li>
+        </ul>
+      </div>
+      <div class="box telem" style="margin-top:.8rem;">
+        <div class="box-title" style="margin-bottom:.3rem;"><code>0x20</code> &nbsp;DEVICE_INFO &nbsp;(dash &rarr; host)</div>
+        <ul>
+          <li>sent at boot and on <code>SYS_CMD_GET_INFO</code> (0x07)</li>
+          <li><code>proto_major</code>, <code>proto_minor</code> &nbsp;uint8</li>
+          <li><code>skin_schema</code> &nbsp;uint8</li>
+          <li><code>layout</code>, <code>running_slot</code> &nbsp;uint8</li>
+          <li><code>flags</code> &nbsp;uint8 (rolled back, pending verify)</li>
+          <li><code>fw_version</code> &nbsp;char[32]</li>
         </ul>
       </div>
     </div>

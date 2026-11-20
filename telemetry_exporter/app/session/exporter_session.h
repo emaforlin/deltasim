@@ -18,9 +18,11 @@
 #include <string>
 
 #include "app/console/console_commands.h"
+#include "app/dash/dash_info.h"
 #include "common/exporter_config.h"
 #include "common/log_sink.h"
 #include "common/normalized_telemetry.h"
+#include "io/serial/dash_stream_reader.h"
 
 class CarSkinSwitcher;
 class IGameProvider;
@@ -47,6 +49,9 @@ struct SessionStatus {
     SerialState serial = SerialState::kOff;
     std::string port;  // device path while open, e.g. \\.\COM3
     bool recording = false;
+    /* "dash: fw <version>, protocol <major>.<minor>" or kDashUnknownText; empty
+     * without a port and while the answer to GET_INFO is awaited (#122). */
+    std::string dash;
     NormalizedTelemetry latest{};
 };
 
@@ -87,9 +92,9 @@ class ExporterSession {
     void Send(const PendingCommand& command, const std::string& source);
 
     /**
-     * @brief Retry a lost port when it is due, poll the key/button bindings
-     *        (sending what they trigger), then run one telemetry cycle:
-     *        poll → pack → send.
+     * @brief Retry a lost port when it is due, read what the dash sent (its log
+     *        lines and DEVICE_INFO), poll the key/button bindings (sending what
+     *        they trigger), then run one telemetry cycle: poll → pack → send.
      * @return true if the sim published a frame this tick.
      */
     bool Tick();
@@ -106,6 +111,11 @@ class ExporterSession {
     void CheckSerial();
     /** Reopen a lost port every kSerialReopenTicks ticks. */
     void RetrySerial();
+    /** The port just opened or reopened: ask the dash who it is (GET_INFO). */
+    void AskDashInfo();
+    /** Drain what the dash sent: log lines to the sink (LogLevel::kDash), DEVICE_INFO
+     *  to m_dash_info. Never recorded. */
+    void PollDash();
 
     LogSink m_log;
     ScreenBindings m_bindings;
@@ -124,6 +134,9 @@ class ExporterSession {
     uint64_t m_frames = 0;
     bool m_serial_lost = false;
     int m_ticks_until_reopen = 0;
+
+    DashStreamReader m_dash_reader;
+    DashInfoTracker m_dash_info;
 };
 
 #endif /* EXPORTER_SESSION_H */

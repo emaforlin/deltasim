@@ -18,6 +18,11 @@ public:
   // owner decides when to reopen() it (the dash was unplugged or rebooted).
   bool write(const uint8_t *data, size_t length);
 
+  // Copies up to `capacity` bytes the driver has already received and returns
+  // at once with their count, 0 when nothing is waiting (#122: the dash's log
+  // lines and DEVICE_INFO frames). A failed read closes the port, like write().
+  size_t read(uint8_t *buffer, size_t capacity);
+
   // Opens the same port with the same settings again, closing it first if it
   // is still open. Keeps the object, so pointers to it stay valid.
   bool reopen();

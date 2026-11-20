@@ -33,6 +33,10 @@ typedef struct {
 	void (*set_backlight)(void *user, bool on);
 	/** REBOOT. Need not return. NULL: logged and ignored. */
 	void (*reboot)(void *user);
+	/** GET_INFO: send one TELEM_PKT_DEVICE_INFO frame to the host (see
+	 *  dash_app_fill_device_info()). NULL: logged and ignored; the
+	 *  simulation has no host link. */
+	void (*send_device_info)(void *user);
 	/** SET_SKIN / RELOAD_SKIN: the staged skin is valid and is not the one on
 	 *  screen, and the old skin is about to be torn down. */
 	void (*before_commit)(void *user);
@@ -123,6 +127,19 @@ void dash_app_boot_finish(dash_app_t *app);
  * commands this build does not.
  */
 void dash_app_dispatch(dash_app_t *app, const telemetry_command_t *cmd);
+
+/**
+ * @brief Fill a DEVICE_INFO payload: the protocol and skin schema versions
+ *        this build speaks, plus what only the platform knows.
+ *
+ * @param fw_version   Copied NUL-padded, truncated to
+ *                     TELEM_DEVINFO_FW_VERSION_LEN - 1 characters; NULL is "".
+ * @param layout       Partition layout (TELEM_DEVINFO_LAYOUT_*).
+ * @param running_slot 0 = ota_0, 1 = ota_1.
+ * @param flags        TELEM_DEVINFO_FLAG_* bits.
+ */
+void dash_app_fill_device_info(telemetry_device_info_t *out, const char *fw_version, uint8_t layout,
+							   uint8_t running_slot, uint8_t flags);
 
 #ifdef __cplusplus
 }

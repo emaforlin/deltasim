@@ -76,6 +76,17 @@ void test_sink_adds(void) {
     TEST_ASSERT_EQUAL_STRING("Lost serial port", log.Since(0).at(0).text.c_str());
 }
 
+/* #122: the dash's own log lines are the CLI's; the GUI's pane keeps none. */
+void test_dash_lines_are_not_kept(void) {
+    LogBuffer log;
+    log.Add(LogLevel::kDash, "dash: I (100) MAIN: hello");
+    TEST_ASSERT_EQUAL_UINT64(0, log.LastSeq());
+    TEST_ASSERT_EQUAL_size_t(0, log.Since(0).size());
+
+    log.Sink()(LogLevel::kInfo, "dash: fw 1.0.0, protocol 1.0");  // the exporter's own line stays
+    TEST_ASSERT_EQUAL_size_t(1, log.Since(0).size());
+}
+
 /* The worker and the GUI at once: every line lands exactly once. */
 void test_concurrent_writers(void) {
     constexpr int kThreads = 4;
@@ -109,6 +120,7 @@ int main(void) {
     RUN_TEST(test_multi_line_message_becomes_lines);
     RUN_TEST(test_capacity_drops_the_oldest);
     RUN_TEST(test_sink_adds);
+    RUN_TEST(test_dash_lines_are_not_kept);
     RUN_TEST(test_concurrent_writers);
     return UNITY_END();
 }

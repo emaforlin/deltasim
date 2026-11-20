@@ -145,6 +145,12 @@ add_host_test(test_led_strip_render_release render_engine/test_led_strip_render.
 dash_app_add_library(dash_app_faked)
 add_host_test(test_dash_app dash_app/test_dash_app.c dash_app_faked)
 
+# protocol: the shared frame builder, the version and the DEVICE_INFO layout.
+# The C test feeds built frames to the firmware's consumer; the C++ one checks
+# the header as the exporter compiles it.
+add_host_test(test_telemetry_frame     protocol/test_telemetry_frame.c         SimRacing::Protocol SimRacing::Telemetry)
+add_host_test(test_telemetry_frame_cpp protocol/test_telemetry_frame_cpp.cpp   SimRacing::Protocol)
+
 # telemetry
 add_host_test(test_telemetry_consumer telemetry/test_telemetry_consumer.c SimRacing::Telemetry)
 
@@ -164,6 +170,11 @@ add_host_test(test_telemetry_packer exporter/test_telemetry_packer.cpp telemetry
 # telemetry_exporter: .trec recordings. Written by the exporter's Recorder, read
 # back with the reader tools/telemetry_replay uses (libs/protocol/trec_format.h).
 add_host_test(test_trec_format exporter/test_trec_format.cpp recorder)
+
+# telemetry_exporter: what the dash sends back (#122) — its log lines and its
+# frames, split apart on one serial stream.
+add_host_test(test_dash_stream_reader exporter/test_dash_stream_reader.cpp dash_stream_reader)
+add_host_test(test_dash_info          exporter/test_dash_info.cpp          dash_info)
 
 # telemetry_exporter: stdin console. The tests pack what it parses and feed that
 # to the firmware's consumer: console line in, dash command out.

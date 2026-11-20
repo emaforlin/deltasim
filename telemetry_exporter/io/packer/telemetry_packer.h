@@ -26,6 +26,10 @@ telemetry_session_id_t CurateSessionId(const NormalizedTelemetry& t);
 
 /**
  * @brief Frame an arbitrary payload into a serial telemetry packet.
+ *
+ * Wraps telemetry_frame_build() (libs/protocol). @p out_buf holds
+ * TELEMETRY_MAX_FRAME_SIZE bytes. Returns false, and leaves @p out_len alone,
+ * when @p payload_len is over TELEMETRY_MAX_PAYLOAD.
  */
 bool PackPacket(telemetry_packet_type_t type, const void* payload, uint8_t payload_len, uint8_t* out_buf,
                 size_t* out_len);
