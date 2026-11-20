@@ -332,6 +332,212 @@ void test_frames_after_done_are_ignored(void) {
 	TEST_ASSERT_EQUAL(FW_UPDATE_DONE, fw_update_state(&s_u));
 }
 
+/* ── Aborts ───────────────────────────────────────────────────────────── */
+
+/* The last frame is RESULT(status, err), the state is ABORT with that status,
+ * and the new image was never made the boot one. */
+static void assert_aborted(xfer_status_t status, esp_err_t err, int abort_calls) {
+	TEST_ASSERT_EQUAL(FW_UPDATE_ABORT, fw_update_state(&s_u));
+	TEST_ASSERT_EQUAL(status, fw_update_status(&s_u));
+	telemetry_xfer_result_t r = sent_result(s_sent_count - 1);
+	TEST_ASSERT_EQUAL_UINT8(status, r.status);
+	TEST_ASSERT_EQUAL_INT32(err, r.err);
+	TEST_ASSERT_EQUAL_INT_MESSAGE(0, s_sink.set_boot_calls, "set_boot on an abort path");
+	TEST_ASSERT_EQUAL_INT(abort_calls, s_sink.abort_calls);
+}
+
+void test_sha256_mismatch_aborts(void) {
+	const uint32_t size = TELEM_XFER_BLOCK_SIZE + 10;
+	fw_update_start(&s_u, 0);
+	send_begin(TELEM_XFER_KIND_FIRMWARE, size, 0); /* sha256 of the original */
+	s_image[100] ^= 0x01;						   /* one byte corrupted on the way */
+	send_range(0, size, 0);
+	send_end(0);
+	TEST_ASSERT_EQUAL_INT(1, s_sink.end_calls);
+	assert_aborted(XFER_ERR_SHA256, ESP_OK, 1);
+}
+
+void test_short_end_aborts(void) {
+	fw_update_start(&s_u, 0);
+	send_begin(TELEM_XFER_KIND_FIRMWARE, 2 * TELEM_XFER_BLOCK_SIZE, 0);
+	send_range(0, TELEM_XFER_BLOCK_SIZE + 60, 0);
+	send_end(0);
+	TEST_ASSERT_EQUAL_INT(0, s_sink.end_calls);
+	assert_aborted(XFER_ERR_SHORT, ESP_OK, 1);
+}
+
+void test_image_larger_than_the_slot_aborts_without_opening_it(void) {
+	fw_update_start(&s_u, 0);
+	send_begin(TELEM_XFER_KIND_FIRMWARE, CAPACITY + 1, 0);
+	TEST_ASSERT_EQUAL_INT(0, s_sink.begin_calls);
+	assert_aborted(XFER_ERR_TOO_LARGE, ESP_OK, 0);
+}
+
+void test_new_begin_mid_transfer_aborts(void) {
+	fw_update_start(&s_u, 0);
+	send_begin(TELEM_XFER_KIND_FIRMWARE, 2 * TELEM_XFER_BLOCK_SIZE, 0);
+	send_range(0, 600, 0);
+	send_begin(TELEM_XFER_KIND_FIRMWARE, 2 * TELEM_XFER_BLOCK_SIZE, 0);
+	TEST_ASSERT_EQUAL_INT(1, s_sink.begin_calls); /* not reopened */
+	assert_aborted(XFER_ERR_RESTARTED, ESP_OK, 1);
+}
+
+void test_host_abort_aborts(void) {
+	fw_update_start(&s_u, 0);
+	send_begin(TELEM_XFER_KIND_FIRMWARE, 2 * TELEM_XFER_BLOCK_SIZE, 0);
+	send_range(0, TELEM_XFER_BLOCK_SIZE, 0);
+	fw_update_on_frame(&s_u, TELEM_PKT_XFER_ABORT, NULL, 0, 0);
+	assert_aborted(XFER_ERR_ABORTED, ESP_OK, 1);
+}
+
+void test_host_abort_before_begin_opens_nothing(void) {
+	fw_update_start(&s_u, 0);
+	fw_update_on_frame(&s_u, TELEM_PKT_XFER_ABORT, NULL, 0, 0);
+	assert_aborted(XFER_ERR_ABORTED, ESP_OK, 0);
+}
+
+void test_three_seconds_of_silence_while_receiving_aborts(void) {
+	fw_update_start(&s_u, 0);
+	send_begin(TELEM_XFER_KIND_FIRMWARE, 2 * TELEM_XFER_BLOCK_SIZE, 500);
+	send_range(0, 600, 1000); /* the last frame, at 1000 ms */
+
+	fw_update_tick(&s_u, 1000 + TELEM_XFER_TIMEOUT_MS - 1);
+	TEST_ASSERT_EQUAL(FW_UPDATE_RECEIVING, fw_update_state(&s_u));
+	fw_update_tick(&s_u, 1000 + TELEM_XFER_TIMEOUT_MS);
+	assert_aborted(XFER_ERR_TIMEOUT, ESP_OK, 1);
+}
+
+void test_three_seconds_without_begin_aborts(void) {
+	fw_update_start(&s_u, 2000);
+	fw_update_tick(&s_u, 2000 + TELEM_XFER_TIMEOUT_MS - 1);
+	TEST_ASSERT_EQUAL(FW_UPDATE_PREPARE, fw_update_state(&s_u));
+	fw_update_tick(&s_u, 2000 + TELEM_XFER_TIMEOUT_MS);
+	assert_aborted(XFER_ERR_TIMEOUT, ESP_OK, 0);
+}
+
+void test_tick_survives_a_clock_wrap(void) {
+	const uint32_t t0 = 0xFFFFFF00u;
+	fw_update_start(&s_u, t0);
+	fw_update_tick(&s_u, t0 + 1000); /* wrapped past 0 */
+	TEST_ASSERT_EQUAL(FW_UPDATE_PREPARE, fw_update_state(&s_u));
+	fw_update_tick(&s_u, t0 + TELEM_XFER_TIMEOUT_MS);
+	TEST_ASSERT_EQUAL(FW_UPDATE_ABORT, fw_update_state(&s_u));
+}
+
+void test_unknown_kind_is_a_protocol_error(void) {
+	fw_update_start(&s_u, 0);
+	send_begin(2, 100, 0); /* reserved: skin bundle */
+	TEST_ASSERT_EQUAL_INT(0, s_sink.begin_calls);
+	assert_aborted(XFER_ERR_PROTOCOL, ESP_OK, 0);
+}
+
+void test_zero_size_is_a_protocol_error(void) {
+	fw_update_start(&s_u, 0);
+	send_begin(TELEM_XFER_KIND_FIRMWARE, 0, 0);
+	TEST_ASSERT_EQUAL_INT(0, s_sink.begin_calls);
+	assert_aborted(XFER_ERR_PROTOCOL, ESP_OK, 0);
+}
+
+void test_short_begin_payload_is_a_protocol_error(void) {
+	fw_update_start(&s_u, 0);
+	const uint8_t b[5] = {TELEM_XFER_KIND_FIRMWARE, 100, 0, 0, 0};
+	fw_update_on_frame(&s_u, TELEM_PKT_XFER_BEGIN, b, sizeof b, 0);
+	assert_aborted(XFER_ERR_PROTOCOL, ESP_OK, 0);
+}
+
+void test_data_without_bytes_is_a_protocol_error(void) {
+	fw_update_start(&s_u, 0);
+	send_begin(TELEM_XFER_KIND_FIRMWARE, 100, 0);
+	const uint32_t offset = 0;
+	fw_update_on_frame(&s_u, TELEM_PKT_XFER_DATA, (const uint8_t *)&offset, sizeof offset, 0);
+	assert_aborted(XFER_ERR_PROTOCOL, ESP_OK, 1);
+}
+
+void test_data_past_the_size_is_a_protocol_error(void) {
+	fw_update_start(&s_u, 0);
+	send_begin(TELEM_XFER_KIND_FIRMWARE, 100, 0);
+	send_data(60, 60, 0); /* gap: ACK(0), not an error */
+	TEST_ASSERT_EQUAL(FW_UPDATE_RECEIVING, fw_update_state(&s_u));
+	send_data(0, 60, 0);
+	send_data(60, 60, 0); /* 60..120 runs past 100 */
+	TEST_ASSERT_EQUAL_INT(0, s_sink.write_calls);
+	assert_aborted(XFER_ERR_PROTOCOL, ESP_OK, 1);
+}
+
+void test_data_before_begin_is_a_protocol_error(void) {
+	fw_update_start(&s_u, 0);
+	send_data(0, 60, 0);
+	assert_aborted(XFER_ERR_PROTOCOL, ESP_OK, 0);
+}
+
+void test_end_before_begin_is_a_protocol_error(void) {
+	fw_update_start(&s_u, 0);
+	send_end(0);
+	assert_aborted(XFER_ERR_PROTOCOL, ESP_OK, 0);
+}
+
+void test_begin_failure_is_a_flash_error(void) {
+	s_sink.begin_err = ESP_ERR_NOT_FOUND;
+	fw_update_start(&s_u, 0);
+	send_begin(TELEM_XFER_KIND_FIRMWARE, 100, 0);
+	assert_aborted(XFER_ERR_FLASH, ESP_ERR_NOT_FOUND, 0);
+}
+
+void test_write_failure_is_a_flash_error(void) {
+	fw_update_start(&s_u, 0);
+	send_begin(TELEM_XFER_KIND_FIRMWARE, 2 * TELEM_XFER_BLOCK_SIZE, 0);
+	s_sink.write_err = ESP_ERR_INVALID_SIZE;
+	send_range(0, 2 * TELEM_XFER_BLOCK_SIZE, 0);
+	TEST_ASSERT_EQUAL_INT(1, s_sink.write_calls); /* nothing after the failure */
+	assert_aborted(XFER_ERR_FLASH, ESP_ERR_INVALID_SIZE, 1);
+}
+
+void test_end_rejecting_the_image_is_an_image_error(void) {
+	/* esp_ota_end() on a bad header or a signature from another key. */
+	s_sink.end_err = ESP_FAIL;
+	fw_update_start(&s_u, 0);
+	send_begin(TELEM_XFER_KIND_FIRMWARE, 100, 0);
+	send_range(0, 100, 0);
+	send_end(0);
+	assert_aborted(XFER_ERR_IMAGE, ESP_FAIL, 1);
+}
+
+void test_set_boot_failure_is_a_flash_error(void) {
+	s_sink.set_boot_err = ESP_ERR_INVALID_STATE;
+	fw_update_start(&s_u, 0);
+	send_begin(TELEM_XFER_KIND_FIRMWARE, 100, 0);
+	send_range(0, 100, 0);
+	send_end(0);
+	TEST_ASSERT_EQUAL(FW_UPDATE_ABORT, fw_update_state(&s_u));
+	TEST_ASSERT_EQUAL_UINT8(XFER_ERR_FLASH, sent_result(s_sent_count - 1).status);
+	TEST_ASSERT_EQUAL_INT32(ESP_ERR_INVALID_STATE, sent_result(s_sent_count - 1).err);
+	TEST_ASSERT_EQUAL_INT(1, s_sink.abort_calls);
+}
+
+void test_frames_after_an_abort_are_ignored(void) {
+	fw_update_start(&s_u, 0);
+	fw_update_on_frame(&s_u, TELEM_PKT_XFER_ABORT, NULL, 0, 0);
+	const int sent = s_sent_count;
+	send_begin(TELEM_XFER_KIND_FIRMWARE, 100, 0);
+	fw_update_on_frame(&s_u, TELEM_PKT_XFER_ABORT, NULL, 0, 0);
+	fw_update_tick(&s_u, 100000);
+	TEST_ASSERT_EQUAL_INT(sent, s_sent_count);
+	TEST_ASSERT_EQUAL_INT(0, s_sink.begin_calls);
+}
+
+void test_start_after_an_abort_begins_again(void) {
+	fw_update_start(&s_u, 0);
+	send_begin(TELEM_XFER_KIND_FIRMWARE, 100, 0);
+	fw_update_on_frame(&s_u, TELEM_PKT_XFER_ABORT, NULL, 0, 0);
+
+	fw_update_start(&s_u, 10);
+	send_begin(TELEM_XFER_KIND_FIRMWARE, 100, 10);
+	send_range(0, 100, 10);
+	send_end(10);
+	TEST_ASSERT_EQUAL(FW_UPDATE_DONE, fw_update_state(&s_u));
+	TEST_ASSERT_EQUAL_HEX8_ARRAY(s_image, s_sink.slot, 100);
+}
+
 int main(void) {
 	UNITY_BEGIN();
 	RUN_TEST(test_init_is_idle_and_sends_nothing);
@@ -344,5 +550,27 @@ int main(void) {
 	RUN_TEST(test_out_of_order_chunk_is_dropped_and_acks_the_expected_offset_once);
 	RUN_TEST(test_a_second_gap_acks_again);
 	RUN_TEST(test_frames_after_done_are_ignored);
+	RUN_TEST(test_sha256_mismatch_aborts);
+	RUN_TEST(test_short_end_aborts);
+	RUN_TEST(test_image_larger_than_the_slot_aborts_without_opening_it);
+	RUN_TEST(test_new_begin_mid_transfer_aborts);
+	RUN_TEST(test_host_abort_aborts);
+	RUN_TEST(test_host_abort_before_begin_opens_nothing);
+	RUN_TEST(test_three_seconds_of_silence_while_receiving_aborts);
+	RUN_TEST(test_three_seconds_without_begin_aborts);
+	RUN_TEST(test_tick_survives_a_clock_wrap);
+	RUN_TEST(test_unknown_kind_is_a_protocol_error);
+	RUN_TEST(test_zero_size_is_a_protocol_error);
+	RUN_TEST(test_short_begin_payload_is_a_protocol_error);
+	RUN_TEST(test_data_without_bytes_is_a_protocol_error);
+	RUN_TEST(test_data_past_the_size_is_a_protocol_error);
+	RUN_TEST(test_data_before_begin_is_a_protocol_error);
+	RUN_TEST(test_end_before_begin_is_a_protocol_error);
+	RUN_TEST(test_begin_failure_is_a_flash_error);
+	RUN_TEST(test_write_failure_is_a_flash_error);
+	RUN_TEST(test_end_rejecting_the_image_is_an_image_error);
+	RUN_TEST(test_set_boot_failure_is_a_flash_error);
+	RUN_TEST(test_frames_after_an_abort_are_ignored);
+	RUN_TEST(test_start_after_an_abort_begins_again);
 	return UNITY_END();
 }
