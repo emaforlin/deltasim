@@ -81,6 +81,10 @@ typedef struct {
 	uint32_t commands_dropped;	 /**< Rejected because the queue was full    */
 	uint32_t commands_duplicate; /**< Dropped as a repeat of (cmd, seq)      */
 	uint32_t commands_unknown;	 /**< Accepted, but the opcode is unknown    */
+
+	/* Bulk transfer stats (#124) */
+	uint32_t xfer_queued;  /**< XFER frames accepted into the ring      */
+	uint32_t xfer_dropped; /**< XFER frames rejected: the ring was full */
 } telemetry_snapshot_t;
 
 /* ── System command queue ──────────────────────────────────────────────
@@ -93,6 +97,22 @@ typedef struct {
 
 #define TELEM_CMD_QUEUE_DEPTH 8	   /* 8 × 43 B = 344 B, statically allocated */
 #define TELEM_CMD_DEDUPE_HISTORY 4 /* accepted (cmd, seq) pairs remembered */
+
+/* ── Bulk transfer queue (#124) ────────────────────────────────────────
+ * TELEM_PKT_XFER_BEGIN/DATA/END/ABORT frames, queued raw for the update task
+ * and never interpreted here: writing flash on the byte-fed parser path would
+ * stall the UART task, and a repeated or out-of-order offset is
+ * libs/fw_update's call. No dedupe, unlike commands. A full ring drops the
+ * newest frame; the transfer's ACK then shows the host where to resume.   */
+
+#define TELEM_XFER_QUEUE_DEPTH 32 /* 32 × 66 B ≈ 2.1 KB, statically allocated */
+
+/* Queue element: decoded, never transmitted. */
+typedef struct {
+	uint8_t type; /* TELEM_PKT_XFER_* */
+	uint8_t len;  /* payload bytes, 0..TELEMETRY_MAX_PAYLOAD */
+	uint8_t payload[TELEMETRY_MAX_PAYLOAD];
+} telemetry_xfer_frame_t;
 
 /* ── Public API ───────────────────────────────────────────────────────── */
 
@@ -178,6 +198,19 @@ bool telemetry_consumer_get_tyres(telemetry_tyres_t *out);
  * that owns the UI, since every action a command triggers is an LVGL call.
  */
 bool telemetry_consumer_take_command(telemetry_command_t *out);
+
+/**
+ * @brief  Dequeue the oldest pending XFER frame (FIFO order).
+ * @param  out  Destination. Untouched when the ring is empty.
+ * @return true if a frame was dequeued, false if the ring is empty or
+ *         @p out is NULL.
+ *
+ * Drained by the firmware's update task while the dash is in update mode.
+ */
+bool telemetry_consumer_take_xfer(telemetry_xfer_frame_t *out);
+
+/** @brief Drop every queued XFER frame: stale ones from before update mode. */
+void telemetry_consumer_clear_xfer(void);
 
 #ifdef __cplusplus
 }
