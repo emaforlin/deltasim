@@ -155,6 +155,7 @@ add_host_test(test_xfer_protocol       protocol/test_xfer_protocol.c           S
 
 # telemetry
 add_host_test(test_telemetry_consumer telemetry/test_telemetry_consumer.c SimRacing::Telemetry)
+add_host_test(test_telemetry_xfer_queue telemetry/test_telemetry_xfer_queue.c SimRacing::Telemetry)
 
 # telemetry_exporter: iRacing provider
 add_host_test(test_iracing_yaml     exporter/test_iracing_yaml.cpp     iracing_provider_stubbed)
