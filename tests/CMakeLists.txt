@@ -157,6 +157,9 @@ add_host_test(test_xfer_protocol       protocol/test_xfer_protocol.c           S
 add_host_test(test_telemetry_consumer telemetry/test_telemetry_consumer.c SimRacing::Telemetry)
 add_host_test(test_telemetry_xfer_queue telemetry/test_telemetry_xfer_queue.c SimRacing::Telemetry)
 
+# fw_update: the bulk-transfer state machine over a RAM fake sink, and its SHA-256 (#124).
+add_host_test(test_xfer_sha256 fw_update/test_xfer_sha256.c SimRacing::FwUpdateCore)
+
 # telemetry_exporter: iRacing provider
 add_host_test(test_iracing_yaml     exporter/test_iracing_yaml.cpp     iracing_provider_stubbed)
 add_host_test(test_iracing_provider exporter/test_iracing_provider.cpp iracing_provider_stubbed)
