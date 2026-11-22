@@ -18,8 +18,11 @@
  *
  * Packets, host -> dash: POWERTRAIN 0x01, SESSION 0x02, ELECTRONICS 0x03,
  * TYRES 0x04, SESSION_ID 0x05, SYSTEM 0x10 (a system command, see
- * system_cmd_ops_t; GET_INFO 0x07 asks for DEVICE_INFO), HEARTBEAT 0xFE.
- * Packets, dash -> host: DEVICE_INFO 0x20. Every type at or above
+ * system_cmd_ops_t; GET_INFO 0x07 asks for DEVICE_INFO, ENTER_UPDATE 0x08
+ * starts update mode), XFER_BEGIN 0x11, XFER_DATA 0x12, XFER_END 0x13,
+ * XFER_ABORT 0x14 (the bulk transfer, docs/architecture/firmware-update.md),
+ * HEARTBEAT 0xFE.
+ * Packets, dash -> host: DEVICE_INFO 0x20, XFER_ACK 0x21, XFER_RESULT 0x22. Every type at or above
  * TELEM_PKT_DASH_TO_HOST_MIN (0x20) travels from the dash to the host. On the
  * wire from the dash, frames sit between the dash's text log lines.
  *
@@ -47,6 +50,8 @@ extern "C" {
 
 #define TELEM_PROTOCOL_MAJOR 1 /* anything that is not a minor change */
 #define TELEM_PROTOCOL_MINOR 0 /* a field appended to a payload, or a new packet type */
+/* The XFER packets (#124) do not bump MINOR yet: that waits for the exporter's
+ * update pipeline (#125), so that 1.1 means "this dash can be updated". */
 
 /* ── Framing constants ────────────────────────────────────────────────── */
 
@@ -67,10 +72,16 @@ typedef enum {
 	TELEM_PKT_TYRES = 0x04,		  /**< Tyre pressures, temps, compounds */
 	TELEM_PKT_SESSION_ID = 0x05,  /**< Track name, car model */
 	TELEM_PKT_SYSTEM = 0x10,	  /**< System control packet */
+	TELEM_PKT_XFER_BEGIN = 0x11,  /**< telemetry_xfer_begin_t */
+	TELEM_PKT_XFER_DATA = 0x12,	  /**< telemetry_xfer_data_t, 1..TELEM_XFER_DATA_MAX data bytes */
+	TELEM_PKT_XFER_END = 0x13,	  /**< No payload */
+	TELEM_PKT_XFER_ABORT = 0x14,  /**< No payload */
 	TELEM_PKT_HEARTBEAT = 0xFE,	  /**< Keep-alive, zero-length payload */
 
 	/* Dash -> host: every type from TELEM_PKT_DASH_TO_HOST_MIN up. */
 	TELEM_PKT_DEVICE_INFO = 0x20, /**< At boot and on SYS_CMD_GET_INFO */
+	TELEM_PKT_XFER_ACK = 0x21,	  /**< telemetry_xfer_ack_t */
+	TELEM_PKT_XFER_RESULT = 0x22, /**< telemetry_xfer_result_t */
 } telemetry_packet_type_t;
 
 #define TELEM_PKT_DASH_TO_HOST_MIN 0x20 /* types >= this travel from the dash to the host */
@@ -182,6 +193,7 @@ typedef enum {
 	SYS_CMD_SET_BACKLIGHT = 0x05, /* u8  0..100 percent        */
 	SYS_CMD_DEBUG_OVERLAY = 0x06, /* u8  0=hide 1=show 2=toggle*/
 	SYS_CMD_GET_INFO = 0x07,	  /* no args: the dash answers with DEVICE_INFO */
+	SYS_CMD_ENTER_UPDATE = 0x08,  /* u32 baud for the transfer, 0 = stay at 115200 */
 	SYS_CMD_REBOOT = 0x7F,
 } system_cmd_ops_t;
 
@@ -217,6 +229,57 @@ typedef struct __attribute__((packed)) {
 	char fw_version[TELEM_DEVINFO_FW_VERSION_LEN]; /**< esp_app_desc_t.version, NUL-padded */
 	/* New fields go here, at the end: a minor version bump. */
 } telemetry_device_info_t;
+
+/* ── Payloads: bulk transfer (TELEM_PKT_XFER_*) ──────────────────────────
+ * One object (a firmware image today, a skin bundle later: a new kind)
+ * travels as DATA chunks at increasing offsets. The dash writes it in
+ * TELEM_XFER_BLOCK_SIZE blocks and acknowledges each one; the host keeps at
+ * most TELEM_XFER_WINDOW_BLOCKS blocks unacknowledged. Sequence, states and
+ * the ACK rules: docs/architecture/firmware-update.md.                     */
+
+#define TELEM_XFER_KIND_FIRMWARE 1 /* other kinds reserved (skin bundle) */
+#define TELEM_XFER_BLOCK_SIZE 4096 /* bytes per write and per ACK */
+#define TELEM_XFER_WINDOW_BLOCKS 2 /* blocks the host may send unacknowledged */
+#define TELEM_XFER_TIMEOUT_MS 3000 /* the dash aborts after this long without an XFER frame */
+#define TELEM_XFER_DATA_HEADER 4   /* the u32 offset */
+#define TELEM_XFER_DATA_MAX (TELEMETRY_MAX_PAYLOAD - TELEM_XFER_DATA_HEADER)
+#define TELEM_XFER_VERSION_LEN 16
+
+typedef struct __attribute__((packed)) {
+	uint8_t kind;						  /**< TELEM_XFER_KIND_* */
+	uint32_t size;						  /**< Total bytes; at most the receiver's capacity */
+	uint8_t sha256[32];					  /**< SHA-256 of all size bytes */
+	char version[TELEM_XFER_VERSION_LEN]; /**< NUL-padded, for the log */
+} telemetry_xfer_begin_t;
+
+typedef struct __attribute__((packed)) {
+	uint32_t offset;				   /**< Byte offset of data[0] in the object */
+	uint8_t data[TELEM_XFER_DATA_MAX]; /**< LENGTH - TELEM_XFER_DATA_HEADER bytes are used */
+} telemetry_xfer_data_t;
+
+typedef struct __attribute__((packed)) {
+	uint32_t next_offset; /**< The next offset the dash expects */
+	uint32_t block_crc32; /**< telemetry_crc32() of the block just written; 0 in the ACK to BEGIN */
+} telemetry_xfer_ack_t;
+
+typedef enum {
+	XFER_OK = 0,			/**< Installed; the dash reboots into it */
+	XFER_READY = 1,			/**< Update mode entered (the answer to SYS_CMD_ENTER_UPDATE) */
+	XFER_ERR_SHA256 = 2,	/**< The received bytes do not hash to BEGIN's sha256 */
+	XFER_ERR_SHORT = 3,		/**< END before size bytes arrived */
+	XFER_ERR_TOO_LARGE = 4, /**< size is over the receiver's capacity */
+	XFER_ERR_RESTARTED = 5, /**< A new BEGIN mid-transfer */
+	XFER_ERR_ABORTED = 6,	/**< The host sent ABORT */
+	XFER_ERR_TIMEOUT = 7,	/**< TELEM_XFER_TIMEOUT_MS without an XFER frame */
+	XFER_ERR_FLASH = 8,		/**< Opening, writing or activating the object failed; err says why */
+	XFER_ERR_IMAGE = 9,		/**< The receiver rejected the object (header, signature); err says why */
+	XFER_ERR_PROTOCOL = 10, /**< A malformed request: unknown kind, size 0, short payload, data past size, bad baud */
+} xfer_status_t;
+
+typedef struct __attribute__((packed)) {
+	uint8_t status; /**< xfer_status_t */
+	int32_t err;	/**< esp_err_t behind XFER_ERR_FLASH / XFER_ERR_IMAGE, else 0 */
+} telemetry_xfer_result_t;
 
 #ifdef __cplusplus
 #define TELEMETRY_STATIC_ASSERT(cond, msg) static_assert(cond, msg)
@@ -264,6 +327,10 @@ TELEMETRY_STATIC_ASSERT(sizeof(telemetry_powertrain_t) == 34, "powertrain layout
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_system_command_t) == TELEM_CMD_HEADER_SIZE + TELEM_CMD_MAX_ARGS,
 						"system command header size out of sync with wire struct");
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_device_info_t) == 38, "device info layout changed: append, then update this");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_xfer_begin_t) == 53, "xfer begin layout changed");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_xfer_data_t) == TELEMETRY_MAX_PAYLOAD, "xfer data must fill the payload cap");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_xfer_ack_t) == 8, "xfer ack layout changed");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_xfer_result_t) == 5, "xfer result layout changed");
 
 /* ── Raw packet structure (used internally by parser) ─────────────────── */
 typedef struct {
@@ -294,6 +361,26 @@ static inline uint8_t telemetry_crc8(const uint8_t *data, uint8_t len) {
 		}
 	}
 	return crc;
+}
+
+/* ── CRC-32 ──────────────────────────────────────────────────────────── */
+
+/**
+ * @brief CRC-32/ISO-HDLC (zlib's crc32: reflected poly 0xEDB88320, init and
+ *        xorout 0xFFFFFFFF). What an XFER ACK carries for each block.
+ * @param data  Pointer to byte buffer; may be NULL when @p len is 0.
+ * @param len   Number of bytes.
+ * @return      CRC-32 value; 0 for no bytes.
+ */
+static inline uint32_t telemetry_crc32(const uint8_t *data, size_t len) {
+	uint32_t crc = 0xFFFFFFFFu;
+	for (size_t i = 0; i < len; i++) {
+		crc ^= data[i];
+		for (uint8_t bit = 0; bit < 8; bit++) {
+			crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+		}
+	}
+	return crc ^ 0xFFFFFFFFu;
 }
 
 /* ── Frame builder ───────────────────────────────────────────────────── */

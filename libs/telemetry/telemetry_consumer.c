@@ -82,6 +82,16 @@ typedef struct {
 	uint8_t recent_len; /* 0..HISTORY, saturates          */
 } command_queue_t;
 
+/* ── Bulk transfer queue ──────────────────────────────────────────────
+ * The same ring, for XFER frames: no dedupe, guarded by ctx_mutex too.  */
+
+typedef struct {
+	telemetry_xfer_frame_t buf[TELEM_XFER_QUEUE_DEPTH];
+	uint8_t head;  /* next write slot           */
+	uint8_t tail;  /* next read slot            */
+	uint8_t count; /* 0..TELEM_XFER_QUEUE_DEPTH */
+} xfer_queue_t;
+
 /* ── Internal context ─────────────────────────────────────────────────── */
 
 typedef struct {
@@ -98,6 +108,9 @@ typedef struct {
 
 	/* Pending system commands (events, not state — see header) */
 	command_queue_t commands;
+
+	/* Pending bulk-transfer frames, for the update task */
+	xfer_queue_t xfers;
 } consumer_ctx_t;
 
 static consumer_ctx_t ctx;
@@ -108,6 +121,7 @@ static platform_mutex_t ctx_mutex = NULL;
 static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt);
 static bool copy_payload(void *dst, size_t dst_size, size_t min_len, const telemetry_raw_packet_t *pkt);
 static telemetry_status_t enqueue_command(const telemetry_raw_packet_t *pkt);
+static telemetry_status_t enqueue_xfer(const telemetry_raw_packet_t *pkt);
 
 /* ── Public API ───────────────────────────────────────────────────────── */
 
@@ -325,6 +339,36 @@ bool telemetry_consumer_take_command(telemetry_command_t *out) {
 	return result;
 }
 
+/* ── Bulk transfer queue ──────────────────────────────────────────────── */
+
+bool telemetry_consumer_take_xfer(telemetry_xfer_frame_t *out) {
+	if (out == NULL) {
+		return false;
+	}
+
+	bool result = false;
+	if (MUTEX_LOCK(ctx_mutex)) {
+		xfer_queue_t *q = &ctx.xfers;
+		if (q->count > 0) {
+			memcpy(out, &q->buf[q->tail], sizeof(telemetry_xfer_frame_t));
+			q->tail = (uint8_t)((q->tail + 1) % TELEM_XFER_QUEUE_DEPTH);
+			q->count--;
+			result = true;
+		}
+		MUTEX_UNLOCK(ctx_mutex);
+	}
+	return result;
+}
+
+void telemetry_consumer_clear_xfer(void) {
+	if (MUTEX_LOCK(ctx_mutex)) {
+		ctx.xfers.head = 0;
+		ctx.xfers.tail = 0;
+		ctx.xfers.count = 0;
+		MUTEX_UNLOCK(ctx_mutex);
+	}
+}
+
 /* ── Private: dispatch a validated packet to the correct handler ──────── */
 
 static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
@@ -400,6 +444,15 @@ static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {
 			status = enqueue_command(pkt);
 			break;
 
+		case TELEM_PKT_XFER_BEGIN:
+		case TELEM_PKT_XFER_DATA:
+		case TELEM_PKT_XFER_END:
+		case TELEM_PKT_XFER_ABORT:
+			/* Queued for the update task: writing flash here would stall the
+			 * UART task that feeds this parser. */
+			status = enqueue_xfer(pkt);
+			break;
+
 		default:
 			ctx.snapshot.packets_errors++;
 			status = TELEM_ERR_UNKNOWN_TYPE;
@@ -452,6 +505,7 @@ static bool is_known_command(uint8_t cmd) {
 	case SYS_CMD_SET_BACKLIGHT:
 	case SYS_CMD_DEBUG_OVERLAY:
 	case SYS_CMD_GET_INFO:
+	case SYS_CMD_ENTER_UPDATE:
 	case SYS_CMD_REBOOT:
 		return true;
 	}
@@ -518,5 +572,28 @@ static telemetry_status_t enqueue_command(const telemetry_raw_packet_t *pkt) {
 		q->recent_len++;
 	}
 
+	return TELEM_PACKET_READY;
+}
+
+/* ── Private: enqueue a bulk-transfer frame ───────────────────────────
+ * Called from process_packet() with ctx_mutex already held. Copied raw: the
+ * update task's libs/fw_update validates lengths and offsets. */
+static telemetry_status_t enqueue_xfer(const telemetry_raw_packet_t *pkt) {
+	xfer_queue_t *q = &ctx.xfers;
+	if (q->count >= TELEM_XFER_QUEUE_DEPTH) {
+		/* Drop the newest: the next ACK repeats the expected offset, and the
+		 * host resends from there. */
+		ctx.snapshot.xfer_dropped++;
+		return TELEM_PACKET_READY;
+	}
+
+	telemetry_xfer_frame_t *slot = &q->buf[q->head];
+	slot->type = pkt->type;
+	slot->len = pkt->length;
+	memcpy(slot->payload, pkt->payload, pkt->length);
+
+	q->head = (uint8_t)((q->head + 1) % TELEM_XFER_QUEUE_DEPTH);
+	q->count++;
+	ctx.snapshot.xfer_queued++;
 	return TELEM_PACKET_READY;
 }

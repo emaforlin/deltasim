@@ -150,9 +150,16 @@ add_host_test(test_dash_app dash_app/test_dash_app.c dash_app_faked)
 # the header as the exporter compiles it.
 add_host_test(test_telemetry_frame     protocol/test_telemetry_frame.c         SimRacing::Protocol SimRacing::Telemetry)
 add_host_test(test_telemetry_frame_cpp protocol/test_telemetry_frame_cpp.cpp   SimRacing::Protocol)
+# protocol: the XFER bulk transfer's packets, layouts and CRC-32 (#124).
+add_host_test(test_xfer_protocol       protocol/test_xfer_protocol.c           SimRacing::Protocol SimRacing::Telemetry)
 
 # telemetry
 add_host_test(test_telemetry_consumer telemetry/test_telemetry_consumer.c SimRacing::Telemetry)
+add_host_test(test_telemetry_xfer_queue telemetry/test_telemetry_xfer_queue.c SimRacing::Telemetry)
+
+# fw_update: the bulk-transfer state machine over a RAM fake sink, and its SHA-256 (#124).
+add_host_test(test_xfer_sha256 fw_update/test_xfer_sha256.c SimRacing::FwUpdateCore)
+add_host_test(test_fw_update   fw_update/test_fw_update.c   SimRacing::FwUpdateCore)
 
 # telemetry_exporter: iRacing provider
 add_host_test(test_iracing_yaml     exporter/test_iracing_yaml.cpp     iracing_provider_stubbed)

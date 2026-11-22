@@ -169,6 +169,11 @@ static void hook_send_device_info(void *user) {
 	record("send_device_info");
 }
 
+static void hook_enter_update(void *user, uint32_t baud) {
+	TEST_ASSERT_EQUAL_PTR(&s_hook_user, user);
+	record("enter_update:%lu", (unsigned long)baud);
+}
+
 static void hook_before_commit(void *user) {
 	TEST_ASSERT_EQUAL_PTR(&s_hook_user, user);
 	record("before");
@@ -183,6 +188,7 @@ static const dash_app_hooks_t k_hooks = {
 	.set_backlight = hook_set_backlight,
 	.reboot = hook_reboot,
 	.send_device_info = hook_send_device_info,
+	.enter_update = hook_enter_update,
 	.before_commit = hook_before_commit,
 	.after_commit = hook_after_commit,
 	.user = &s_hook_user,
@@ -892,6 +898,40 @@ static void test_get_info_without_hook_is_ignored(void) {
 	TEST_ASSERT_EQUAL_STRING("", s_log);
 }
 
+/* ── ENTER_UPDATE (#124) ────────────────────────────────────────────────── */
+
+static void test_init_copies_the_enter_update_hook(void) {
+	TEST_ASSERT_EQUAL_PTR(hook_enter_update, s_app.hooks.enter_update);
+	dash_app_init(&s_app, &s_skin, &s_render, ROOT, NULL);
+	TEST_ASSERT_NULL(s_app.hooks.enter_update);
+}
+
+static void test_enter_update_calls_hook_once_with_its_baud(void) {
+	const uint8_t baud[4] = {0x00, 0x10, 0x0E, 0x00}; /* 921600, little-endian */
+	dispatch(SYS_CMD_ENTER_UPDATE, sizeof(baud), baud);
+	TEST_ASSERT_EQUAL_STRING("enter_update:921600", s_log);
+}
+
+static void test_enter_update_zero_baud_means_stay(void) {
+	const uint8_t baud[4] = {0, 0, 0, 0};
+	dispatch(SYS_CMD_ENTER_UPDATE, sizeof(baud), baud);
+	TEST_ASSERT_EQUAL_STRING("enter_update:0", s_log);
+}
+
+static void test_enter_update_too_short_is_dropped(void) {
+	const uint8_t baud[3] = {0x00, 0x10, 0x0E};
+	dispatch(SYS_CMD_ENTER_UPDATE, sizeof(baud), baud);
+	TEST_ASSERT_EQUAL_STRING("", s_log);
+}
+
+/* The simulation: no hook, no update mode, nothing else touched. */
+static void test_enter_update_without_hook_is_ignored(void) {
+	dash_app_init(&s_app, &s_skin, &s_render, ROOT, NULL);
+	const uint8_t baud[4] = {0x00, 0x10, 0x0E, 0x00};
+	dispatch(SYS_CMD_ENTER_UPDATE, sizeof(baud), baud);
+	TEST_ASSERT_EQUAL_STRING("", s_log);
+}
+
 static void test_fill_device_info_versions_and_platform_fields(void) {
 	telemetry_device_info_t info;
 	memset(&info, 0xEE, sizeof info);
@@ -997,6 +1037,11 @@ int main(void) {
 	RUN_TEST(test_get_info_calls_hook);
 	RUN_TEST(test_get_info_ignores_extra_args);
 	RUN_TEST(test_get_info_without_hook_is_ignored);
+	RUN_TEST(test_init_copies_the_enter_update_hook);
+	RUN_TEST(test_enter_update_calls_hook_once_with_its_baud);
+	RUN_TEST(test_enter_update_zero_baud_means_stay);
+	RUN_TEST(test_enter_update_too_short_is_dropped);
+	RUN_TEST(test_enter_update_without_hook_is_ignored);
 	RUN_TEST(test_fill_device_info_versions_and_platform_fields);
 	RUN_TEST(test_fill_device_info_pads_the_version_with_nul);
 	RUN_TEST(test_fill_device_info_truncates_a_long_version);
