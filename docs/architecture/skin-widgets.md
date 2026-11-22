@@ -36,10 +36,12 @@ is in [skin-switch.md](skin-switch.md); how to add a new widget type is in
 
 ### Limits across the skin
 
-- **Bindings:** the render engine holds 64 (`RENDER_MAX_BINDINGS`) for the whole skin, all
+- **Bindings:** the render engine holds 256 (`RENDER_MAX_BINDINGS`) for the whole skin, all
   pages together. Each `label`, `bar`, `indicator` and `led_strip` with a known `binding`
-  takes one. Past 64 the binding is dropped and that widget never updates; only a
-  `RENDER_ENGINE_DEBUG` build logs it.
+  takes one, so even 4 full pages of 64 bound widgets fit; the firmware does not build if
+  the page or widget limits outgrow the table. A binding past the table is dropped, that
+  widget never updates, and the log says `Binding table full (256) — dropped '<key>'`.
+
 - **Assets:** up to 16 distinct font and image files (`SKIN_MAX_ASSETS`), each up to 2 MiB
   (`SKIN_ASSET_MAX_SIZE`). The same path used twice is loaded once.
 
@@ -249,10 +251,10 @@ skin comes back. An `image` without `src` is an empty widget.
 An LVGL v9 binary image: a 12-byte header (magic `0x19`, color format, flags, width, height,
 stride), then the pixels. The dash takes two color formats, uncompressed:
 
-| `cf`   | Format   | Pixel data after the header                                             | The editor writes it for     |
-| ------ | -------- | ----------------------------------------------------------------------- | ---------------------------- |
-| `0x12` | RGB565   | `stride × h` bytes of little-endian RGB565                              | an image with every pixel opaque |
-| `0x14` | RGB565A8 | the same RGB565 plane, then `(stride / 2) × h` bytes of 8-bit alpha     | an image with any transparency |
+| `cf`   | Format   | Pixel data after the header                                         | The editor writes it for         |
+| ------ | -------- | ------------------------------------------------------------------- | -------------------------------- |
+| `0x12` | RGB565   | `stride × h` bytes of little-endian RGB565                          | an image with every pixel opaque |
+| `0x14` | RGB565A8 | the same RGB565 plane, then `(stride / 2) × h` bytes of 8-bit alpha | an image with any transparency   |
 
 In an RGB565A8 image the transparent pixels show what is under the image: the page
 background, a `rect`, an earlier widget.
@@ -263,11 +265,11 @@ The limit is 2 MiB per file (`SKIN_ASSET_MAX_SIZE`). A full-screen 1024×600 RGB
 Any other file is refused at asset load, with an error logged under the `SKIN_ASSETS` tag
 that names the file:
 
-| The file                                                                    | Log                                                          | Error screen                   |
-| --------------------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------ |
-| has a bad magic, is shorter than the header, or has a stride under `2 × w`  | `Invalid image header in '<path>'`                           | `corrupt asset`                |
-| uses another color format: RGB888, ARGB8888, A8, …                          | `Unsupported image color format 0x10 in '<path>' (allowed: …)` | `unsupported image format`   |
-| is compressed (RLE or LZ4: the dash builds neither decoder)                 | `Compressed image '<path>' (flags 0x0008): …`                | `unsupported image format`     |
+| The file                                                                   | Log                                                               | Error screen                   |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------ |
+| has a bad magic, is shorter than the header, or has a stride under `2 × w` | `Invalid image header in '<path>'`                                | `corrupt asset`                |
+| uses another color format: RGB888, ARGB8888, A8, …                         | `Unsupported image color format 0x10 in '<path>' (allowed: …)`    | `unsupported image format`     |
+| is compressed (RLE or LZ4: the dash builds neither decoder)                | `Compressed image '<path>' (flags 0x0008): …`                     | `unsupported image format`     |
 | has less pixel data than its header declares                               | `Truncated image '<path>': … bytes of pixel data, header needs …` | `asset too small or too large` |
 
 An accepted image logs `Loaded image '<src>' <w>x<h> <format> (<bytes> bytes)`.
@@ -483,17 +485,17 @@ writes nothing. Neither the callback nor the tick allocates.
 
 ## Code
 
-| Piece                                           | Where                                                                                                                            |
-| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Descriptor of every widget                      | `skin_widget_desc_t` in `libs/skin_engine/include/skin_types.h`                                                                  |
-| Parsing, defaults and validation                | `parse_widget()`, `parse_led_strip()`, `parse_led_strip_blink()` in `libs/skin_engine/src/skin_parser.c`                         |
-| Color strings                                   | `skin_color_parse()` in `libs/skin_engine/src/skin_color.c`                                                                      |
-| Building the LVGL objects                       | `build_widget()` and `build_*_widget()` in `libs/skin_engine/src/skin_builder.c`                                                 |
-| Binding keys and their text                     | `binding_table[]` and the `fmt_*` formatters in `libs/render_engine/render_formatters.c`                                         |
-| No-value text and the values that trigger it    | `FMT_TEXT_NONE`, `FMT_TIME_NONE` in `render_formatters.h`; `TELEM_*_NONE` in `libs/protocol/telemetry_protocol.h`                |
-| Runtime configs, callbacks, tick                | `bar_thresholds_t`, `indicator_config_t`, `led_strip_config_t`, `render_cb_*()`, `render_engine_tick()` in `libs/render_engine/` |
-| LED strip fill order, colors, blink (LVGL-free) | `libs/render_engine/render_led_strip.c`, `include/render_led_strip.h`                                                            |
-| Asset loading                                   | `load_assets_from_desc()` in `libs/skin_engine/src/skin_engine.c`, `skin_asset_load()` in `libs/skin_engine/src/skin_assets.c`  |
+| Piece                                           | Where                                                                                                                             |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Descriptor of every widget                      | `skin_widget_desc_t` in `libs/skin_engine/include/skin_types.h`                                                                   |
+| Parsing, defaults and validation                | `parse_widget()`, `parse_led_strip()`, `parse_led_strip_blink()` in `libs/skin_engine/src/skin_parser.c`                          |
+| Color strings                                   | `skin_color_parse()` in `libs/skin_engine/src/skin_color.c`                                                                       |
+| Building the LVGL objects                       | `build_widget()` and `build_*_widget()` in `libs/skin_engine/src/skin_builder.c`                                                  |
+| Binding keys and their text                     | `binding_table[]` and the `fmt_*` formatters in `libs/render_engine/render_formatters.c`                                          |
+| No-value text and the values that trigger it    | `FMT_TEXT_NONE`, `FMT_TIME_NONE` in `render_formatters.h`; `TELEM_*_NONE` in `libs/protocol/telemetry_protocol.h`                 |
+| Runtime configs, callbacks, tick                | `bar_thresholds_t`, `indicator_config_t`, `led_strip_config_t`, `render_cb_*()`, `render_engine_tick()` in `libs/render_engine/`  |
+| LED strip fill order, colors, blink (LVGL-free) | `libs/render_engine/render_led_strip.c`, `include/render_led_strip.h`                                                             |
+| Asset loading                                   | `load_assets_from_desc()` in `libs/skin_engine/src/skin_engine.c`, `skin_asset_load()` in `libs/skin_engine/src/skin_assets.c`    |
 | Image file check, allowed color formats         | `skin_image_header_check()`, `k_allowed_image_cf[]` in `libs/skin_engine/src/skin_assets.c`; `SKIN_IMAGE_CF_*` in `skin_assets.h` |
 
 Keep this page in step with that code: the `widget-docs` skill

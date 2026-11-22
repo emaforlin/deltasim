@@ -6,16 +6,16 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if RENDER_ENGINE_DEBUG
 #ifdef ESP_PLATFORM
 #include "esp_log.h"
+#if RENDER_ENGINE_DEBUG
 #include "esp_timer.h"
+#endif
 #else
 #include "esp_compat.h"
 #endif
 
 static const char *TAG = "render_engine";
-#endif
 
 void render_engine_init(render_engine_t *engine) { memset(engine, 0, sizeof(*engine)); }
 
@@ -34,17 +34,16 @@ void render_engine_bind(render_engine_t *engine, render_target_t target, telemet
 	 * so resolve the owner once here instead of walking the tree per update. */
 	b.screen = target ? (render_target_t)lv_obj_get_screen((lv_obj_t *)target) : NULL;
 	b.update_count = 0;
-#else
-	(void)name;
 #endif
 
 	if (engine->count < RENDER_MAX_BINDINGS) {
 		engine->bindings[engine->count] = b;
 		engine->count++;
 	} else {
+		/* Logged in every build: the widget silently never updates otherwise. */
+		ESP_LOGW(TAG, "Binding table full (%d) — dropped '%s'", RENDER_MAX_BINDINGS, name ? name : "?");
 #if RENDER_ENGINE_DEBUG
 		engine->dropped++;
-		ESP_LOGW(TAG, "Binding table full (%d) — dropped '%s'", RENDER_MAX_BINDINGS, name ? name : "?");
 #endif
 	}
 }
@@ -323,15 +322,17 @@ static int apply_groups(render_engine_t *engine, uint32_t dirty) {
 	return updated;
 }
 
-int render_engine_poll_telemetry(render_engine_t *engine) { return apply_groups(engine, telemetry_consumer_take_dirty()); }
+int render_engine_poll_telemetry(render_engine_t *engine) {
+	return apply_groups(engine, telemetry_consumer_take_dirty());
+}
 
 int render_engine_refresh_all(render_engine_t *engine) {
 	/* Deliberately leaves the dirty bits alone: a packet that landed since the
 	 * last poll is still pending for the next one, and taking the bits here
 	 * would only race the parser for no benefit — this call already applies
 	 * the newest snapshot of every group. */
-	return apply_groups(engine, DIRTY_POWERTRAIN | DIRTY_SESSION | DIRTY_ELECTRONICS | DIRTY_TYRES |
-									DIRTY_SESSION_INFO);
+	return apply_groups(engine,
+						DIRTY_POWERTRAIN | DIRTY_SESSION | DIRTY_ELECTRONICS | DIRTY_TYRES | DIRTY_SESSION_INFO);
 }
 
 /* ── Debug instrumentation ──────────────────────────────────────────────── */
