@@ -411,7 +411,11 @@ class Sender:
             raise TransferError("interrupted; ABORT sent") from None
         finally:
             # After OK the dash reboots at 115200; after a failure it goes back to it.
-            self.set_baud(BASE_BAUD)
+            # A port that is gone (cable pulled) has no baud to restore.
+            try:
+                self.set_baud(BASE_BAUD)
+            except (serial.SerialException, OSError):
+                pass
         print("RESULT XFER_OK: the dash reboots into the new image")
         return self.await_device_info()
 
@@ -446,16 +450,25 @@ def main(argv=None):
         sent[args.corrupt_at] ^= 0xFF
         print(f"byte {args.corrupt_at} flipped after the SHA-256")
 
-    sender = Sender(open_port(args.port), args.baud or BASE_BAUD, image, sent, version)
-    if args.baud == 0:
-        sender.baud = BASE_BAUD
+    try:
+        port = open_port(args.port)
+    except (serial.SerialException, OSError) as e:
+        print(f"cannot open {args.port}: {e}", file=sys.stderr)
+        return 1
+    sender = Sender(port, args.baud or BASE_BAUD, image, sent, version)
     try:
         return 0 if sender.run() else 1
     except TransferError as e:
         print(f"\nupdate failed: {e}", file=sys.stderr)
         return 1
+    except (serial.SerialException, OSError) as e:
+        print(f"\nupdate failed: serial port lost ({e})", file=sys.stderr)
+        return 1
     finally:
-        sender.port.close()
+        try:
+            port.close()
+        except (serial.SerialException, OSError):
+            pass
 
 
 if __name__ == "__main__":
