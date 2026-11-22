@@ -11,12 +11,14 @@ exporter's sender is #125.
 | Piece | Where | Job |
 |---|---|---|
 | XFER packets | `libs/protocol/telemetry_protocol.h` | Types, payload structs, the constants below, `telemetry_crc32()`. |
-| XFER ring | `libs/telemetry/telemetry_consumer.h` | The consumer queues XFER frames raw, 32 deep, and never interprets them. |
+| XFER ring | `libs/telemetry/telemetry_consumer.h` | The consumer queues XFER frames raw, 32 deep, and never interprets them. `telemetry_consumer_xfer_space()` says how many still fit. |
 | `fw_update` | `libs/fw_update/include/fw_update.h` | The state machine over injected sinks. It has no clock (time comes in as a parameter), no LVGL and no ESP-IDF API beyond `esp_err_t`. |
 | `xfer_sha256` | `libs/fw_update/include/xfer_sha256.h` | Software SHA-256, the same code on the board and in the host tests. |
 | `ENTER_UPDATE` dispatch | `libs/dash_app/dash_app.c` | Calls `dash_app_hooks_t.enter_update(user, baud)`. A NULL hook logs and ignores it. |
-| Firmware | `fw/main/` | The `enter_update` hook, the update task, the `esp_ota_*` sink, the baud switch and the backlight. Only `fw/main/` calls `esp_ota_*`. |
-| Sender | `tools/xfer_send.py` | pyserial sender for Linux and hardware checks. |
+| Update mode | `fw/main/update_mode.c` | The `esp_ota_*` sink, the update task on Core 0 and the accepted bauds. The only file that calls `esp_ota_begin/write/end/abort`. |
+| UART0 | `fw/main/host_link.c` | `host_link_reconfigure()` (baud and RX buffer, after TX has drained) and `host_link_read()`, which never reads while the driver is reinstalled. |
+| Board glue | `fw/main/main.c` | The `enter_update` hook, parking the render loop with the backlight off and the LVGL lock held, and `uart_task`'s backpressure in update mode. |
+| Sender | `tools/xfer_send.py` | pyserial sender for Linux and hardware checks; see [Sender](#sender-toolsxfer_sendpy). The exporter's is #125. |
 
 ## Packets
 
@@ -74,20 +76,26 @@ sequenceDiagram
 ```
 
 1. **ENTER_UPDATE.** The consumer queues it like any system command. The render loop
-   dispatches it through `dash_app`, under the LVGL lock, so the hook only records the
-   request. The render loop parks after the unlock. `fw_update_start()` sends RESULT
-   `READY` at 115200, then both sides switch to the requested baud. The sender uses
-   921600 by default.
+   dispatches it through `dash_app`, under the LVGL lock, so the hook only checks the
+   baud and records the request. A baud the dash does not switch to gets RESULT
+   `XFER_ERR_PROTOCOL` at once, and the dash keeps rendering. After the unlock the
+   render loop parks and starts the update task, which clears the XFER ring and calls
+   `fw_update_start()`: RESULT `READY` at 115200, then both sides switch to the
+   requested baud. The sender uses 921600 by default.
 2. **BEGIN.** `fw_update` looks up the sink for `kind` and checks `size` against the
    sink's capacity (the slot size). It then calls `begin`, `esp_ota_begin()` on the next
-   update partition, and answers `ACK(0, 0)`.
+   update partition with `OTA_WITH_SEQUENTIAL_WRITES`, and answers `ACK(0, 0)`. Each
+   sector is erased as its block arrives, so that ACK does not wait for a 4 MB erase.
 3. **DATA.** A chunk at the expected offset is appended to the current 4 KB block. When
    the block is full, or the object is complete, `write` (`esp_ota_write()`) runs once
    and the dash sends `ACK(next_offset, CRC-32 of that block)`. A chunk can straddle two
    blocks, because 4096 is not a multiple of 60. The dash handles chunks at other offsets
    as follows:
-   - **Below the expected offset:** a repeat. The dash drops it, sends nothing and changes
-     nothing.
+   - **Below the expected offset:** a repeat. The dash drops it and changes nothing. If
+     the repeat runs over the last acknowledged offset (`next_offset` minus the bytes
+     waiting in the open block), the host is resending a block whose ACK it never got,
+     and the dash sends its current ACK again. Any other repeat sends nothing. Without
+     this, a lost final ACK would stall the host: every resend would be a silent repeat.
    - **Above the expected offset:** a gap. The dash drops it and sends one ACK with the
      expected offset, once per gap. The host resends from there.
    - **Past BEGIN's `size`:** a protocol error.
@@ -145,25 +153,44 @@ Every failure, ABORT or timeout ends in `FW_UPDATE_ABORT` the same way:
 | `TELEM_XFER_BLOCK_SIZE` | 4096 | Bytes per `esp_ota_write()` and per ACK. The last block is shorter. |
 | `TELEM_XFER_WINDOW_BLOCKS` | 2 | Blocks the host may send before the first of them is acknowledged. |
 | `TELEM_XFER_DATA_MAX` | 60 | Data bytes per DATA frame: the 64-byte payload cap minus the offset. |
-| `TELEM_XFER_QUEUE_DEPTH` | 32 | XFER frames the consumer holds. A full ring drops the newest frame and counts it in `xfer_dropped`, and the next ACK shows the host where to resume. |
+| `TELEM_XFER_QUEUE_DEPTH` | 32 | XFER frames the consumer holds. A full ring drops the newest frame and counts it in `xfer_dropped`, and the next ACK shows the host where to resume. In update mode the board does not get there (backpressure, below). |
 
 - **The timeout is checked by `fw_update_tick()`**, which the update task calls between
   frames with the current time in milliseconds. The difference is unsigned, so a clock
   wrap does not trip it.
+- **Backpressure.** The update task drains the ring every millisecond, but a block write
+  holds it for tens of milliseconds, longer than the ring lasts at 921600 baud (32 frames,
+  about 23 ms). In update mode `uart_task` therefore feeds the parser only while
+  `telemetry_consumer_xfer_space()` has room for a whole read (5 frames). Otherwise the
+  bytes wait in the 8 KB driver buffer, which holds the window in flight, and nothing is
+  dropped. It also skips its 5 ms pause between reads, which at 921600 would cap it below
+  the line rate.
+- **The UART ISR runs from IRAM** (`CONFIG_UART_ISR_IN_IRAM` in `fw/sdkconfig.defaults`).
+  A flash erase or write turns the cache off, and an ISR in flash waits until it is
+  back on. The 128-byte hardware FIFO lasts about 1.4 ms at 921600 baud, so without
+  this every block write would lose the bytes in flight before they reach the 8 KB
+  buffer.
 - **Line time.** At 921600 baud a DATA frame carries 60 bytes in 66, about 83 KB/s of image.
   A 750 KB image takes about 9 s of line time, against the 30 s budget. At 115200 the same
   image takes about 70 s.
 
 ## Baud switch
 
-- ENTER_UPDATE carries the baud. 0 keeps 115200.
+- ENTER_UPDATE carries the baud: 0 (stay at 115200), 115200, 230400, 460800 or 921600
+  (`update_mode_accepts()`). Any other value is answered with RESULT `XFER_ERR_PROTOCOL`
+  at 115200, and the dash stays out of update mode.
 - The dash answers RESULT `READY` at 115200 and only then switches. The host switches once
-  it has read `READY`.
-- Entering update mode reinstalls the UART driver with an 8 KB RX buffer, against 512
-  bytes in normal mode, so a window in flight survives while the update task writes a
-  block.
+  it has read `READY`, and waits about 100 ms before BEGIN while the dash reinstalls the
+  driver.
+- Entering update mode reinstalls the UART driver with an 8 KB RX buffer
+  (`HOST_LINK_UPDATE_RX_BUF_SIZE`), against 512 bytes in normal mode, so a window in
+  flight survives while the update task writes a block. `host_link_reconfigure()` takes
+  the RX mutex (so `uart_task` is between reads), then the TX mutex, and waits for the
+  TX FIFO to drain, so `READY` leaves whole at the old rate. Each switch is logged with
+  the baud and the buffer size.
 - After `OK` the dash reboots and comes up at 115200. After an abort it reinstalls the
-  driver at 115200 with the normal buffer before rendering resumes.
+  driver at 115200 with the normal buffer before rendering resumes. If even that fails
+  the dash restarts, since nothing could reach it.
 
 ## Display during an update (firmware)
 
@@ -172,8 +199,9 @@ An erase or a write to flash suspends the cache. XIP from PSRAM is off
 panel tears or desyncs while the flash is busy. The update therefore uses the same
 mitigation as a skin switch ([skin switching](skin-switch.md#display-during-a-switch-firmware)):
 
-- **Rendering is parked** for the whole update mode. The update task runs on Core 0 in
-  its place, and LVGL draws nothing.
+- **Rendering is parked** for the whole update mode: the render task holds the LVGL
+  lock and waits in `update_mode_run()` while the update task runs on Core 0 in its
+  place, so LVGL draws nothing.
 - **The backlight is off** from ENTER_UPDATE until the dash reboots or aborts.
 - **After an abort**, the panel is resynced (`waveshare_rgb_lcd_restart()`) and the
   backlight returns to its previous state. A backlight the host turned off stays off.
@@ -191,12 +219,47 @@ mitigation as a skin switch ([skin switching](skin-switch.md#display-during-a-sw
   Moving a board to a different key takes one cable flash with an image signed by the
   new key.
 - **Key policy.**
-  - **The signing key** is `fw/keys/signing_key.pem`. It is gitignored and never
-    committed.
+  - **The signing key** is `fw/keys/signing_key.pem` (`CONFIG_SECURE_BOOT_SIGNING_KEY`,
+    relative to `fw/`). `.gitignore` covers `fw/keys/`, so it is never committed.
+    `idf.py build` signs `fw.bin` with it, and fails without it.
   - **Each machine generates its own** once:
     `espsecure.py generate_signing_key --version 2 --scheme rsa3072 fw/keys/signing_key.pem`.
-  - **The CI PR build** generates a throwaway key.
+  - **The CI firmware job** generates a throwaway key before `idf.py build`. A board
+    flashed with a PR's `fw-<sha>` artifact therefore only takes updates signed with that
+    run's key; a cable flash moves it back.
   - **Releases** are signed with the production key (#126).
+
+## Sender (`tools/xfer_send.py`)
+
+```bash
+tools/xfer_send.py --port /dev/ttyUSB0 [--baud 921600] [--corrupt-at OFFSET] fw/build/fw.bin
+```
+
+- **The port** opens at 115200 with RTS and DTR low, RTS first, like the exporter's
+  `Serial::open()`: the board's auto-reset circuit holds the chip in reset while RTS is
+  asserted alone. It is not opened exclusively, so a replay can share it.
+- **The image** must start with `0xE9` and fit a 4 MB slot; the version for BEGIN comes
+  from `esp_app_desc_t` (magic `0xABCD5432` at offset 32).
+- **ENTER_UPDATE** goes out 3 times with one seq. No `READY` within 3 s fails.
+- **DATA** chunks are 60 bytes, cut at every block boundary, so a block ends on a chunk
+  and a resend from a block boundary starts on one. At most two blocks go out before the
+  first is acknowledged.
+- **Each ACK** is checked against the CRC-32 of the block it closes (the last block
+  boundary at or below its offset).
+  - A match moves the acknowledged offset forward.
+  - A mismatch, or 1 s without an ACK, resends from the last acknowledged offset.
+  - An ACK that repeats an offset, or stops inside a block, is a gap or the answer to a
+    resend. The sender resends from that offset at once, unless the offset is inside
+    what was in flight at the last rewind: those ACKs come from the rewind's own repeats,
+    and following them would duplicate the rest of the transfer.
+  - Five resends without progress send ABORT and fail.
+- **END** waits up to 10 s for RESULT. After `OK` the sender goes back to 115200 and waits
+  up to 30 s for DEVICE_INFO, asking with GET_INFO every 2 s. It prints `installed
+  <version> on ota_<n>`, or `rolled back to <version>`.
+- **`--corrupt-at`** flips one byte after the SHA-256 is taken, and the expected CRC-32s
+  follow the corrupted bytes, so the dash, not the sender, has to catch it.
+- **Exit status** is 0 only on `XFER_OK`, 1 for a failed transfer, 2 for a file the sender
+  will not send.
 
 ## Simulation
 
@@ -215,6 +278,9 @@ dropped and counted in `xfer_dropped`.
 | Software SHA-256 in the library | mbedTLS / the SHA peripheral | One code path on the board and in the host tests. Hashing 700 KB costs tens of milliseconds against seconds of transfer. |
 | Signed on update, no Secure Boot | Secure Boot V2 with eFuses | No irreversible eFuse burns, and a cable flash keeps working on development boards. |
 | Backlight off, rendering parked | keep rendering during the update | Flash erases and writes suspend the cache the RGB panel needs. |
+| A repeat over the last acknowledged offset re-sends the ACK | every repeat silent | A lost final ACK would otherwise stall the host. Ordinary repeats stay silent, so a resend produces one ACK, not one per chunk. |
+| `uart_task` backpressure in update mode | a deeper XFER ring | The 8 KB the window needs already sits in the driver's RX buffer; a ring that deep would double it. |
+| `OTA_WITH_SEQUENTIAL_WRITES` | erasing the slot in `esp_ota_begin()` | A whole-slot erase before ACK(0) takes seconds, close to the 3 s timeout. |
 
 ## Tests
 
@@ -222,16 +288,24 @@ dropped and counted in `xfer_dropped`.
   - `tests/protocol/test_xfer_protocol.c`: types, payload layouts, status values,
     CRC-32.
   - `tests/telemetry/test_telemetry_xfer_queue.c`: the ring keeps order and copies
-    frames raw, and a full ring drops new frames.
+    frames raw, a full ring drops new frames, and `telemetry_consumer_xfer_space()`
+    counts the free slots.
   - `tests/fw_update/test_xfer_sha256.c`: the FIPS 180-2 vectors and split updates.
   - `tests/fw_update/test_fw_update.c`: the state machine over a RAM fake sink:
     - an in-order image, an ACK per block, repeated and out-of-order chunks;
+    - a repeat over the last acknowledged offset, mid-transfer and at the end, which
+      re-sends the ACK and writes nothing twice;
     - every abort, sink errors and malformed frames, none of which calls `set_boot`.
   - `tests/dash_app/test_dash_app.c`: ENTER_UPDATE calls the hook once with its baud,
     and is ignored without one.
 - Hardware, with `tools/xfer_send.py`:
-  - **A signed image** installs in under 30 s at 921600 while a 60 Hz replay runs. The
-    dash then boots the other slot.
+  - **A signed image** installs in under 30 s at 921600 while a 60 Hz replay runs
+    (`xfer_send.py --port <dev> fw/build/fw.bin`). The dash then boots the other slot,
+    and the sender prints the version and slot from DEVICE_INFO.
   - **Three failures leave the old image as the boot slot**, with the dash back at
-    115200 and rendering within 5 s: a pulled cable, a corrupted byte and an image signed
-    with another key.
+    115200 and rendering within 5 s:
+    - a pulled cable mid-transfer;
+    - a corrupted byte (`--corrupt-at <offset>`), which ends in `XFER_ERR_IMAGE` or
+      `XFER_ERR_SHA256`;
+    - an image signed with another key (build with a second `keys/signing_key.pem`),
+      which ends in `XFER_ERR_IMAGE`.
