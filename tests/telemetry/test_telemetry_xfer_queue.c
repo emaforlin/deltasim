@@ -148,6 +148,24 @@ void test_clear_empties_the_ring(void) {
 	TEST_ASSERT_FALSE(telemetry_consumer_take_xfer(&f));
 }
 
+void test_space_counts_the_free_slots(void) {
+	TEST_ASSERT_EQUAL_UINT32(TELEM_XFER_QUEUE_DEPTH, telemetry_consumer_xfer_space());
+	feed_data(0, 0x55, 4);
+	feed_data(4, 0x55, 4);
+	TEST_ASSERT_EQUAL_UINT32(TELEM_XFER_QUEUE_DEPTH - 2, telemetry_consumer_xfer_space());
+
+	for (uint32_t i = 2; i < TELEM_XFER_QUEUE_DEPTH + 1; i++) {
+		feed_data(i * 4, 0x55, 4); /* the last one is dropped */
+	}
+	TEST_ASSERT_EQUAL_UINT32(0, telemetry_consumer_xfer_space());
+
+	telemetry_xfer_frame_t f;
+	TEST_ASSERT_TRUE(telemetry_consumer_take_xfer(&f));
+	TEST_ASSERT_EQUAL_UINT32(1, telemetry_consumer_xfer_space());
+	telemetry_consumer_clear_xfer();
+	TEST_ASSERT_EQUAL_UINT32(TELEM_XFER_QUEUE_DEPTH, telemetry_consumer_xfer_space());
+}
+
 void test_dash_to_host_xfer_types_are_unknown_here(void) {
 	const telemetry_xfer_ack_t ack = {0, 0};
 	TEST_ASSERT_EQUAL(TELEM_ERR_UNKNOWN_TYPE, feed_frame(TELEM_PKT_XFER_ACK, &ack, sizeof ack));
@@ -174,6 +192,7 @@ int main(void) {
 	RUN_TEST(test_full_ring_drops_the_newest_and_counts_it);
 	RUN_TEST(test_ring_wraps_around);
 	RUN_TEST(test_clear_empties_the_ring);
+	RUN_TEST(test_space_counts_the_free_slots);
 	RUN_TEST(test_dash_to_host_xfer_types_are_unknown_here);
 	RUN_TEST(test_enter_update_is_a_known_command);
 	return UNITY_END();

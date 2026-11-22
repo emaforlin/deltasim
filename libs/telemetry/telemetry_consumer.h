@@ -212,6 +212,16 @@ bool telemetry_consumer_take_xfer(telemetry_xfer_frame_t *out);
 /** @brief Drop every queued XFER frame: stale ones from before update mode. */
 void telemetry_consumer_clear_xfer(void);
 
+/**
+ * @brief  Free slots in the XFER ring, 0..TELEM_XFER_QUEUE_DEPTH.
+ *
+ * In update mode the firmware's UART reader feeds bytes only while a read's
+ * worth of frames still fits: a burst that arrives while the update task
+ * writes flash then waits in the UART driver's RX buffer instead of being
+ * dropped here.
+ */
+uint32_t telemetry_consumer_xfer_space(void);
+
 #ifdef __cplusplus
 }
 #endif
