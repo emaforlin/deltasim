@@ -1,0 +1,462 @@
+#!/usr/bin/env python3
+"""Send a signed firmware image to the dash over the XFER bulk transfer (#124).
+
+    tools/xfer_send.py --port /dev/ttyUSB0 [--baud 921600] [--corrupt-at OFFSET] fw.bin
+
+The bench and Linux sender for update mode; the exporter's is #125. It speaks
+the protocol in libs/protocol/telemetry_protocol.h, as
+docs/architecture/firmware-update.md describes it:
+
+  ENTER_UPDATE(baud) -> RESULT READY at 115200 -> both sides switch to the baud
+  -> BEGIN -> ACK(0) -> DATA, at most two 4 KB blocks unacknowledged -> END
+  -> RESULT OK, and the dash reboots into the new slot.
+
+DATA chunks are 60 bytes, cut at every block boundary, so a block ends on a chunk
+and a resend from a block boundary starts on one. Every ACK is checked against
+the CRC-32 of the block it closes. A missing ACK, or a CRC-32 that does not
+match, resends from the last acknowledged offset; five resends without progress
+send ABORT. An ACK that repeats an offset (the dash saw a gap) resends from that
+offset straight away.
+
+--corrupt-at flips one byte after the SHA-256 is taken, and the expected CRC-32s
+follow the corrupted bytes: the dash, not this script, has to catch it.
+
+After RESULT OK the script waits up to 30 s for DEVICE_INFO and prints the
+version and slot the dash boots. Exits 0 only on XFER_OK.
+
+The port opens with RTS and DTR low, RTS first, like the exporter's
+Serial::open(): the board's auto-reset circuit holds the chip in reset while RTS
+is asserted alone.
+"""
+
+import argparse
+import hashlib
+import random
+import struct
+import sys
+import time
+import zlib
+
+try:
+    import serial  # pyserial
+except ImportError:  # pragma: no cover - reported to the user
+    sys.exit("xfer_send.py needs pyserial: pip install pyserial")
+
+# ── libs/protocol/telemetry_protocol.h ────────────────────────────────────
+START_1, START_2 = 0xAA, 0x55
+MAX_PAYLOAD = 64
+PKT_SYSTEM = 0x10
+PKT_XFER_BEGIN, PKT_XFER_DATA, PKT_XFER_END, PKT_XFER_ABORT = 0x11, 0x12, 0x13, 0x14
+DASH_TO_HOST_MIN = 0x20
+PKT_DEVICE_INFO, PKT_XFER_ACK, PKT_XFER_RESULT = 0x20, 0x21, 0x22
+SYS_CMD_GET_INFO, SYS_CMD_ENTER_UPDATE = 0x07, 0x08
+XFER_KIND_FIRMWARE = 1
+XFER_BLOCK_SIZE = 4096
+XFER_WINDOW_BLOCKS = 2
+XFER_DATA_MAX = 60
+XFER_VERSION_LEN = 16
+DEVINFO_FLAG_ROLLED_BACK, DEVINFO_FLAG_PENDING_VERIFY = 0x01, 0x02
+
+XFER_STATUS = {
+    0: "XFER_OK",
+    1: "XFER_READY",
+    2: "XFER_ERR_SHA256",
+    3: "XFER_ERR_SHORT",
+    4: "XFER_ERR_TOO_LARGE",
+    5: "XFER_ERR_RESTARTED",
+    6: "XFER_ERR_ABORTED",
+    7: "XFER_ERR_TIMEOUT",
+    8: "XFER_ERR_FLASH",
+    9: "XFER_ERR_IMAGE",
+    10: "XFER_ERR_PROTOCOL",
+}
+XFER_OK, XFER_READY = 0, 1
+
+# ── This sender ───────────────────────────────────────────────────────────
+BASE_BAUD = 115200          # fw/main/host_link.h HOST_LINK_BAUD
+SLOT_SIZE = 4 * 1024 * 1024  # fw/partitions.csv: ota_0 and ota_1
+COMMAND_REPEATS = 3         # one seq, the dash drops the repeats
+READY_TIMEOUT_S = 3.0
+BAUD_SETTLE_S = 0.1         # the dash reinstalls UART0 after READY has left
+BEGIN_ACK_TIMEOUT_S = 3.0
+ACK_TIMEOUT_S = 1.0         # well inside the dash's 3 s without a frame
+MAX_RESENDS = 5
+RESULT_TIMEOUT_S = 10.0     # esp_ota_end() checks the image and its signature
+DEVICE_INFO_TIMEOUT_S = 30.0
+GET_INFO_EVERY_S = 2.0
+
+ESP_IMAGE_MAGIC = 0xE9
+APP_DESC_MAGIC = 0xABCD5432
+APP_DESC_OFFSET = 32        # image header (24) + first segment header (8)
+APP_DESC_VERSION_OFFSET = APP_DESC_OFFSET + 16
+
+
+class TransferError(Exception):
+    """The transfer failed; the message says why."""
+
+
+def crc8(data):
+    """CRC-8 over TYPE + LENGTH + PAYLOAD, as telemetry_crc8() computes it."""
+    crc = 0
+    for b in data:
+        crc ^= b
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x31) & 0xFF if crc & 0x80 else (crc << 1) & 0xFF
+    return crc
+
+
+def frame(ptype, payload=b""):
+    """telemetry_frame_build(): [0xAA 0x55][TYPE][LEN][PAYLOAD][CRC8]."""
+    assert len(payload) <= MAX_PAYLOAD
+    body = bytes([ptype, len(payload)]) + payload
+    return bytes([START_1, START_2]) + body + bytes([crc8(body)])
+
+
+def system_command(cmd, seq, args=b""):
+    return frame(PKT_SYSTEM, bytes([cmd, seq]) + args)
+
+
+class DashStream:
+    """Splits what the dash sends into frames and log lines, like the exporter's
+    DashStreamReader: a frame only starts at a line boundary, and a candidate
+    whose TYPE is below 0x20 or whose LENGTH is over 64 is text after all."""
+
+    LINE_MAX = 512
+
+    def __init__(self):
+        self.buf = bytearray()
+
+    def feed(self, data):
+        self.buf += data
+        out = []
+        while self.buf:
+            if self.buf[0] == START_1:
+                if len(self.buf) < 4:
+                    break
+                if self.buf[1] == START_2 and self.buf[2] >= DASH_TO_HOST_MIN and self.buf[3] <= MAX_PAYLOAD:
+                    n = 4 + self.buf[3] + 1
+                    if len(self.buf) < n:
+                        break
+                    raw = bytes(self.buf[:n])
+                    del self.buf[:n]
+                    if crc8(raw[2:-1]) == raw[-1]:
+                        out.append(("frame", raw[2], raw[4:-1]))
+                    continue  # a bad CRC is dropped whole; still at a boundary
+            nl = self.buf.find(b"\n")
+            if nl < 0:
+                if len(self.buf) >= self.LINE_MAX:
+                    out.append(("line", self.buf[: self.LINE_MAX].decode("utf-8", "replace")))
+                    del self.buf[: self.LINE_MAX]
+                    continue
+                break
+            text = self.buf[:nl].rstrip(b"\r").decode("utf-8", "replace")
+            del self.buf[: nl + 1]
+            if text.strip():
+                out.append(("line", text))
+        return out
+
+
+def check_image(image):
+    """The few checks a bench tool needs; the dash checks the rest."""
+    if not image:
+        raise TransferError("the file is empty")
+    if image[0] != ESP_IMAGE_MAGIC:
+        raise TransferError(f"not an ESP image: byte 0 is 0x{image[0]:02X}, not 0x{ESP_IMAGE_MAGIC:02X}")
+    if len(image) > SLOT_SIZE:
+        raise TransferError(f"{len(image)} bytes do not fit a {SLOT_SIZE // (1024 * 1024)} MB slot")
+    if len(image) >= APP_DESC_VERSION_OFFSET + 32:
+        (magic,) = struct.unpack_from("<I", image, APP_DESC_OFFSET)
+        if magic == APP_DESC_MAGIC:
+            raw = image[APP_DESC_VERSION_OFFSET : APP_DESC_VERSION_OFFSET + 32]
+            return raw.split(b"\0", 1)[0].decode("ascii", "replace")
+    return "unknown"
+
+
+def chunks(start, end):
+    """60-byte DATA chunks from `start` to `end`, cut at every block boundary."""
+    off = start
+    while off < end:
+        block_end = (off // XFER_BLOCK_SIZE + 1) * XFER_BLOCK_SIZE
+        n = min(XFER_DATA_MAX, end - off, block_end - off)
+        yield off, n
+        off += n
+
+
+def block_end_at_or_below(offset, size):
+    """The block boundary an ACK for `offset` confirms: the end of the last block written."""
+    return size if offset == size else offset - offset % XFER_BLOCK_SIZE
+
+
+class Sender:
+    def __init__(self, port, baud, image, sent_bytes, version):
+        self.port = port
+        self.baud = baud
+        self.image = image  # what BEGIN's sha256 covers
+        self.data = sent_bytes  # what goes on the wire (differs with --corrupt-at)
+        self.size = len(image)
+        self.version = version
+        self.stream = DashStream()
+        self.pending = []  # frames read but not handled yet, oldest first
+        self.seq = random.randrange(256)
+        self.last_progress = -1
+
+    # ── link ──
+    def write(self, data):
+        self.port.write(data)
+
+    def poll(self):
+        """Read what is waiting; print log lines; return the frames, oldest first."""
+        waiting = self.port.in_waiting
+        data = self.port.read(waiting) if waiting else b""
+        frames, self.pending = self.pending, []
+        for kind, *rest in self.stream.feed(data):
+            if kind == "line":
+                print(f"dash: {rest[0]}", file=sys.stderr)
+            else:
+                frames.append((rest[0], rest[1]))
+        return frames
+
+    def wait_frame(self, types, timeout):
+        """The first frame of one of `types`; the frames after it stay pending."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            frames = self.poll()
+            for i, (ptype, payload) in enumerate(frames):
+                if ptype in types:
+                    self.pending = frames[i + 1 :]
+                    return ptype, payload
+            time.sleep(0.001)
+        return None
+
+    def set_baud(self, baud):
+        self.port.baudrate = baud
+
+    # ── frames ──
+    @staticmethod
+    def parse_result(payload):
+        if len(payload) < 5:
+            raise TransferError(f"RESULT of {len(payload)} bytes")
+        status, err = struct.unpack_from("<Bi", payload)
+        return status, err
+
+    @staticmethod
+    def describe(status, err):
+        name = XFER_STATUS.get(status, f"status {status}")
+        return f"{name} (esp_err 0x{err & 0xFFFFFFFF:X})" if err else name
+
+    def expected_crc(self, boundary):
+        if boundary == 0:
+            return 0
+        start = (boundary - 1) - (boundary - 1) % XFER_BLOCK_SIZE
+        return zlib.crc32(self.data[start:boundary]) & 0xFFFFFFFF
+
+    def progress(self, acked):
+        pct = acked * 100 // self.size
+        if pct != self.last_progress:
+            self.last_progress = pct
+            print(f"\r  {acked} / {self.size} bytes ({pct}%)", end="", flush=True)
+
+    # ── the transfer ──
+    def enter_update(self):
+        self.port.reset_input_buffer()
+        cmd = system_command(SYS_CMD_ENTER_UPDATE, self.seq, struct.pack("<I", self.baud))
+        for _ in range(COMMAND_REPEATS):
+            self.write(cmd)
+        got = self.wait_frame({PKT_XFER_RESULT}, READY_TIMEOUT_S)
+        if got is None:
+            raise TransferError(
+                f"no READY within {READY_TIMEOUT_S:.0f} s: is the dash running a firmware with update mode (#124)?"
+            )
+        status, err = self.parse_result(got[1])
+        if status != XFER_READY:
+            raise TransferError(f"the dash refused ENTER_UPDATE: {self.describe(status, err)}")
+        print(f"update mode at {self.baud} baud")
+        self.set_baud(self.baud)
+        time.sleep(BAUD_SETTLE_S)
+        self.port.reset_input_buffer()
+        self.stream = DashStream()
+
+    def begin(self):
+        version = self.version.encode("ascii", "replace")[:XFER_VERSION_LEN].ljust(XFER_VERSION_LEN, b"\0")
+        payload = struct.pack("<BI32s16s", XFER_KIND_FIRMWARE, self.size, hashlib.sha256(self.image).digest(), version)
+        self.write(frame(PKT_XFER_BEGIN, payload))
+        deadline = time.monotonic() + BEGIN_ACK_TIMEOUT_S
+        while time.monotonic() < deadline:
+            for ptype, p in self.poll():
+                if ptype == PKT_XFER_RESULT:
+                    raise TransferError(f"BEGIN refused: {self.describe(*self.parse_result(p))}")
+                if ptype == PKT_XFER_ACK and len(p) >= 8 and struct.unpack_from("<I", p)[0] == 0:
+                    return
+            time.sleep(0.001)
+        raise TransferError(f"no ACK to BEGIN within {BEGIN_ACK_TIMEOUT_S:.0f} s")
+
+    def send_range(self, start, end):
+        out = bytearray()
+        for off, n in chunks(start, end):
+            out += frame(PKT_XFER_DATA, struct.pack("<I", off) + bytes(self.data[off : off + n]))
+        if out:
+            self.write(bytes(out))
+
+    def transfer(self):
+        window = XFER_WINDOW_BLOCKS * XFER_BLOCK_SIZE
+        acked = 0  # every byte below is written and its block's CRC-32 matched
+        sent = 0  # the next byte to send
+        sent_hi = 0  # the highest byte sent so far
+        # After a rewind, what was sent before it is still in flight, and each
+        # resent block brings an ACK that looks like a gap. Only a gap past
+        # everything sent before the last rewind rewinds again, so one rewind
+        # never sets off the next; a second loss inside that range waits for
+        # the ACK timeout.
+        rewind_guard = -1
+        last_ack_offset = 0
+        last_ack_time = time.monotonic()
+        resends = 0
+
+        def rewind(offset):
+            nonlocal sent, rewind_guard
+            sent = offset
+            rewind_guard = sent_hi
+
+        def resend_from(offset, why):
+            nonlocal resends, last_ack_time
+            resends += 1
+            if resends > MAX_RESENDS:
+                self.write(frame(PKT_XFER_ABORT))
+                raise TransferError(f"block at {acked}: {MAX_RESENDS} resends without progress ({why})")
+            rewind(offset)
+            last_ack_time = time.monotonic()
+
+        while acked < self.size:
+            limit = min(self.size, acked + window)
+            if sent < limit:
+                self.send_range(sent, limit)
+                sent = limit
+                sent_hi = max(sent_hi, sent)
+
+            for ptype, p in self.poll():
+                if ptype == PKT_XFER_RESULT:
+                    raise TransferError(f"the dash aborted at {acked} bytes: {self.describe(*self.parse_result(p))}")
+                if ptype != PKT_XFER_ACK or len(p) < 8:
+                    continue
+                offset, crc = struct.unpack_from("<II", p)
+                if offset > self.size:
+                    continue
+                last_ack_time = time.monotonic()
+                boundary = block_end_at_or_below(offset, self.size)
+                if crc != self.expected_crc(boundary):
+                    resend_from(acked, f"CRC-32 0x{crc:08X} for the block ending at {boundary}")
+                    continue
+                if boundary > acked:
+                    acked = boundary
+                    resends = 0
+                    self.progress(acked)
+                # Not a fresh block ACK: the dash saw a gap, or answers a resend.
+                # Resend from where it stands, unless an earlier rewind is still
+                # in flight.
+                if offset != boundary or offset == last_ack_offset:
+                    if offset < sent and offset > rewind_guard:
+                        rewind(max(offset, acked))
+                last_ack_offset = offset
+
+            if acked < self.size and time.monotonic() - last_ack_time > ACK_TIMEOUT_S:
+                resend_from(acked, f"no ACK for {ACK_TIMEOUT_S:.0f} s")
+            time.sleep(0.001)
+        print()
+
+    def end(self):
+        self.write(frame(PKT_XFER_END))
+        got = self.wait_frame({PKT_XFER_RESULT}, RESULT_TIMEOUT_S)
+        if got is None:
+            raise TransferError(f"no RESULT within {RESULT_TIMEOUT_S:.0f} s of END")
+        status, err = self.parse_result(got[1])
+        if status != XFER_OK:
+            raise TransferError(f"the dash rejected the image: {self.describe(status, err)}")
+
+    def await_device_info(self):
+        """The dash reboots at 115200 and sends DEVICE_INFO at boot; ask again
+        every few seconds in case the boot one was missed."""
+        self.set_baud(BASE_BAUD)
+        self.stream = DashStream()
+        start = time.monotonic()
+        next_ask = start + GET_INFO_EVERY_S
+        while time.monotonic() - start < DEVICE_INFO_TIMEOUT_S:
+            for ptype, p in self.poll():
+                if ptype == PKT_DEVICE_INFO and len(p) >= 38:
+                    _major, _minor, _schema, _layout, slot, flags = struct.unpack_from("<6B", p)
+                    version = p[6:38].split(b"\0", 1)[0].decode("ascii", "replace")
+                    if flags & DEVINFO_FLAG_ROLLED_BACK:
+                        print(f"rolled back to {version}")
+                        return False
+                    pending = " (pending verify)" if flags & DEVINFO_FLAG_PENDING_VERIFY else ""
+                    print(f"installed {version} on ota_{slot}{pending}")
+                    return True
+            if time.monotonic() >= next_ask:
+                self.seq = (self.seq + 1) & 0xFF
+                for _ in range(COMMAND_REPEATS):
+                    self.write(system_command(SYS_CMD_GET_INFO, self.seq))
+                next_ask += GET_INFO_EVERY_S
+            time.sleep(0.01)
+        print(f"no DEVICE_INFO within {DEVICE_INFO_TIMEOUT_S:.0f} s of the reboot", file=sys.stderr)
+        return False
+
+    def run(self):
+        self.enter_update()
+        try:
+            self.begin()
+            print(f"sending {self.size} bytes, version '{self.version}'")
+            self.transfer()
+            self.end()
+        except KeyboardInterrupt:
+            self.write(frame(PKT_XFER_ABORT))
+            raise TransferError("interrupted; ABORT sent") from None
+        finally:
+            # After OK the dash reboots at 115200; after a failure it goes back to it.
+            self.set_baud(BASE_BAUD)
+        print("RESULT XFER_OK: the dash reboots into the new image")
+        return self.await_device_info()
+
+
+def open_port(path):
+    port = serial.Serial(path, BASE_BAUD, timeout=0, write_timeout=2)
+    port.rts = False  # RTS first: RTS asserted alone holds the chip in reset
+    port.dtr = False
+    return port
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
+    parser.add_argument("--port", required=True, help="the dash's serial port, e.g. /dev/ttyUSB0")
+    parser.add_argument("--baud", type=int, default=921600, help="baud for the transfer (default 921600; 0 stays at 115200)")
+    parser.add_argument("--corrupt-at", type=int, metavar="OFFSET", help="flip the byte at OFFSET after the SHA-256 is taken")
+    parser.add_argument("image", help="the signed firmware image (fw/build/fw.bin)")
+    args = parser.parse_args(argv)
+
+    with open(args.image, "rb") as f:
+        image = f.read()
+    try:
+        version = check_image(image)
+    except TransferError as e:
+        print(f"{args.image}: {e}", file=sys.stderr)
+        return 2
+    sent = bytearray(image)
+    if args.corrupt_at is not None:
+        if not 0 <= args.corrupt_at < len(image):
+            print(f"--corrupt-at {args.corrupt_at} is outside the {len(image)}-byte image", file=sys.stderr)
+            return 2
+        sent[args.corrupt_at] ^= 0xFF
+        print(f"byte {args.corrupt_at} flipped after the SHA-256")
+
+    sender = Sender(open_port(args.port), args.baud or BASE_BAUD, image, sent, version)
+    if args.baud == 0:
+        sender.baud = BASE_BAUD
+    try:
+        return 0 if sender.run() else 1
+    except TransferError as e:
+        print(f"\nupdate failed: {e}", file=sys.stderr)
+        return 1
+    finally:
+        sender.port.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
