@@ -278,6 +278,43 @@ void test_repeated_chunk_changes_nothing(void) {
 	TEST_ASSERT_EQUAL(FW_UPDATE_DONE, fw_update_state(&s_u));
 }
 
+void test_repeat_over_the_last_acked_offset_acks_again(void) {
+	const uint32_t size = 2 * TELEM_XFER_BLOCK_SIZE;
+	fw_update_start(&s_u, 0);
+	send_begin(TELEM_XFER_KIND_FIRMWARE, size, 0);
+	send_range(0, TELEM_XFER_BLOCK_SIZE + 120, 0); /* block 0 written and acked */
+	const uint32_t block0_crc = telemetry_crc32(s_image, TELEM_XFER_BLOCK_SIZE);
+	s_sent_count = 0;
+
+	/* The host missed ACK(4096) and resends block 0's tail on its 60-byte grid:
+	 * the chunk that runs over 4096 brings the ACK back, the others do not. */
+	send_data(TELEM_XFER_BLOCK_SIZE - 76, 60, 0);
+	TEST_ASSERT_EQUAL_INT(0, s_sent_count);
+	send_data(TELEM_XFER_BLOCK_SIZE - 16, 60, 0);
+	TEST_ASSERT_EQUAL_INT(1, s_sent_count);
+	telemetry_xfer_ack_t ack = sent_ack(0);
+	TEST_ASSERT_EQUAL_UINT32(TELEM_XFER_BLOCK_SIZE + 120, ack.next_offset);
+	TEST_ASSERT_EQUAL_HEX32(block0_crc, ack.block_crc32);
+	send_data(TELEM_XFER_BLOCK_SIZE + 44, 60, 0);
+	TEST_ASSERT_EQUAL_INT(1, s_sent_count);
+
+	/* The last block's ACK is lost too: a resend of the final chunk brings it
+	 * back. Nothing is written twice. */
+	send_range(TELEM_XFER_BLOCK_SIZE + 120, size, 0);
+	TEST_ASSERT_EQUAL_INT(2, s_sent_count);
+	send_data(size - 16, 16, 0);
+	TEST_ASSERT_EQUAL_INT(3, s_sent_count);
+	ack = sent_ack(2);
+	TEST_ASSERT_EQUAL_UINT32(size, ack.next_offset);
+	TEST_ASSERT_EQUAL_HEX32(telemetry_crc32(&s_image[TELEM_XFER_BLOCK_SIZE], TELEM_XFER_BLOCK_SIZE),
+							ack.block_crc32);
+	TEST_ASSERT_EQUAL_INT(2, s_sink.write_calls);
+
+	send_end(0);
+	TEST_ASSERT_EQUAL_HEX8_ARRAY(s_image, s_sink.slot, size);
+	TEST_ASSERT_EQUAL(FW_UPDATE_DONE, fw_update_state(&s_u));
+}
+
 void test_out_of_order_chunk_is_dropped_and_acks_the_expected_offset_once(void) {
 	const uint32_t size = 2 * TELEM_XFER_BLOCK_SIZE;
 	fw_update_start(&s_u, 0);
@@ -547,6 +584,7 @@ int main(void) {
 	RUN_TEST(test_in_order_image_lands_byte_equal_with_an_ack_per_block);
 	RUN_TEST(test_image_of_exactly_one_block);
 	RUN_TEST(test_repeated_chunk_changes_nothing);
+	RUN_TEST(test_repeat_over_the_last_acked_offset_acks_again);
 	RUN_TEST(test_out_of_order_chunk_is_dropped_and_acks_the_expected_offset_once);
 	RUN_TEST(test_a_second_gap_acks_again);
 	RUN_TEST(test_frames_after_done_are_ignored);

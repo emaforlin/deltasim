@@ -122,7 +122,15 @@ static void on_data(fw_update_t *u, const uint8_t *payload, uint8_t len) {
 	const uint32_t n = (uint32_t)len - TELEM_XFER_DATA_HEADER;
 
 	if (offset < u->next_offset) {
-		return; /* a repeat: already have it */
+		/* A repeat: already have it. One that runs over the last acknowledged
+		 * offset is the host resending a block whose ACK it never got, so that
+		 * ACK goes out again. Without it a lost final ACK stalls the host: every
+		 * resend would be a silent repeat. */
+		const uint32_t acked = u->next_offset - (uint32_t)u->block_len;
+		if (offset < acked && acked <= offset + n) {
+			send_ack(u);
+		}
+		return;
 	}
 	if (offset > u->next_offset) {
 		/* A chunk went missing: say where to resume, once per gap. */
