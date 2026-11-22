@@ -14,7 +14,13 @@
 #include <stdint.h>
 
 #define RENDER_MAX_TEXT_LEN 16
-#define RENDER_MAX_BINDINGS 64
+
+/* Sized for the largest skin the parser accepts, so a valid skin never runs out:
+ * 4 pages (SKIN_MAX_PAGES_DESC) of 64 widgets (SKIN_MAX_WIDGETS_DESC), and a
+ * widget takes one binding at most. skin_builder.c fails the build if the skin
+ * limits outgrow it. The firmware keeps the engine in a static (fw/main/main.c),
+ * in internal RAM: about 36 bytes per binding, 48 under RENDER_ENGINE_DEBUG. */
+#define RENDER_MAX_BINDINGS 256
 
 /* ── Debug instrumentation flag ─────────────────────────────────────────
  * Off by default: the binding metadata, the update trace and the on-screen
@@ -142,9 +148,8 @@ void render_engine_init(render_engine_t *engine);
 /**
  * @brief Register a binding between a telemetry field and a widget.
  *
- * @param name  Skin binding key (e.g. "powertrain.rpm"), used for debug
- *              output only.  Must have static lifetime; may be NULL.
- *              Ignored unless RENDER_ENGINE_DEBUG is enabled.
+ * @param name  kin binding key (e.g. "powertrain.rpm"), printed if the table is full;
+ * under RENDER_ENGINE_DEBUG also kept for the debug output, so it must have static lifetime. May be NULL.
  */
 void render_engine_bind(render_engine_t *engine, render_target_t target, telemetry_packet_type_t packet_type,
 						render_fmt_fn_t formatter, const void *ctx, update_cb_t update_cb, const char *name);

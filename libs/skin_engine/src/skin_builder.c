@@ -16,6 +16,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Every label, bar, indicator and led_strip takes one binding, and they are
+ * bound on every page at load. A table smaller than the largest valid skin
+ * drops the last bindings, and those widgets never update. */
+#if RENDER_MAX_BINDINGS < SKIN_MAX_PAGES_DESC * SKIN_MAX_WIDGETS_DESC
+#error "RENDER_MAX_BINDINGS is smaller than the largest skin the parser accepts"
+#endif
+
 static inline lv_color_t skin_color_to_lv(skin_color_t c) { return lv_color_make(c.r, c.g, c.b); }
 
 static inline lv_text_align_t skin_align_to_lv(skin_align_t align) {

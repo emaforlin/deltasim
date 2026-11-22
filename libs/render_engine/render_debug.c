@@ -29,9 +29,12 @@ static const char *TAG = "render_debug";
 /* Panel is sized to the table so no row wraps: unscii_8 advances 8 px per
  * glyph (adv_w 128 in 1/16 px), plus padding, border and scrollbar room. */
 #define OVERLAY_WIDTH (COL_TOTAL * 8 + 24)
-/* Sized for a full table: RENDER_MAX_BINDINGS rows of COL_TOTAL chars, plus
- * headings. */
-#define OVERLAY_TEXT_BUF 4096
+/* Sized for a full table: RENDER_MAX_BINDINGS rows of COL_TOTAL chars and a
+ * newline each, plus the summary, the cost block, the table header and up to
+ * RENDER_MAX_SCREENS screen headings (about 720 chars in all). appendf()
+ * truncates past it, so a short buffer loses rows, never memory. */
+#define OVERLAY_HEAD_BUF 1024
+#define OVERLAY_TEXT_BUF (RENDER_MAX_BINDINGS * (COL_TOTAL + 1) + OVERLAY_HEAD_BUF)
 
 /* Active-screen bindings are shown in place: a pink outline around the widget
  * itself. Outline is a free style channel — the skin builder never sets one —
@@ -46,11 +49,11 @@ static const char *TAG = "render_debug";
  * so 10000 us/s = 1%. That is the figure to watch when judging whether an
  * optimization actually bought anything. */
 typedef struct {
-	uint32_t applied;	  /**< Widget writes per second                   */
-	uint32_t evaluated;	  /**< Formatter invocations per second           */
-	uint32_t examined;	  /**< Bindings inspected per second              */
-	uint32_t scan_us;	  /**< us/s in the pass, excluding update_cb      */
-	uint32_t write_us;	  /**< us/s inside update_cb                      */
+	uint32_t applied;		  /**< Widget writes per second                   */
+	uint32_t evaluated;		  /**< Formatter invocations per second           */
+	uint32_t examined;		  /**< Bindings inspected per second              */
+	uint32_t scan_us;		  /**< us/s in the pass, excluding update_cb      */
+	uint32_t write_us;		  /**< us/s inside update_cb                      */
 	uint32_t us_per_call_x10; /**< Mean update() duration, tenths of a us */
 } perf_sample_t;
 
