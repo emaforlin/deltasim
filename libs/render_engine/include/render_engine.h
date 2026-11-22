@@ -148,9 +148,8 @@ void render_engine_init(render_engine_t *engine);
 /**
  * @brief Register a binding between a telemetry field and a widget.
  *
- * @param name  Skin binding key (e.g. "powertrain.rpm"), used for debug
- *              output only.  Must have static lifetime; may be NULL.
- *              Ignored unless RENDER_ENGINE_DEBUG is enabled.
+ * @param name  kin binding key (e.g. "powertrain.rpm"), printed if the table is full;
+ * under RENDER_ENGINE_DEBUG also kept for the debug output, so it must have static lifetime. May be NULL.
  */
 void render_engine_bind(render_engine_t *engine, render_target_t target, telemetry_packet_type_t packet_type,
 						render_fmt_fn_t formatter, const void *ctx, update_cb_t update_cb, const char *name);

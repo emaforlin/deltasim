@@ -34,8 +34,6 @@ void render_engine_bind(render_engine_t *engine, render_target_t target, telemet
 	 * so resolve the owner once here instead of walking the tree per update. */
 	b.screen = target ? (render_target_t)lv_obj_get_screen((lv_obj_t *)target) : NULL;
 	b.update_count = 0;
-#else
-	(void)name;
 #endif
 
 	if (engine->count < RENDER_MAX_BINDINGS) {
@@ -324,15 +322,17 @@ static int apply_groups(render_engine_t *engine, uint32_t dirty) {
 	return updated;
 }
 
-int render_engine_poll_telemetry(render_engine_t *engine) { return apply_groups(engine, telemetry_consumer_take_dirty()); }
+int render_engine_poll_telemetry(render_engine_t *engine) {
+	return apply_groups(engine, telemetry_consumer_take_dirty());
+}
 
 int render_engine_refresh_all(render_engine_t *engine) {
 	/* Deliberately leaves the dirty bits alone: a packet that landed since the
 	 * last poll is still pending for the next one, and taking the bits here
 	 * would only race the parser for no benefit — this call already applies
 	 * the newest snapshot of every group. */
-	return apply_groups(engine, DIRTY_POWERTRAIN | DIRTY_SESSION | DIRTY_ELECTRONICS | DIRTY_TYRES |
-									DIRTY_SESSION_INFO);
+	return apply_groups(engine,
+						DIRTY_POWERTRAIN | DIRTY_SESSION | DIRTY_ELECTRONICS | DIRTY_TYRES | DIRTY_SESSION_INFO);
 }
 
 /* ── Debug instrumentation ──────────────────────────────────────────────── */
