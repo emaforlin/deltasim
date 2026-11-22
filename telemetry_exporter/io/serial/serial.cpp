@@ -55,7 +55,13 @@ bool Serial::open() {
     return false;
   }
 
+  /* Reads never wait: MAXDWORD interval with zero totals makes ReadFile()
+   * return immediately with whatever is already buffered (COMMTIMEOUTS docs).
+   * The session drains the port once per tick. */
   COMMTIMEOUTS timeouts = {};
+  timeouts.ReadIntervalTimeout = MAXDWORD;
+  timeouts.ReadTotalTimeoutMultiplier = 0;
+  timeouts.ReadTotalTimeoutConstant = 0;
   timeouts.WriteTotalTimeoutConstant = kWriteTimeoutMs;
   if (!SetCommTimeouts(m_hSerial, &timeouts)) {
     close();
@@ -89,6 +95,20 @@ bool Serial::write(const uint8_t *data, size_t length) {
     return false;
   }
   return true;
+}
+
+size_t Serial::read(uint8_t *buffer, size_t capacity) {
+  if (!m_isOpen || capacity == 0) {
+    return 0;
+  }
+
+  DWORD bytes_read = 0;
+  if (!ReadFile(m_hSerial, buffer, static_cast<DWORD>(capacity), &bytes_read,
+                NULL)) {
+    close();
+    return 0;
+  }
+  return bytes_read;
 }
 
 bool Serial::reopen() {

@@ -56,6 +56,7 @@ PendingCommand MakeCycleScreen(int8_t delta);
 PendingCommand MakeSetBacklight(uint8_t percent);  // 0..100; the dash only does off / on for now
 PendingCommand MakeDebugOverlay(OverlayMode mode);
 PendingCommand MakeReboot();
+PendingCommand MakeGetInfo();  // the dash answers with DEVICE_INFO (#122); sent by the session on every port open
 
 enum class ConsoleLineKind {
     kEmpty,    // blank line, nothing to do

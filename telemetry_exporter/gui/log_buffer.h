@@ -39,7 +39,8 @@ class LogBuffer {
     LogBuffer(const LogBuffer&) = delete;
     LogBuffer& operator=(const LogBuffer&) = delete;
 
-    /** @brief Add a message; one with several lines becomes several lines. Thread-safe. */
+    /** @brief Add a message; one with several lines becomes several lines. A LogLevel::kDash
+     *         message (the dash's own log, #122) is dropped. Thread-safe. */
     void Add(LogLevel level, const std::string& message);
 
     /** @brief A sink that adds to this buffer. The buffer must outlive whoever holds it. */

@@ -197,6 +197,11 @@ void GuiApp::DrawStatusBar() {
             break;
     }
 
+    /* #122: what the dash answered to GET_INFO; empty while it is awaited. */
+    if (m_status.serial == SerialState::kOpen && !m_status.dash.empty()) {
+        StatusItem(m_status.dash == kDashUnknownText ? kYellow : kGreen, m_status.dash);
+    }
+
     if (m_status.telemetry_live) {
         char rate[32];
         std::snprintf(rate, sizeof(rate), " %.0f fps", m_rate.Rate());
