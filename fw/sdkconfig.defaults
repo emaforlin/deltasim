@@ -22,14 +22,32 @@ CONFIG_SPIRAM_SPEED_80M=y
 
 # XIP from PSRAM is deliberately OFF. It only pays off when code must keep
 # running during MSPI1 flash operations. The firmware writes flash at runtime
-# only to mark a new OTA image valid (one otadata sector, once per image, with
-# the backlight off and the panel resynced after; fw/main/main.c) and for a
-# core dump after a panic. Leaving XIP on routes every I-cache and rodata miss
-# to PSRAM, where it starves the RGB LCD's ~62 MB/s bounce-buffer refill and
-# produces torn/sheared scanlines.
+# to install an update over XFER (update mode, fw/main/update_mode.c: rendering
+# parked and the backlight off for the whole transfer), to mark a new OTA image
+# valid (one otadata sector, once per image, with the backlight off and the
+# panel resynced after; fw/main/main.c) and for a core dump after a panic.
+# Leaving XIP on routes every I-cache and rodata miss to PSRAM, where it starves
+# the RGB LCD's ~62 MB/s bounce-buffer refill and produces torn/sheared scanlines.
 # CONFIG_SPIRAM_XIP_FROM_PSRAM is not set
 # CONFIG_SPIRAM_FETCH_INSTRUCTIONS is not set
 # CONFIG_SPIRAM_RODATA is not set
+
+# Signed app images, checked on update only (#124, docs/architecture/firmware-update.md).
+# esp_ota_end() rejects an update not signed with the running image's key; the
+# bootloader verifies nothing and no eFuse is burned, so a cable flash still
+# boots any image. The key is never committed (.gitignore): generate it once per
+# machine, from fw/:
+#   espsecure.py generate_signing_key --version 2 --scheme rsa3072 keys/signing_key.pem
+CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=y
+CONFIG_SECURE_SIGNED_APPS_RSA_SCHEME=y
+CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=y
+CONFIG_SECURE_BOOT_SIGNING_KEY="keys/signing_key.pem"
+
+# The UART ISR runs from IRAM, so it keeps moving bytes from the 128-byte FIFO
+# into the driver's RX buffer while a flash erase or write has the cache off.
+# Otherwise every block an update writes overflows the FIFO (~1.4 ms at 921600
+# baud) and the window in flight is lost (#124).
+CONFIG_UART_ISR_IN_IRAM=y
 
 CONFIG_FREERTOS_HZ=1000
 CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y

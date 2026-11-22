@@ -168,6 +168,11 @@ jobs:
           # without this, git describe (the app version) refuses the repo.
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           . "$IDF_PATH/export.sh"
+          # Signed images (#124) need a key to build. A throwaway one per run: a
+          # board flashed with this build only takes updates signed with it.
+          # Releases are signed with the production key (#126).
+          mkdir -p keys
+          espsecure.py generate_signing_key --version 2 --scheme rsa3072 keys/signing_key.pem
           ccache --zero-stats
           idf.py build
           ccache --show-stats
