@@ -28,6 +28,49 @@ std::string FormatDashInfo(const DashDeviceInfo& info) {
            std::to_string(info.proto_minor);
 }
 
+void InstallWatch::Start(Ms now) {
+    m_active = true;
+    m_deadline = now + kInstallVerdictTimeout;
+    m_next_ask = now + kInstallAskEvery;
+    m_pending_version.reset();
+}
+
+std::optional<InstallReport> InstallWatch::OnDeviceInfo(const DashDeviceInfo& info) {
+    if (!m_active) {
+        return std::nullopt;
+    }
+    /* First: an image still to be judged is no verdict, whatever else is set. */
+    if (info.flags & TELEM_DEVINFO_FLAG_PENDING_VERIFY) {
+        m_pending_version = info.fw_version;
+        return std::nullopt;
+    }
+    m_active = false;
+    if (info.flags & TELEM_DEVINFO_FLAG_ROLLED_BACK) {
+        return InstallReport{false, "rolled back to " + info.fw_version};
+    }
+    return InstallReport{true, "installed " + info.fw_version + " on ota_" + std::to_string(info.running_slot)};
+}
+
+std::optional<InstallReport> InstallWatch::Tick(Ms now) {
+    if (!m_active || now < m_deadline) {
+        return std::nullopt;
+    }
+    m_active = false;
+    if (m_pending_version) {
+        return InstallReport{false, "no self-test verdict within 30 s of the reboot: the dash last reported " +
+                                        *m_pending_version + ", still pending, and may yet roll back"};
+    }
+    return InstallReport{false, "no DEVICE_INFO within 30 s of the reboot; what the dash runs is unknown"};
+}
+
+bool InstallWatch::TakeAskDue(Ms now) {
+    if (!m_active || now < m_next_ask) {
+        return false;
+    }
+    m_next_ask = now + kInstallAskEvery;
+    return true;
+}
+
 void DashInfoTracker::OnPortOpened() {
     m_state = State::kWaiting;
     m_ticks_waited = 0;

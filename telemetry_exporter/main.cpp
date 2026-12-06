@@ -53,8 +53,8 @@ void PrintUsage() {
                  "            first one connected.\n"
                  "\n"
                  "While it runs, the exporter reads commands for the dash from stdin\n"
-                 "(skin <name>, reload, screen <n>, next, prev, backlight, overlay, reboot).\n"
-                 "Type 'help' for details.\n";
+                 "(skin <name>, reload, page <n>, next, prev, backlight, overlay, reboot,\n"
+                 "update-fw <file>). Type 'help' for details.\n";
 }
 
 Options ParseArgs(int argc, char** argv) {
@@ -189,8 +189,12 @@ int main(int argc, char** argv) {
     /* Ctrl-C is the way out; the recorder flushes every packet, so the .trec is
      * intact even though its destructor never runs. */
     while (true) {
-        for (const PendingCommand& command : console.Drain()) {
-            session.Send(command, "console");
+        for (const ConsoleLine& line : console.Drain()) {
+            if (line.kind == ConsoleLineKind::kUpdateFirmware) {
+                session.UpdateFirmware(line.path);
+            } else {
+                session.Send(line.command, "console");
+            }
         }
         if (session.Tick() && opts.config.port.empty()) {
             PrintDebugView(session.Status().latest);

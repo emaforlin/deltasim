@@ -22,6 +22,7 @@ target_link_libraries(session
     telemetry_packer
     serial
     recorder
+    firmware_xfer
 )
 
 # std::jthread / std::stop_token.

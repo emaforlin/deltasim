@@ -21,11 +21,11 @@ make build-exporter
 cmake -S telemetry_exporter -B build/exporter-standalone
 ```
 
-> The CLI and GUI use Windows shared memory and device APIs (`OpenFileMappingW`, `MapViewOfFile`, winmm, setupapi) and only build on Windows (`EXPORTER_BUILD_APPS`, on by default there). The portable libraries (`common`, `game_provider`, `recorder`, `telemetry_packer`, `console`, `input_names`, `config`, `log_buffer`, `dash_stream_reader`, `dash_info`) configure on any host; the host tests link them. `iracing_provider` and `acc_provider` need `<windows.h>`, so `iracing_provider_add_library()` and `acc_provider_add_library()` let tests/ build a copy of each against its stub.
+> The CLI and GUI use Windows shared memory and device APIs (`OpenFileMappingW`, `MapViewOfFile`, winmm, setupapi) and only build on Windows (`EXPORTER_BUILD_APPS`, on by default there). The portable libraries (`common`, `game_provider`, `recorder`, `telemetry_packer`, `console`, `input_names`, `config`, `log_buffer`, `dash_stream_reader`, `dash_info`, `firmware_xfer`) configure on any host; the host tests link them. `iracing_provider` and `acc_provider` need `<windows.h>`, so `iracing_provider_add_library()` and `acc_provider_add_library()` let tests/ build a copy of each against its stub.
 
 ## Shared Protocol
 
-`telemetry_protocol.h` lives in `libs/protocol/` and is shared with the firmware and simulation. The exporter links it as the `SimRacing::Protocol` CMake target — there is no local copy. Any protocol changes are a single commit. Its packet list: POWERTRAIN 0x01, SESSION 0x02, ELECTRONICS 0x03, TYRES 0x04, SESSION_ID 0x05, SYSTEM 0x10 (system commands, among them GET_INFO 0x07) and HEARTBEAT 0xFE go to the dash; every type from 0x20 comes from it, today DEVICE_INFO 0x20. The version is `TELEM_PROTOCOL_MAJOR.MINOR` (1.0): appending a field to a payload or adding a packet type or command is a minor bump, anything else a major one. `PackPacket()` and the firmware both frame with `telemetry_frame_build()`. The `.trec` recording format is there too, in `trec_format.h`: the recorder writes it, `tools/telemetry_replay` reads it.
+`telemetry_protocol.h` lives in `libs/protocol/` and is shared with the firmware and simulation. The exporter links it as the `SimRacing::Protocol` CMake target — there is no local copy. Any protocol changes are a single commit. Its packet list: POWERTRAIN 0x01, SESSION 0x02, ELECTRONICS 0x03, TYRES 0x04, SESSION_ID 0x05, SYSTEM 0x10 (system commands, among them GET_INFO 0x07 and ENTER_UPDATE 0x08), XFER_BEGIN/DATA/END/ABORT 0x11-0x14 and HEARTBEAT 0xFE go to the dash; every type from 0x20 comes from it: DEVICE_INFO 0x20, XFER_ACK 0x21, XFER_RESULT 0x22. The version is `TELEM_PROTOCOL_MAJOR.MINOR` (1.1, the XFER transfer): appending a field to a payload or adding a packet type or command is a minor bump, anything else a major one. The exporter needs `libs/fw_update` too, for `xfer_sha256` only (`io/xfer/`), so the project enables C. `PackPacket()` and the firmware both frame with `telemetry_frame_build()`. The `.trec` recording format is there too, in `trec_format.h`: the recorder writes it, `tools/telemetry_replay` reads it.
 
 ## Code Conventions
 
@@ -56,11 +56,12 @@ telemetry_exporter/
     serial/         Serial (Windows), DashStreamReader
     recorder/       Recorder (.trec)
     packer/         TelemetryPacker
+    xfer/           FirmwareSender + the image check: update-fw over XFER (#125)
   app/            the application around the pipeline
     session/        ExporterSession, SessionRunner   (Windows)
     config/         SavedConfig (the GUI's settings file)
     console/        the stdin command parser
-    dash/           dash_info: DEVICE_INFO and the "dash: fw ..." status
+    dash/           dash_info: DEVICE_INFO, the "dash: fw ..." status, update-fw's verdict
     input/          input_names (portable) + input_bindings (Windows)
     platform/       COM port / joystick enumeration  (Windows)
   gui/            telemetry_exporter_gui, plus the portable log_buffer
@@ -81,6 +82,11 @@ Dash (UART0: ESP_LOG text + DEVICE_INFO frames)
         └─▶ DashStreamReader        — CRC-checked frames and log lines
               ├─▶ DashInfoTracker   — "dash: fw <v>, protocol <M>.<m>" / "dash: unknown (pre-1.0)"
               └─▶ LogSink (kDash)   — "dash: <line>"; the CLI prints it, the GUI drops it
+
+update-fw <file> (console)
+  └─▶ ExporterSession::UpdateFirmware()  — read + CheckFirmwareImage(); nothing sent if it fails
+        └─▶ FirmwareSender::Tick()        — in place of the pump, once per session Tick()
+              └─▶ XferLink (SerialXferLink) — ENTER_UPDATE, READY, 921600, BEGIN, DATA ⇄ ACK, END, RESULT
 ```
 
 `main.cpp` is only the CLI: it maps flags onto an `ExporterConfig`
@@ -89,7 +95,8 @@ it, so the CLI and the GUI (#56) stay the same program.
 
 ### Key abstractions
 
-- **`ExporterSession`** (`app/session/exporter_session.h`) — one run: picks the provider, opens the recorder and serial port, builds the screen bindings, and on each `Tick()` polls the bindings and runs `TelemetryPump::Tick()`. `Send()` is the one path every dash command takes (3× with one seq). Not thread-safe. Status lines go through a `LogSink` (`common/log_sink.h`); the CLI's prints them.
+- **`ExporterSession`** (`app/session/exporter_session.h`) — one run: picks the provider, opens the recorder and serial port, builds the screen bindings, and on each `Tick()` polls the bindings and runs `TelemetryPump::Tick()`. `Send()` is the one path every dash command takes (3× with one seq). `UpdateFirmware()` is the one that isn't: a transfer, during which `Tick()` drives a `FirmwareSender` instead of everything else. Not thread-safe. Status lines go through a `LogSink` (`common/log_sink.h`); the CLI's prints them.
+- **`FirmwareSender`** (`io/xfer/firmware_sender.h`) — the host side of the XFER bulk transfer (#125), the C++ twin of `tools/xfer_send.py`. Portable: it talks to an `XferLink` (write, read, set the baud) and reads time from an injected clock, one `Tick()` at a time. `progress()` is bytes acknowledged of the total; `result()` a `FirmwareUpdateResult` with a code and a one-line reason. `CheckFirmwareImage()` (`io/xfer/firmware_image.h`) runs first: `0xE9`, the ESP32-S3 chip id, `esp_app_desc_t` and the 4 MB slot, each with its own message. Protocol and timings: `docs/architecture/firmware-update.md`.
 - **`SessionRunner`** (`app/session/session_runner.h`) — runs an `ExporterSession` on a worker thread every 16 ms, with a locked command queue and a `SessionStatus` snapshot, for the GUI.
 - **`SavedConfig`** (`app/config/config_file.h`) — the GUI's settings as JSON at `%APPDATA%\SimRacingDash\exporter.json`: an `ExporterConfig` plus recent skins, autostart and window placement. Loading never fails (bad fields fall back to defaults with a warning); saving is tmp + rename. The CLI does not read it. Platform-free except `DefaultConfigPath()`; tested in `tests/exporter/test_config_file.cpp`. Uses cJSON, fetched in `CMakeLists.txt` and built static.
 - **`gui/`** — `telemetry_exporter_gui` (#56): Dear ImGui (FetchContent, v1.92) on SDL2's renderer, SDL2 static from vcpkg (`SDL2_DIR`), built only when `EXPORTER_BUILD_GUI` is ON and SDL2 is found. The exe is WIN32 subsystem and linked `-static`. `main_gui.cpp` owns the window, frame pacing (vsync focused, ~10 fps unfocused, ~4 fps minimised), DPI and the single-instance mutex. `GuiApp` (`gui_app.{h,cpp}`) draws everything and talks to the session only through `SessionRunner` (commands in, status out) and `LogBuffer` (log lines out). `LogBuffer` and `RateMeter` are platform-free and tested on the host. Draw no ImGui from the worker thread, and keep `<windows.h>` out of `gui_app.cpp` (the Save As dialog is in `file_dialog.cpp`).
@@ -142,14 +149,35 @@ given car actually publishes.
 
 While it runs, the exporter reads stdin (`app/console/console_commands.{h,cpp}`):
 `skin <name>`, `reload`, `page <n>`, `next`, `prev`, `backlight on|off|<0-100>`,
-`overlay show|hide|toggle`, `reboot`, `help`. The COM port is exclusive, so this
-is the only way to reach the dash while it streams. A reader thread parses lines
-into a queue; the main loop drains it into `ExporterSession::Send()` before each
-`Tick()`, which sends every command 3× with one seq (the dash dedupes), also
-into the recording. The seq starts at a random value. Without `--port` or
+`overlay show|hide|toggle`, `reboot`, `update-fw <file>`, `help`. The COM port is
+exclusive, so this is the only way to reach the dash while it streams. A reader
+thread parses lines into a queue; the main loop drains it before each `Tick()`:
+commands into `ExporterSession::Send()`, which sends each 3× with one seq (the
+dash dedupes), also into the recording, and `update-fw` (`ConsoleLineKind::kUpdateFirmware`,
+the rest of the line as `path`, one pair of quotes dropped) into
+`ExporterSession::UpdateFirmware()`. The seq starts at a random value. Without `--port` or
 `--record` commands are parsed and logged only. `ParseConsoleLine()` is pure and
 built on the `Make…()` command builders the GUI will use too; both are tested in
 `tests/exporter/test_console_commands.cpp`.
+
+### Firmware update (update-fw)
+
+`update-fw <file>` installs a signed image on the dash over the telemetry link (#125).
+`ExporterSession::UpdateFirmware()` reads the file and runs `CheckFirmwareImage()`; a
+refused file is logged and nothing is written. Then each `Tick()` runs only
+`FirmwareSender::Tick()`: the pump, the recorder, the bindings and `PollDash()` pause,
+and `Send()` refuses commands, so nothing lands between XFER frames and nothing of the
+update is recorded. ENTER_UPDATE takes the session's next seq. The sender switches the
+port to 921600 after READY (`Serial::setBaud()`, `SetCommState()` with RTS and DTR still
+low) and back to 115200 when it ends, whatever the outcome; it relays the dash's log
+lines as `kDash`. The session logs progress every 10 %. On a failure it logs the reason
+and telemetry resumes; a pulled cable is `SerialState::kLost` as usual. On `OK` it
+resets `CarSkinSwitcher`, then waits up to 30 s for the new image's self-test
+(`InstallWatch` in `app/dash/dash_info.h`, portable, GET_INFO every 5 s): a DEVICE_INFO
+with `PENDING_VERIFY` is not a verdict. It logs `update-fw: installed <version> on ota_<n>`
+or `update-fw: rolled back to <version>`. `FirmwareUpdateResult::may_be_installed` marks an
+update that ended after END without a RESULT, where the session must not claim the dash
+kept its firmware. The GUI has no button yet (#128).
 
 ### Screen bindings
 
@@ -185,7 +213,10 @@ The ACC provider runs there too: the stub hands each of its three block names th
 struct `test_acc_provider.cpp` registered in `winstub_named_mappings`. The packer's
 "no value" curation is tested in `test_telemetry_packer.cpp`.
 The same goes for the console parser, key names, the binding capture and the
-settings file. Run them from the repo root with `cmake --workflow --preset
+settings file. The firmware sender runs against the firmware's own code in
+`test_firmware_sender.cpp`: an in-memory dash with `telemetry_consumer` and
+`libs/fw_update` behind an `XferLink`, a baud on each side, and faults on request
+(lost or corrupted ACKs, a lost chunk, a pulled cable). Run them from the repo root with `cmake --workflow --preset
 host-tests` (or `make test`) — no Windows, no game, no hardware. The tests link
 this directory's own targets, so a portable library must stay free of
 `<windows.h>`, and a new source file in one reaches the tests without touching

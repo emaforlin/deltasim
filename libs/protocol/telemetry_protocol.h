@@ -49,9 +49,9 @@ extern "C" {
 /* ── Protocol version (rules in the file comment) ─────────────────────── */
 
 #define TELEM_PROTOCOL_MAJOR 1 /* anything that is not a minor change */
-#define TELEM_PROTOCOL_MINOR 0 /* a field appended to a payload, or a new packet type */
-/* The XFER packets (#124) do not bump MINOR yet: that waits for the exporter's
- * update pipeline (#125), so that 1.1 means "this dash can be updated". */
+#define TELEM_PROTOCOL_MINOR 1 /* a field appended to a payload, or a new packet type */
+/* 1.1: the XFER packets and SYS_CMD_ENTER_UPDATE (#124), bumped with the exporter's
+ * update-fw (#125). A dash reporting 1.1 or later can be updated over the link. */
 
 /* ── Framing constants ────────────────────────────────────────────────── */
 

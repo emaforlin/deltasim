@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "app/console/console_commands.h"
@@ -25,11 +26,13 @@
 #include "io/serial/dash_stream_reader.h"
 
 class CarSkinSwitcher;
+class FirmwareSender;
 class IGameProvider;
 class InputBindings;
 class Recorder;
 class Serial;
 class TelemetryPump;
+class XferLink;
 
 /* One Tick() per this, matching the ~60 Hz the sims publish at. */
 constexpr auto kSessionTickInterval = std::chrono::milliseconds(16);
@@ -87,14 +90,36 @@ class ExporterSession {
      * Call it between Tick()s, so a command frame never lands in the middle of
      * a telemetry frame on the wire. `source` says what triggered it
      * ("console", "key F9", ...) for the log line. While the port is lost the
-     * command is only recorded, and the log says so.
+     * command is only recorded, and the log says so. While a firmware update
+     * runs it is dropped, and the log says so.
      */
     void Send(const PendingCommand& command, const std::string& source);
+
+    /**
+     * @brief update-fw <path> (#125): install the firmware image at `path` on the dash.
+     *
+     * A transfer, not a command, so not Send(). The file is read and checked first
+     * (io/xfer/firmware_image.h): a bad one is logged and nothing reaches the port.
+     * Then Tick() drives a FirmwareSender instead of everything else: no telemetry,
+     * nothing recorded (ENTER_UPDATE included: a replay must not put a dash in update
+     * mode), and Send() and the bindings hold off, so nothing lands between the XFER
+     * frames. Progress is logged every 10 %. After the dash's RESULT or a failure the
+     * port is back at 115200 and telemetry resumes; a pulled cable is
+     * SerialState::kLost, reopened as usual. After OK, Tick() waits up to 30 s for
+     * the new image's self-test (InstallWatch) and logs "installed <version> on
+     * ota_<n>", or "rolled back to <version>".
+     *
+     * @return false if the update did not start; the reason is logged.
+     */
+    bool UpdateFirmware(const std::string& path);
+
+    bool UpdatingFirmware() const { return m_firmware != nullptr; }
 
     /**
      * @brief Retry a lost port when it is due, read what the dash sent (its log
      *        lines and DEVICE_INFO), poll the key/button bindings (sending what
      *        they trigger), then run one telemetry cycle: poll → pack → send.
+     *        While UpdateFirmware() runs, only the transfer moves.
      * @return true if the sim published a frame this tick.
      */
     bool Tick();
@@ -116,6 +141,12 @@ class ExporterSession {
     /** Drain what the dash sent: log lines to the sink (LogLevel::kDash), DEVICE_INFO
      *  to m_dash_info. Never recorded. */
     void PollDash();
+    /** One step of update-fw's transfer; ends it once the sender has a result. */
+    void TickFirmwareUpdate();
+    void EndFirmwareUpdate();
+    /** After RESULT OK: ask the rebooted dash until its self-test has a verdict or 30 s pass. */
+    void WatchInstall();
+    void ReportInstall(const InstallReport& report);
 
     LogSink m_log;
     ScreenBindings m_bindings;
@@ -137,6 +168,12 @@ class ExporterSession {
 
     DashStreamReader m_dash_reader;
     DashInfoTracker m_dash_info;
+
+    /* update-fw (#125). The link wraps m_serial, so both go before it does. */
+    std::unique_ptr<XferLink> m_xfer_link;
+    std::unique_ptr<FirmwareSender> m_firmware;  // while a transfer runs
+    int m_firmware_progress_step = 0;            // tenths of the image logged so far
+    InstallWatch m_install;                      // after RESULT OK, until the self-test's verdict
 };
 
 #endif /* EXPORTER_SESSION_H */

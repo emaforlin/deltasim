@@ -27,6 +27,13 @@ public:
   // is still open. Keeps the object, so pointers to it stay valid.
   bool reopen();
 
+  // Uses `baud_rate` from now on (#125: update-fw's switch to 921600 and back).
+  // An open port switches at once through SetCommState(), RTS and DTR still
+  // low; one that refuses is closed, like a failed write, and reopen() then
+  // starts clean. A closed port keeps the rate for its next open.
+  bool setBaud(uint32_t baud_rate);
+  uint32_t baud() const { return m_baud_rate; }
+
 private:
   bool open();
   void close();

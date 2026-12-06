@@ -62,10 +62,47 @@ session loads, and leaving for the garage or pausing doesn't end the run.
 
 While it runs, type a command and press Enter to send it to the dash:
 `skin <name>`, `reload`, `page <n>`, `next`, `prev`, `backlight on|off|<0-100>`,
-`overlay show|hide|toggle`, `reboot`. `help` lists them. Each
+`overlay show|hide|toggle`, `reboot`, `update-fw <file>`. `help` lists them. Each
 command is sent three times with the same sequence number, which the dash uses
 to apply it once; commands work even with no game running. Without `--port`
 they are only parsed and logged (or recorded, with `--record`).
+
+### Updating the dash's firmware
+
+`update-fw <file>` installs a firmware image on the dash over the same cable,
+without stopping the exporter:
+
+```text
+update-fw C:\Users\me\Downloads\fw.bin
+```
+
+- **The file** is the signed application image, `fw/build/fw.bin`. The path is
+  the rest of the line, spaces included; quotes around it are dropped, so
+  Explorer's "Copy as path" works.
+- **Before anything is sent** it must be an ESP32-S3 application image that fits
+  the dash's 4 MB slot; otherwise the exporter says why and the dash is not
+  touched.
+- **While it runs** telemetry and recording pause, the dash's screen goes dark,
+  and other commands are refused. The image travels at 921600 baud, and the
+  exporter prints the progress every 10 %.
+- **When the dash has it**, the exporter prints `update-fw: the dash accepted
+  <version> and reboots into it`, goes back to 115200 and resumes telemetry.
+- **It is installed once it passes its self-test**, about 10 s after the dash
+  boots. The exporter waits for that, up to 30 s, and prints `update-fw:
+  installed <version> on ota_<n>`, or `update-fw: rolled back to <version>` if
+  the new image did not boot or failed the test. Until then the dash refuses
+  another update.
+- **If it fails** (the dash refuses the image, the cable is pulled, the dash
+  does not answer) the exporter prints the reason and resumes. The dash keeps
+  the firmware it was running, unless the link was lost after the last byte: it
+  may then install the image, and the exporter says so or shows its version
+  when the dash is back. A pulled cable is reopened about once a second, like
+  any lost port.
+- **The dash only takes an image signed with the key of the firmware it runs**,
+  so not the `fw.bin` of a CI artifact, which is signed with a throwaway key. It
+  also needs firmware with update mode itself (protocol 1.1, which the exporter
+  prints as `dash: fw <version>, protocol 1.1`). An older dash does not answer,
+  and the update fails after 3 s: flash it once with `idf.py flash`.
 
 ### Page switching from a key or a wheel button
 
@@ -136,7 +173,8 @@ first to the front.
   - the game, with frames per second, or "waiting" when the sim isn't
     publishing;
   - whether it is recording.
-- **Dash:** one button for every command the console has.
+- **Dash:** one button for every command the console has, except `update-fw`
+  (console only for now).
   - **< Prev** / **Next >**, and a page number with **Go**.
   - A skin name with **Apply**, the skins used before in its drop-down, and
     **Reload skin**.
@@ -188,7 +226,8 @@ only input.
 
 Known limit: a recording path with characters outside your system's code page
 (e.g. some accented or non-Latin folder names) can't be opened yet; the
-recorder opens files with the narrow C API.
+recorder opens files with the narrow C API. The same goes for the file given to
+`update-fw`.
 
 ## Layout
 
@@ -199,7 +238,7 @@ main.cpp        the CLI, nothing but flag parsing
 common/         NormalizedTelemetry, ExporterConfig, LogSink — shared by every group
 providers/      one directory per game  (common/ holds IGameProvider, then acc/, iracing/)
 pipeline/       TelemetryPump — poll → normalize → pack → send
-io/             serial/, recorder/, packer/ — everything a packet leaves through
+io/             serial/, recorder/, packer/, xfer/ — everything a packet leaves through
 app/            session/, config/, console/, input/, platform/
 gui/            telemetry_exporter_gui, plus the portable log_buffer
 ```

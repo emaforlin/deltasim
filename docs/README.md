@@ -15,7 +15,7 @@ whatever stays true about the design moves here, and the issue keeps the history
 ## Index
 
 - [architecture/data-flow.html](architecture/data-flow.html): the telemetry path from game to LCD (open in a browser).
-- [architecture/firmware-update.md](architecture/firmware-update.md): the XFER bulk transfer and update mode that write a signed image into the inactive OTA slot.
+- [architecture/firmware-update.md](architecture/firmware-update.md): the XFER bulk transfer and update mode that write a signed image into the inactive OTA slot, and the exporter's `update-fw` that sends it.
 - [architecture/skin-switch.md](architecture/skin-switch.md): runtime skin switching, boot skin, rollback and error screen.
 - [architecture/skin-widgets.md](architecture/skin-widgets.md): every widget's keys and behaviour in `skin.json`, the colors, the binding keys and the `electronics.flags` bits.
 - [guides/adding-a-binding.md](guides/adding-a-binding.md): a new binding key, from the game to the widget and the editor.
