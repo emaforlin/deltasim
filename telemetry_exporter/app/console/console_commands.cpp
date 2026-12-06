@@ -138,6 +138,20 @@ ConsoleLine ParseConsoleLine(std::string_view line) {
         return Error("'overlay' takes show, hide or toggle, got '" + std::string(arg) + "'");
     }
 
+    if (verb == "update-fw") {
+        std::string_view path = arg;
+        if (path.size() >= 2 && path.front() == '"' && path.back() == '"') {
+            path = Trim(path.substr(1, path.size() - 2));
+        }
+        if (path.empty()) {
+            return Error("'update-fw' needs the firmware image, e.g. 'update-fw fw.bin'");
+        }
+        ConsoleLine update;
+        update.kind = ConsoleLineKind::kUpdateFirmware;
+        update.path = std::string(path);
+        return update;
+    }
+
     if (verb == "reload" || verb == "next" || verb == "prev" || verb == "reboot") {
         if (!arg.empty()) {
             return Error("'" + verb + "' takes no argument");
@@ -189,7 +203,7 @@ std::string DescribeCommand(const PendingCommand& command) {
 }
 
 const char* ConsoleHelpText() {
-    return "Console commands (sent to the dash, 3x each):\n"
+    return "Console commands (each sent to the dash 3x; update-fw is a transfer):\n"
            "  skin <name>   switch to the skin in <skins root>/<name> on the SD card\n"
            "  reload        rebuild the active skin from the SD card\n"
            "  page <n>      show page n of the active skin (0-based)\n"
@@ -199,12 +213,15 @@ const char* ConsoleHelpText() {
            "  overlay show | hide | toggle\n"
            "                the render debug overlay (debug firmware builds only)\n"
            "  reboot        restart the dash\n"
+           "  update-fw <file>\n"
+           "                install a firmware image (fw.bin) on the dash; telemetry\n"
+           "                pauses until the dash has it, and resumes on its own\n"
            "  help          this text\n";
 }
 
 void ConsoleCommands::Start() { std::thread(&ConsoleCommands::Run, this).detach(); }
 
-std::deque<PendingCommand> ConsoleCommands::Drain() {
+std::deque<ConsoleLine> ConsoleCommands::Drain() {
     std::lock_guard<std::mutex> lock(m_mutex);
     return std::exchange(m_queue, {});
 }
@@ -222,9 +239,10 @@ void ConsoleCommands::Run() {
             case ConsoleLineKind::kError:
                 std::cerr << "console: " << line.error << std::endl;
                 break;
-            case ConsoleLineKind::kCommand: {
+            case ConsoleLineKind::kCommand:
+            case ConsoleLineKind::kUpdateFirmware: {
                 std::lock_guard<std::mutex> lock(m_mutex);
-                m_queue.push_back(std::move(line.command));
+                m_queue.push_back(std::move(line));
                 break;
             }
         }

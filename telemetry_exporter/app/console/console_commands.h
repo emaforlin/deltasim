@@ -10,6 +10,7 @@
  *   reload        RELOAD_SKIN    next / prev   CYCLE_SCREEN +1 / -1
  *   backlight ... SET_BACKLIGHT  overlay ...   DEBUG_OVERLAY
  *   reboot        REBOOT
+ *   update-fw <file>  ExporterSession::UpdateFirmware(): the image over XFER (#125)
  *
  * A reader thread parses lines into a queue; the main loop drains it and does
  * the sending, so command frames never interleave with telemetry frames.
@@ -59,16 +60,18 @@ PendingCommand MakeReboot();
 PendingCommand MakeGetInfo();  // the dash answers with DEVICE_INFO (#122); sent by the session on every port open
 
 enum class ConsoleLineKind {
-    kEmpty,    // blank line, nothing to do
-    kHelp,     // "help" or "?"
-    kCommand,  // `command` holds the parsed command
-    kError,    // `error` says what was wrong with the line
+    kEmpty,           // blank line, nothing to do
+    kHelp,            // "help" or "?"
+    kCommand,         // `command` holds the parsed command
+    kError,           // `error` says what was wrong with the line
+    kUpdateFirmware,  // "update-fw <file>": `path` names the image
 };
 
 struct ConsoleLine {
     ConsoleLineKind kind = ConsoleLineKind::kEmpty;
     PendingCommand command;
     std::string error;
+    std::string path;  // kUpdateFirmware: as typed, trimmed, one pair of surrounding quotes removed
 };
 
 /**
@@ -77,7 +80,9 @@ struct ConsoleLine {
  * Verbs are case-insensitive. A skin name is passed through as typed, only
  * trimmed, because it names a directory on the dash's SD card. SET_SKIN carries
  * just the name bytes: the frame LENGTH gives their count, so nothing is padded
- * (see tests/exporter/test_telemetry_packer.cpp).
+ * (see tests/exporter/test_telemetry_packer.cpp). update-fw's path is the rest
+ * of the line, spaces included; quotes around it (Explorer's "Copy as path")
+ * are dropped.
  */
 ConsoleLine ParseConsoleLine(std::string_view line);
 
@@ -88,7 +93,7 @@ std::string DescribeCommand(const PendingCommand& command);
 const char* ConsoleHelpText();
 
 /**
- * @brief Reads stdin on a background thread and queues the commands it parses.
+ * @brief Reads stdin on a background thread and queues the lines it parses.
  *
  * Help and parse errors are answered from the reader thread; everything that
  * touches the serial port happens on the caller's thread, through Drain().
@@ -109,14 +114,15 @@ class ConsoleCommands {
      */
     void Start();
 
-    /** @brief Take every command queued since the last call, oldest first. */
-    std::deque<PendingCommand> Drain();
+    /** @brief Take every line queued since the last call, oldest first: each a
+     *         kCommand or a kUpdateFirmware. */
+    std::deque<ConsoleLine> Drain();
 
  private:
     void Run();
 
     std::mutex m_mutex;
-    std::deque<PendingCommand> m_queue;
+    std::deque<ConsoleLine> m_queue;
 };
 
 #endif /* CONSOLE_COMMANDS_H */

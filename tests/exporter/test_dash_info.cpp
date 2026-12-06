@@ -3,6 +3,7 @@
 
 #include <unity.h>
 
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <optional>
@@ -93,6 +94,108 @@ void test_format(void) {
     TEST_ASSERT_EQUAL_STRING("dash: unknown (pre-1.0)", kDashUnknownText);
 }
 
+// ── InstallWatch (#125) ──────────────────────────────────────────────────
+
+namespace {
+
+using Ms = std::chrono::milliseconds;
+
+constexpr Ms kOkAt{5000};  // when RESULT OK arrived
+
+DashDeviceInfo Booted(const char* version, uint8_t slot, uint8_t flags) {
+    DashDeviceInfo info = Parsed(version, 1);
+    info.running_slot = slot;
+    info.flags = flags;
+    return info;
+}
+
+}  // namespace
+
+void test_install_is_reported_only_after_the_self_test(void) {
+    InstallWatch watch;
+    watch.Start(kOkAt);
+    // The boot announcement and every answer before the verdict, 10 s after boot.
+    for (int i = 0; i < 3; i++) {
+        TEST_ASSERT_FALSE(watch.OnDeviceInfo(Booted("v1.1.0", 1, TELEM_DEVINFO_FLAG_PENDING_VERIFY)).has_value());
+        TEST_ASSERT_TRUE(watch.Active());
+    }
+    const auto report = watch.OnDeviceInfo(Booted("v1.1.0", 1, 0));
+    TEST_ASSERT_TRUE(report.has_value());
+    TEST_ASSERT_TRUE(report->installed);
+    TEST_ASSERT_EQUAL_STRING("installed v1.1.0 on ota_1", report->message.c_str());
+    // Once: neither a later DEVICE_INFO nor the deadline reports again.
+    TEST_ASSERT_FALSE(watch.Active());
+    TEST_ASSERT_FALSE(watch.OnDeviceInfo(Booted("v1.1.0", 1, 0)).has_value());
+    TEST_ASSERT_FALSE(watch.Tick(kOkAt + kInstallVerdictTimeout).has_value());
+}
+
+void test_pending_verify_is_no_verdict_even_with_the_rollback_flag(void) {
+    InstallWatch watch;
+    watch.Start(kOkAt);
+    const uint8_t both = TELEM_DEVINFO_FLAG_PENDING_VERIFY | TELEM_DEVINFO_FLAG_ROLLED_BACK;
+    TEST_ASSERT_FALSE(watch.OnDeviceInfo(Booted("v1.1.0", 1, both)).has_value());
+    TEST_ASSERT_TRUE(watch.Active());
+}
+
+// The new image announces itself, fails its self-test, and the old one boots.
+void test_a_failed_self_test_is_reported_as_a_rollback(void) {
+    InstallWatch watch;
+    watch.Start(kOkAt);
+    TEST_ASSERT_FALSE(watch.OnDeviceInfo(Booted("v1.1.0", 1, TELEM_DEVINFO_FLAG_PENDING_VERIFY)).has_value());
+    const auto report = watch.OnDeviceInfo(Booted("v1.0.2", 0, TELEM_DEVINFO_FLAG_ROLLED_BACK));
+    TEST_ASSERT_TRUE(report.has_value());
+    TEST_ASSERT_FALSE(report->installed);
+    TEST_ASSERT_EQUAL_STRING("rolled back to v1.0.2", report->message.c_str());
+    TEST_ASSERT_FALSE(watch.Active());
+}
+
+void test_install_watch_gives_up_after_30_s(void) {
+    InstallWatch silent;
+    silent.Start(kOkAt);
+    TEST_ASSERT_FALSE(silent.Tick(kOkAt + Ms(29999)).has_value());
+    const auto nothing = silent.Tick(kOkAt + Ms(30000));
+    TEST_ASSERT_TRUE(nothing.has_value());
+    TEST_ASSERT_FALSE(nothing->installed);
+    TEST_ASSERT_EQUAL_STRING("no DEVICE_INFO within 30 s of the reboot; what the dash runs is unknown",
+                             nothing->message.c_str());
+    TEST_ASSERT_FALSE(silent.Tick(kOkAt + Ms(40000)).has_value());  // once
+
+    InstallWatch pending;
+    pending.Start(kOkAt);
+    TEST_ASSERT_FALSE(pending.OnDeviceInfo(Booted("v1.1.0", 1, TELEM_DEVINFO_FLAG_PENDING_VERIFY)).has_value());
+    const auto no_verdict = pending.Tick(kOkAt + Ms(30000));
+    TEST_ASSERT_TRUE(no_verdict.has_value());
+    TEST_ASSERT_FALSE(no_verdict->installed);
+    TEST_ASSERT_EQUAL_STRING(
+        "no self-test verdict within 30 s of the reboot: the dash last reported v1.1.0, still pending, and may yet "
+        "roll back",
+        no_verdict->message.c_str());
+}
+
+// A passed self-test sends nothing by itself, so the questions must go on after
+// the first answer.
+void test_install_watch_asks_every_5_s_until_the_verdict(void) {
+    InstallWatch watch;
+    TEST_ASSERT_FALSE(watch.TakeAskDue(kOkAt));  // not started
+    watch.Start(kOkAt);
+    TEST_ASSERT_FALSE(watch.TakeAskDue(kOkAt + Ms(4999)));
+    TEST_ASSERT_TRUE(watch.TakeAskDue(kOkAt + Ms(5000)));
+    TEST_ASSERT_FALSE(watch.TakeAskDue(kOkAt + Ms(5016)));
+    TEST_ASSERT_FALSE(watch.OnDeviceInfo(Booted("v1.1.0", 1, TELEM_DEVINFO_FLAG_PENDING_VERIFY)).has_value());
+    TEST_ASSERT_TRUE(watch.TakeAskDue(kOkAt + Ms(10000)));
+    TEST_ASSERT_TRUE(watch.OnDeviceInfo(Booted("v1.1.0", 1, 0)).has_value());
+    TEST_ASSERT_FALSE(watch.TakeAskDue(kOkAt + Ms(15000)));
+}
+
+void test_device_info_outside_an_update_is_no_report(void) {
+    InstallWatch watch;
+    TEST_ASSERT_FALSE(watch.OnDeviceInfo(Booted("v1.1.0", 1, 0)).has_value());
+    watch.Start(kOkAt);
+    watch.Stop();
+    TEST_ASSERT_FALSE(watch.OnDeviceInfo(Booted("v1.1.0", 1, 0)).has_value());
+    TEST_ASSERT_FALSE(watch.Tick(kOkAt + kInstallVerdictTimeout).has_value());
+}
+
 // ── DashInfoTracker ──────────────────────────────────────────────────────
 
 void test_nothing_before_the_port_opens(void) {
@@ -170,6 +273,12 @@ int main(void) {
     RUN_TEST(test_parse_rejects_a_short_payload);
     RUN_TEST(test_parse_version_without_terminator_stops_at_32_bytes);
     RUN_TEST(test_format);
+    RUN_TEST(test_install_is_reported_only_after_the_self_test);
+    RUN_TEST(test_pending_verify_is_no_verdict_even_with_the_rollback_flag);
+    RUN_TEST(test_a_failed_self_test_is_reported_as_a_rollback);
+    RUN_TEST(test_install_watch_gives_up_after_30_s);
+    RUN_TEST(test_install_watch_asks_every_5_s_until_the_verdict);
+    RUN_TEST(test_device_info_outside_an_update_is_no_report);
     RUN_TEST(test_nothing_before_the_port_opens);
     RUN_TEST(test_reply_is_announced_once);
     RUN_TEST(test_no_reply_within_2_s_is_unknown_once);

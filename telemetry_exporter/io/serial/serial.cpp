@@ -115,3 +115,25 @@ bool Serial::reopen() {
   close();
   return open();
 }
+
+bool Serial::setBaud(uint32_t baud_rate) {
+  m_baud_rate = baud_rate;
+  if (!m_isOpen) {
+    return true;
+  }
+
+  /* The rest of the DCB as open() left it: 8N1, RTS and DTR disabled, so the
+   * switch cannot pulse the board's reset lines. */
+  DCB dcbSerialParams = {};
+  dcbSerialParams.DCBlength = sizeof(dcbSerialParams);
+  if (!GetCommState(m_hSerial, &dcbSerialParams)) {
+    close();
+    return false;
+  }
+  dcbSerialParams.BaudRate = baud_rate;
+  if (!SetCommState(m_hSerial, &dcbSerialParams)) {
+    close();
+    return false;
+  }
+  return true;
+}

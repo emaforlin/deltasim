@@ -316,6 +316,46 @@ void test_skin_then_page_arrive_in_order(void) {
     TEST_ASSERT_EQUAL_UINT8(1, second.args[0]);
 }
 
+/* ── update-fw (#125) ────────────────────────────────────────────────────── */
+
+static std::string parse_update_fw(const char* text) {
+    ConsoleLine line = ParseConsoleLine(text);
+    TEST_ASSERT_EQUAL_MESSAGE(ConsoleLineKind::kUpdateFirmware, line.kind, text);
+    TEST_ASSERT_TRUE_MESSAGE(line.error.empty(), text);
+    return line.path;
+}
+
+void test_update_fw_takes_the_image_path(void) {
+    TEST_ASSERT_EQUAL_STRING("fw.bin", parse_update_fw("update-fw fw.bin").c_str());
+    TEST_ASSERT_EQUAL_STRING("C:\\fw\\fw.bin", parse_update_fw("  UPDATE-FW \t C:\\fw\\fw.bin \r").c_str());
+}
+
+/* The path is the rest of the line: spaces inside it stay, and the quotes Explorer's
+ * "Copy as path" puts around it go. */
+void test_update_fw_keeps_a_path_with_spaces(void) {
+    TEST_ASSERT_EQUAL_STRING("C:\\Users\\Sim Racer\\Downloads\\fw v1.1.bin",
+                             parse_update_fw("update-fw C:\\Users\\Sim Racer\\Downloads\\fw v1.1.bin").c_str());
+    TEST_ASSERT_EQUAL_STRING("C:\\Users\\Sim Racer\\fw.bin",
+                             parse_update_fw("update-fw \"C:\\Users\\Sim Racer\\fw.bin\"").c_str());
+    TEST_ASSERT_EQUAL_STRING("./my builds/fw.bin", parse_update_fw("update-fw   ./my builds/fw.bin  ").c_str());
+}
+
+void test_update_fw_without_a_path_is_an_error(void) {
+    assert_error("update-fw");
+    assert_error("update-fw   ");
+    assert_error("update-fw \"\"");
+    assert_error("update-fw \"  \"");
+}
+
+/* Not a command for the dash: nothing to pack or send 3x. */
+void test_update_fw_is_not_a_dash_command(void) {
+    ConsoleLine line = ParseConsoleLine("update-fw fw.bin");
+    TEST_ASSERT_EQUAL(SYS_CMD_NOP, line.command.cmd);
+    TEST_ASSERT_EQUAL_size_t(0, line.command.args.size());
+    assert_error("updatefw fw.bin");
+    assert_error("update fw.bin");
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_blank_lines_are_empty);
@@ -347,5 +387,9 @@ int main(void) {
     RUN_TEST(test_reboot_round_trips);
     RUN_TEST(test_skin_then_page_arrive_in_order);
     RUN_TEST(test_get_info_round_trips);
+    RUN_TEST(test_update_fw_takes_the_image_path);
+    RUN_TEST(test_update_fw_keeps_a_path_with_spaces);
+    RUN_TEST(test_update_fw_without_a_path_is_an_error);
+    RUN_TEST(test_update_fw_is_not_a_dash_command);
     return UNITY_END();
 }

@@ -183,6 +183,12 @@ add_host_test(test_trec_format exporter/test_trec_format.cpp recorder)
 add_host_test(test_dash_stream_reader exporter/test_dash_stream_reader.cpp dash_stream_reader)
 add_host_test(test_dash_info          exporter/test_dash_info.cpp          dash_info)
 
+# telemetry_exporter: update-fw (#125). The image check, then the sender against an
+# in-memory dash that is the firmware's own code: its consumer and libs/fw_update.
+add_host_test(test_firmware_image  exporter/test_firmware_image.cpp  firmware_xfer)
+add_host_test(test_firmware_sender exporter/test_firmware_sender.cpp
+    firmware_xfer SimRacing::FwUpdateCore SimRacing::Telemetry)
+
 # telemetry_exporter: stdin console. The tests pack what it parses and feed that
 # to the firmware's consumer: console line in, dash command out.
 add_host_test(test_console_commands exporter/test_console_commands.cpp

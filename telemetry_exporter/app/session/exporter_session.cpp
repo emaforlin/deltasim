@@ -5,6 +5,7 @@
 #include <random>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "acc_provider.h"
 #include "app/config/car_skin_map.h"
@@ -13,6 +14,9 @@
 #include "io/packer/telemetry_packer.h"
 #include "io/recorder/recorder.h"
 #include "io/serial/serial.h"
+#include "io/xfer/firmware_image.h"
+#include "io/xfer/firmware_sender.h"
+#include "io/xfer/xfer_link.h"
 #include "iracing_provider.h"
 #include "pipeline/telemetry_pump.h"
 
@@ -39,6 +43,25 @@ constexpr int kCommandRepeats = 3;
  * one read is the usual case and the cap only bounds a backlog. */
 constexpr size_t kDashReadChunk = 256;
 constexpr int kDashReadsPerTick = 8;
+
+/* FirmwareSender's view of the session's port. */
+class SerialXferLink final : public XferLink {
+ public:
+    explicit SerialXferLink(Serial& serial) : m_serial(serial) {}
+    bool Write(const uint8_t* data, size_t len) override { return m_serial.write(data, len); }
+    size_t Read(uint8_t* buffer, size_t capacity) override { return m_serial.read(buffer, capacity); }
+    bool SetBaud(uint32_t baud) override { return m_serial.setBaud(baud); }
+    uint32_t Baud() const override { return m_serial.baud(); }
+    bool IsOpen() const override { return m_serial.isOpen(); }
+
+ private:
+    Serial& m_serial;
+};
+
+std::chrono::milliseconds SteadyNow() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch());
+}
 
 /**
  * Turns a port name into something CreateFile() accepts.
@@ -176,6 +199,20 @@ bool ExporterSession::Start(const ExporterConfig& config) {
 }
 
 void ExporterSession::Stop() {
+    /* Mid-transfer: ABORT, so the dash resumes at once, and the port back at 115200.
+     * The link wraps m_serial, so before it goes. */
+    if (m_firmware && m_firmware->Running()) {
+        m_firmware->Cancel();
+        LogError(m_firmware->result()->may_be_installed
+                     ? "update-fw: stopped before the dash's RESULT; it has the whole image and may install it."
+                     : "update-fw: stopped mid-transfer; the dash keeps the firmware it runs.");
+    } else if (m_install.Active()) {
+        LogError("update-fw: stopped before the new image's self-test; the dash may still roll it back.");
+    }
+    m_firmware.reset();
+    m_xfer_link.reset();
+    m_install.Stop();
+
     // TelemetryPump holds raw pointers to the others, so it goes first.
     m_telemetry.reset();
     m_car_skins.reset();
@@ -220,6 +257,12 @@ void ExporterSession::SetBindings(const ScreenBindings& bindings) {
 void ExporterSession::Send(const PendingCommand& command, const std::string& source) {
     if (!Running()) {
         LogError(source + ": " + DescribeCommand(command) + ", but the exporter is not running.");
+        return;
+    }
+    /* A frame of its own between the XFER frames would be noise at the transfer's
+     * baud, and the dash is not rendering anyway. */
+    if (m_firmware) {
+        LogError(source + ": " + DescribeCommand(command) + " not sent: a firmware update is running.");
         return;
     }
 
@@ -312,8 +355,13 @@ void ExporterSession::PollDash() {
             const auto info = ParseDeviceInfo(frame.payload.data(), frame.payload.size());
             if (!info) {
                 LogError("dash: DEVICE_INFO too short (" + std::to_string(frame.payload.size()) + " bytes), ignored.");
-            } else if (const auto message = m_dash_info.OnDeviceInfo(*info)) {
+                continue;
+            }
+            if (const auto message = m_dash_info.OnDeviceInfo(*info)) {
                 Log(*message);
+            }
+            if (const auto report = m_install.OnDeviceInfo(*info)) {
+                ReportInstall(*report);
             }
         }
     }
@@ -324,13 +372,136 @@ void ExporterSession::PollDash() {
     }
 }
 
+bool ExporterSession::UpdateFirmware(const std::string& path) {
+    if (!Running()) {
+        LogError("update-fw: the exporter is not running.");
+        return false;
+    }
+    if (m_firmware) {
+        LogError("update-fw: an update is already running.");
+        return false;
+    }
+    if (!m_serial) {
+        LogError("update-fw: there is no dash to update: start the exporter with --port.");
+        return false;
+    }
+    if (m_serial_lost) {
+        LogError("update-fw: " + m_port + " is lost; try again once it is back.");
+        return false;
+    }
+
+    std::vector<uint8_t> image;
+    std::string error;
+    if (!ReadFirmwareFile(path, &image, &error)) {
+        LogError("update-fw: " + error);
+        return false;
+    }
+    const size_t size = image.size();
+
+    m_xfer_link = std::make_unique<SerialXferLink>(*m_serial);
+    m_firmware = std::make_unique<FirmwareSender>(*m_xfer_link, SteadyNow, m_log);
+    /* The session's seq, like Send(): the dash's dedupe must not take a second
+     * attempt's ENTER_UPDATE for a repeat of the first. */
+    if (!m_firmware->Start(std::move(image), m_command_seq++)) {
+        LogError("update-fw: " + path + ": " + m_firmware->result()->reason);
+        m_firmware.reset();
+        m_xfer_link.reset();
+        CheckSerial();  // a write that failed closed the port
+        return false;
+    }
+    m_firmware_progress_step = 0;
+    const FirmwareImageCheck& check = m_firmware->image();
+    Log("update-fw: " + path + ": " + (check.project.empty() ? "" : check.project + " ") + check.version + ", " +
+        std::to_string(size) + " bytes. Telemetry paused; entering update mode at " +
+        std::to_string(kXferDefaultBaud) + " baud.");
+    return true;
+}
+
+void ExporterSession::TickFirmwareUpdate() {
+    m_firmware->Tick();
+
+    const FirmwareUpdateProgress progress = m_firmware->progress();
+    if (progress.total > 0) {
+        const int step = static_cast<int>(static_cast<uint64_t>(progress.acked) * 10 / progress.total);
+        if (step > m_firmware_progress_step) {
+            m_firmware_progress_step = step;
+            Log("update-fw: " + std::to_string(step * 10) + "% (" + std::to_string(progress.acked) + " of " +
+                std::to_string(progress.total) + " bytes)");
+        }
+    }
+
+    if (m_firmware->Finished()) {
+        EndFirmwareUpdate();
+    }
+}
+
+void ExporterSession::EndFirmwareUpdate() {
+    const FirmwareUpdateResult result = *m_firmware->result();
+    const std::string version = m_firmware->image().version;
+    m_firmware.reset();
+    m_xfer_link.reset();
+
+    /* The sender has put the port back at 115200 (a closed one opens at it). What
+     * the session's reader held from before the transfer is stale. */
+    m_dash_reader.Reset();
+    CheckSerial();  // a pulled cable: SerialState::kLost, reopened every second
+
+    if (result.ok()) {
+        Log("update-fw: the dash accepted " + version + " and reboots into it; waiting for its self-test, about 10 s " +
+            "after boot. Telemetry resumes at " + std::to_string(kSerialBaud) + " baud.");
+        m_install.Start(SteadyNow());
+        /* The dash comes back from a reboot: send the car's skin again. */
+        m_car_skins->Reset();
+        return;
+    }
+    LogError("update-fw: failed: " + result.reason);
+    /* A retry the dash never took, because it is still rebooting or testing the last
+     * image, leaves that image's verdict to come. Any other attempt replaced it. */
+    if (result.code != FirmwareUpdateResult::Code::kRefused && result.code != FirmwareUpdateResult::Code::kNoReady) {
+        m_install.Stop();
+    }
+    if (m_serial_lost) {
+        return;
+    }
+    /* If the dash did install it, it reboots and its DEVICE_INFO shows the new version. */
+    const std::string kept = result.may_be_installed ? "the dash has the whole image and may install it. "
+                                                     : "the dash keeps the firmware it runs. ";
+    Log("update-fw: " + kept + "Telemetry resumes at " + std::to_string(kSerialBaud) + " baud.");
+}
+
+void ExporterSession::WatchInstall() {
+    const auto now = SteadyNow();
+    if (const auto report = m_install.Tick(now)) {
+        ReportInstall(*report);
+        return;
+    }
+    if (m_serial && !m_serial_lost && m_install.TakeAskDue(now)) {
+        Send(MakeGetInfo(), "update-fw");
+    }
+}
+
+void ExporterSession::ReportInstall(const InstallReport& report) {
+    if (report.installed) {
+        Log("update-fw: " + report.message);
+    } else {
+        LogError("update-fw: " + report.message);
+    }
+}
+
 bool ExporterSession::Tick() {
     if (!Running()) {
         return false;
     }
 
+    /* The transfer owns the port: no telemetry, no recording, no commands. */
+    if (m_firmware) {
+        TickFirmwareUpdate();
+        return false;
+    }
+
     RetrySerial();
     PollDash();
+    WatchInstall();
 
     /* Before the telemetry cycle, and whether or not a game is running, so the
      * screen can be switched with no sim open. */

@@ -9,13 +9,16 @@
  * "dash: unknown (pre-1.0)" when nothing came back within ~2 s of the port
  * opening — a dash built before the protocol had a version.
  *
- * Time is counted in session ticks (kSessionTickInterval, 16 ms), like the
- * session's other timeouts. Platform-free; tested in tests/exporter/test_dash_info.cpp.
+ * InstallWatch decides how update-fw ended, once the dash has rebooted (#125).
+ *
+ * DashInfoTracker counts time in session ticks (kSessionTickInterval, 16 ms), like
+ * the session's other timeouts; InstallWatch is given the time. Platform-free; tested in tests/exporter/test_dash_info.cpp.
  */
 
 #ifndef DASH_INFO_H
 #define DASH_INFO_H
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -46,6 +49,52 @@ std::optional<DashDeviceInfo> ParseDeviceInfo(const uint8_t* payload, size_t len
 
 /** @brief "dash: fw <version>, protocol <major>.<minor>". */
 std::string FormatDashInfo(const DashDeviceInfo& info);
+
+/* From RESULT OK to a verdict: the dash reboots, judges the new image 10 s after
+ * boot, and on a failure reboots once more into the old one. */
+constexpr std::chrono::milliseconds kInstallVerdictTimeout{30000};
+/* The dash announces itself at boot only, and a passed self-test sends nothing:
+ * GET_INFO this often is what finds out. */
+constexpr std::chrono::milliseconds kInstallAskEvery{5000};
+
+/** @brief How an update ended, as the line to log. */
+struct InstallReport {
+    bool installed = false;
+    std::string message;
+};
+
+/**
+ * @brief From update-fw's RESULT OK to the new image's self-test verdict (#125).
+ *
+ * The new image boots PENDING_VERIFY and can still be rolled back, so a DEVICE_INFO
+ * with that flag is not a verdict and the wait goes on. Without it the dash reports
+ * "installed <version> on ota_<n>", or "rolled back to <version>" when the rollback
+ * flag is set. After kInstallVerdictTimeout the report says what was missing.
+ */
+class InstallWatch {
+ public:
+    using Ms = std::chrono::milliseconds;
+
+    /** @brief RESULT OK arrived at @p now: the dash is rebooting. */
+    void Start(Ms now);
+    void Stop() { m_active = false; }
+    bool Active() const { return m_active; }
+
+    /** @brief A DEVICE_INFO arrived. Returns the verdict, once, when it is one. */
+    std::optional<InstallReport> OnDeviceInfo(const DashDeviceInfo& info);
+
+    /** @brief Once per session tick. Returns a report, once, when the wait runs out. */
+    std::optional<InstallReport> Tick(Ms now);
+
+    /** @brief True when a GET_INFO is due; the next is then kInstallAskEvery later. */
+    bool TakeAskDue(Ms now);
+
+ private:
+    bool m_active = false;
+    Ms m_deadline{0};
+    Ms m_next_ask{0};
+    std::optional<std::string> m_pending_version;  // from the last PENDING_VERIFY DEVICE_INFO
+};
 
 class DashInfoTracker {
  public:

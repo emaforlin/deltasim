@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(telemetry_exporter CXX)
+# C for libs/fw_update (io/xfer/ hashes the image with its xfer_sha256).
+project(telemetry_exporter C CXX)
 
 set(EXPORTER_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 
@@ -36,6 +37,14 @@ endif()
 if(NOT TARGET SimRacing::Protocol)
     add_subdirectory("${EXPORTER_ROOT}/../libs/protocol" libs/protocol)
 endif()
+# SimRacing::FwUpdateCore — libs/fw_update, for its SHA-256 (io/xfer/): the code
+# the dash checks the image with. It needs esp_compat.h off-target.
+if(NOT TARGET SimRacing::EspCompat)
+    add_subdirectory("${EXPORTER_ROOT}/../libs/esp_compat" libs/esp_compat)
+endif()
+if(NOT TARGET SimRacing::FwUpdateCore)
+    add_subdirectory("${EXPORTER_ROOT}/../libs/fw_update" libs/fw_update)
+endif()
 
 # The leaf directories are added one by one rather than through a CMakeLists in
 # each group, because every group straddles the portable/Windows split below:
@@ -52,6 +61,7 @@ add_subdirectory(io/recorder)
 add_subdirectory(io/packer)
 add_subdirectory(io/serial)  # dash_stream_reader here; serial itself only with the apps
 add_subdirectory(io/replay)
+add_subdirectory(io/xfer)
 add_subdirectory(app/console)
 add_subdirectory(app/dash)
 add_subdirectory(app/input)
