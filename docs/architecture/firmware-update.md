@@ -170,6 +170,15 @@ Every failure, ABORT or timeout ends in `FW_UPDATE_ABORT` the same way:
   back on. The 128-byte hardware FIFO lasts about 1.4 ms at 921600 baud, so without
   this every block write would lose the bytes in flight before they reach the 8 KB
   buffer.
+- **The UART ISR runs on Core 1.** The driver allocates it on the core that installs it,
+  so `host_link` runs every install and reinstall from a short task pinned to Core 1,
+  whichever task asks. Core 0 has the RGB panel's bounce-buffer refill ISR, which keeps
+  running in update mode (only the backlight goes off): a 60 KB copy out of PSRAM about
+  436 times a second, at the same low level as the UART ISR. At 921600 baud the FIFO has
+  8 bytes, about 87 µs, left after its 120-byte threshold, so on Core 0 a refill
+  overflowed it and the driver reset it, losing up to 128 bytes at a time. The `Stats`
+  line of `UART_READ` counts these losses as `RX_OVF` (FIFO overflows) and `RX_FULL`
+  (RX buffer full).
 - **Line time.** At 921600 baud a DATA frame carries 60 bytes in 66, about 83 KB/s of image.
   A 750 KB image takes about 9 s of line time, against the 30 s budget. At 115200 the same
   image takes about 70 s.

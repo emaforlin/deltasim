@@ -12,6 +12,10 @@
  * ESP_LOG leaves through the UART driver only: the secondary console
  * (USB-Serial-JTAG) no longer gets it. printf() and ESP_EARLY_LOG still write the
  * FIFO directly, past the mutex; this firmware logs with ESP_LOGx only.
+ *
+ * The driver, and with it the UART ISR, is always installed on Core 1, whichever
+ * task calls: Core 0 has the RGB panel's bounce-buffer refill ISR, which holds the
+ * core long enough to overflow the RX FIFO at 921600 baud (host_link.c).
  */
 
 #ifndef HOST_LINK_H
@@ -47,6 +51,18 @@ esp_err_t host_link_init(void);
  * @return Bytes read, or -1 before host_link_init() or on a driver error.
  */
 int host_link_read(uint8_t *buf, size_t len, TickType_t timeout);
+
+/** What UART0 lost since boot, from the driver's events. A lower bound: an
+ *  event that finds the driver's queue full is not counted. */
+typedef struct {
+	uint32_t fifo_overflows; /* UART_FIFO_OVF: the 128-byte RX FIFO filled before the ISR emptied it, and was reset */
+	uint32_t buffer_full;	 /* UART_BUFFER_FULL: the RX buffer was full, so the ISR stopped emptying the FIFO */
+} host_link_rx_errors_t;
+
+/**
+ * @brief Copy the RX loss counts into @p out (all zero before host_link_init()).
+ */
+void host_link_rx_errors(host_link_rx_errors_t *out);
 
 /**
  * @brief Reinstall UART0 at @p baud with an RX buffer of @p rx_buf_size bytes

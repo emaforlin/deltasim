@@ -116,8 +116,12 @@ void uart_task(void *pvParameters) {
 		// Print statistics every 5 seconds
 		uint32_t now = xTaskGetTickCount() * portTICK_PERIOD_MS;
 		if (now - last_stats_time >= 5000) {
-			ESP_LOGI(UART_TASK_TAG, "Stats: OK=%lu, CRC_FAIL=%lu (%.1f%% success)", packets_ok, packets_crc_fail,
-					 packets_ok > 0 ? (100.0f * packets_ok / (packets_ok + packets_crc_fail)) : 0.0f);
+			host_link_rx_errors_t rx;
+			host_link_rx_errors(&rx);
+			ESP_LOGI(UART_TASK_TAG, "Stats: OK=%lu, CRC_FAIL=%lu (%.1f%% success), RX_OVF=%lu, RX_FULL=%lu", packets_ok,
+					 packets_crc_fail,
+					 packets_ok > 0 ? (100.0f * packets_ok / (packets_ok + packets_crc_fail)) : 0.0f,
+					 (unsigned long)rx.fifo_overflows, (unsigned long)rx.buffer_full);
 			last_stats_time = now;
 		}
 
@@ -517,7 +521,8 @@ void app_main(void) {
 	 * RGB panel's bounce-buffer refill ISR is registered there too; that ISR has
 	 * a hard per-block deadline and starving it produces torn scanlines. Keeping
 	 * the UART parser off Core 0 leaves that core to the refill and the render
-	 * loop. */
+	 * loop. The UART ISR is on Core 1 too: host_link installs the driver there,
+	 * since a refill on Core 0 outlasts the RX FIFO at 921600 baud. */
 	xTaskCreatePinnedToCore(uart_task, "uart_rx", UART_TASK_STACK_SIZE, NULL, 5, NULL, 1);
 
 	/* Core 0, where the loop always ran (see the uart_task comment above).
