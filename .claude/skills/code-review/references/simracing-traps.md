@@ -57,6 +57,17 @@ and fixed across PRs #25 and #44. The mitigations that must stay intact:
 Any new SD access while the panel runs, any reordering of boot steps, or any new screen rebuild
 without the resync is a tearing risk that host tests and the simulation cannot show.
 
+**`CONFIG_LCD_RGB_RESTART_IN_VSYNC` must stay off** (`fw/sdkconfig.defaults`, found on the board
+2026-12-06, #124). With it on, esp_lcd v5.5.3 restarts the DMA at bounce buffer 0 every VSYNC but
+never resets `bb_eof_count`, whose parity picks the bounce buffer each EOF refills, and it ignores
+`need_restart`, so `waveshare_rgb_lcd_restart()` does nothing. Any flash write while the panel
+streams (OTA update, the self-test's otadata write) holds the non-IRAM GDMA ISR off and loses EOF
+interrupts; an odd number lost leaves the panel torn (bands, jitter, displaced chunks) until a
+reboot, and no resync fixes it. A skin switch never showed it because SD reads do not mask ISRs.
+A diff that turns it back on, or a local `fw/sdkconfig` that still has it (`idf.py` keeps an
+existing value over the defaults), is a finding, unless the IDF it builds with has the upstream fix
+(espressif/esp-idf#19070, commit 7227d74bf7: v6.1.1, and `release/v5.5` after v5.5.6).
+
 **Poll period vs frame time.** The render loop sleeps 30 ms; the comment explains it was chosen
 against a ~33.7 Hz panel and kept at the current 20 MHz pixel clock (~46 ms per frame). Polling
 faster only costs PSRAM bandwidth. A change to the pixel clock in `rgb_lcd_port.h` should revisit

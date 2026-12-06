@@ -227,6 +227,15 @@ mitigation as a skin switch ([skin switching](skin-switch.md#display-during-a-sw
 - **After an abort**, the panel is resynced (`waveshare_rgb_lcd_restart()`) and the
   backlight returns to its previous state. A backlight the host turned off stays off.
   Rendering is back within 5 s of the failure.
+- **`CONFIG_LCD_RGB_RESTART_IN_VSYNC` must stay off** (`fw/sdkconfig.defaults` says
+  why). With it on, esp_lcd never resets the EOF count whose parity picks the bounce
+  buffer to refill, and ignores the resync. The flash writes of an update lose GDMA EOF
+  interrupts; about half the time an odd number is lost, and the panel came back torn
+  after an abort (and after the self-test's otadata write) until a reboot. With it
+  off, the self-test, three aborts, a skin reload and a boot all came back clean on
+  the board, with a 60 Hz replay running. The driver bug is espressif/esp-idf#19070,
+  fixed upstream in v6.1.1 and on `release/v5.5` after v5.5.6; this firmware builds
+  with v5.5.3.
 
 ## Signed images and keys
 

@@ -68,7 +68,19 @@ CONFIG_LV_BUILD_DEMOS=n
 
 # ESP LCD Configuration
 CONFIG_LCD_RGB_ISR_IRAM_SAFE=n
-CONFIG_LCD_RGB_RESTART_IN_VSYNC=y
+# Restart in VSYNC stays OFF (#124). With it on, esp_lcd (IDF v5.5.3,
+# esp_lcd_panel_rgb.c) restarts the DMA at bounce buffer 0 every frame but never
+# resets bb_eof_count, whose parity picks the bounce buffer each EOF refills, and
+# it ignores esp_lcd_rgb_panel_restart(). A flash write (an OTA update, the
+# self-test's otadata write) holds the non-IRAM GDMA ISR off for many EOFs, which
+# arrive as one interrupt; when an odd number is lost, every refill lands in the
+# buffer being scanned out and the panel tears until a reboot. With it off the
+# driver resets the count every VSYNC, restarts by itself when a frame misses
+# EOFs, and honours the render loop's resync.
+# Upstream bug espressif/esp-idf#19070, fixed by commit 7227d74bf7: in v6.1.1,
+# and on release/v5.5 after v5.5.6 (no v5.5.x tag has it yet). Revisit only on
+# an IDF that has the fix.
+CONFIG_LCD_RGB_RESTART_IN_VSYNC=n
 
 # FAT long filename support (needed for SD card paths)
 CONFIG_FATFS_LFN_HEAP=y
