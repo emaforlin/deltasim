@@ -46,9 +46,13 @@ extern "C" {
 esp_err_t host_link_init(void);
 
 /**
- * @brief Read what UART0 received: up to @p len bytes, waiting up to @p timeout.
- *        Never runs while host_link_reconfigure() reinstalls the driver.
- * @return Bytes read, or -1 before host_link_init() or on a driver error.
+ * @brief Read what UART0 received: waits up to @p timeout for the first byte,
+ *        then returns it with whatever else is already buffered, up to @p len.
+ *        It does not wait for @p len bytes, so a steady stream never holds it
+ *        past one timeout. Never runs while host_link_reconfigure() reinstalls
+ *        the driver.
+ * @return Bytes read (0 on timeout), or -1 before host_link_init() or on a
+ *         driver error.
  */
 int host_link_read(uint8_t *buf, size_t len, TickType_t timeout);
 

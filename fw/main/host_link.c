@@ -208,8 +208,24 @@ int host_link_read(uint8_t *buf, size_t len, TickType_t timeout) {
 	if (s_rx_mutex == NULL) {
 		return -1;
 	}
+	if (len == 0) {
+		return 0;
+	}
 	xSemaphoreTake(s_rx_mutex, portMAX_DELAY);
-	int n = uart_read_bytes(HOST_LINK_UART, buf, (uint32_t)len, timeout);
+	/* Wait only for the first byte, then take what is already buffered.
+	 * uart_read_bytes() for all of len keeps reading until len bytes are in,
+	 * and a stream whose gaps stay under the timeout (60 Hz telemetry) would
+	 * hold the mutex, and with it host_link_reconfigure(), for as long as that
+	 * takes: past the host's settle time after RESULT READY. */
+	int n = uart_read_bytes(HOST_LINK_UART, buf, 1, timeout);
+	size_t buffered = 0;
+	if (n == 1 && len > 1 && uart_get_buffered_data_len(HOST_LINK_UART, &buffered) == ESP_OK && buffered > 0) {
+		const size_t more = buffered < len - 1 ? buffered : len - 1;
+		const int m = uart_read_bytes(HOST_LINK_UART, buf + 1, (uint32_t)more, 0);
+		if (m > 0) {
+			n += m;
+		}
+	}
 	count_rx_events();
 	xSemaphoreGive(s_rx_mutex);
 	return n;
@@ -231,8 +247,9 @@ esp_err_t host_link_reconfigure(uint32_t baud, int rx_buf_size) {
 		return ESP_ERR_INVALID_STATE;
 	}
 
-	/* RX first: the reader holds it for at most one read timeout. Then TX, so
-	 * no log line or frame is half-written when the driver goes away. */
+	/* RX first: the reader holds it for at most one read timeout, since
+	 * host_link_read() waits only for its first byte. Then TX, so no log line
+	 * or frame is half-written when the driver goes away. */
 	xSemaphoreTake(s_rx_mutex, portMAX_DELAY);
 	xSemaphoreTake(s_tx_mutex, portMAX_DELAY);
 	const esp_err_t drained = uart_wait_tx_done(HOST_LINK_UART, pdMS_TO_TICKS(HOST_LINK_TX_DRAIN_MS));

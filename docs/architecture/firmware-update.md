@@ -197,6 +197,11 @@ Every failure, ABORT or timeout ends in `FW_UPDATE_ABORT` the same way:
   the RX mutex (so `uart_task` is between reads), then the TX mutex, and waits for the
   TX FIFO to drain, so `READY` leaves whole at the old rate. Each switch is logged with
   the baud and the buffer size.
+- **The switch waits at most one read timeout (20 ms).** `host_link_read()` waits only
+  for its first byte and then takes what is already buffered. `uart_read_bytes()` for
+  the whole buffer would keep reading until it is full, and a stream with gaps under
+  the timeout (a 60 Hz replay sharing the port) would hold the RX mutex past the host's
+  100 ms settle: BEGIN would then reach a UART still at 115200 and be lost.
 - After `OK` the dash reboots and comes up at 115200. After an abort it reinstalls the
   driver at 115200 with the normal buffer before rendering resumes. If even that fails
   the dash restarts, since nothing could reach it.
