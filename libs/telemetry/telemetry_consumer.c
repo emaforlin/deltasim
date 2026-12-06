@@ -369,6 +369,15 @@ void telemetry_consumer_clear_xfer(void) {
 	}
 }
 
+uint32_t telemetry_consumer_xfer_space(void) {
+	uint32_t space = 0;
+	if (MUTEX_LOCK(ctx_mutex)) {
+		space = (uint32_t)(TELEM_XFER_QUEUE_DEPTH - ctx.xfers.count);
+		MUTEX_UNLOCK(ctx_mutex);
+	}
+	return space;
+}
+
 /* ── Private: dispatch a validated packet to the correct handler ──────── */
 
 static telemetry_status_t process_packet(const telemetry_raw_packet_t *pkt) {

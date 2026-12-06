@@ -39,6 +39,10 @@ flasher_args.json # Generated in build directory
 sdkconfig.old
 sdkconfig
 
+# Firmware signing key (#124): generated once per machine, never committed.
+# fw/sdkconfig.defaults says how; CI makes a throwaway one per build.
+fw/keys/
+
 # ESP-IDF dependencies
 # For older versions or manual component management
 /components/.idf/

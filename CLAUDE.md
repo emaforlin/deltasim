@@ -37,9 +37,11 @@ make config-exporter / make build-exporter
 ```bash
 cd fw/
 . $HOME/esp/esp-idf/export.sh   # once per shell
-idf.py build
+espsecure.py generate_signing_key --version 2 --scheme rsa3072 keys/signing_key.pem   # once per machine; gitignored
+idf.py build                    # signs fw.bin with keys/signing_key.pem, fails without it
 idf.py -p /dev/ttyUSB0 flash
 idf.py monitor                  # serial monitor at 115200 baud
+../tools/xfer_send.py --port /dev/ttyUSB0 build/fw.bin   # update over XFER, no cable flash (pyserial)
 ```
 
 ### Optional CMake flags (the presets set the first three)
@@ -64,7 +66,7 @@ The repo has two independent build systems:
 - `protocol` — header-only (`SimRacing::Protocol`): `telemetry_protocol.h`, the wire packets, linked by `telemetry` and the exporter; `trec_format.h`, the `.trec` recording format, written by the exporter's recorder and read by `tools/telemetry_replay`.
 - `esp_compat` — the single `esp_compat.h`: ESP-IDF error, log, heap and timer shims for desktop builds, empty under `ESP_PLATFORM`. `ESP_COMPAT_FROZEN_CLOCK` freezes `esp_timer_get_time()` at 0; `tests/` defines it.
 - `telemetry`, `render_engine`, `skin_engine`, `dash_app` — see the data flow below. `skin_engine` does not know the board's LVGL port: `skin_engine_init()` takes a `skin_engine_lock_ops_t` (the firmware passes `lvgl_port_lock`/`lvgl_port_unlock`, the simulation `NULL`).
-- `fw_update` — LVGL-free (`fw_update_core` on the desktop): the receiving end of the XFER bulk transfer, a state machine over injected sinks (`fw_update_flash_ops_t`), plus a software SHA-256. `fw/main/` provides the `esp_ota_*` sink, `tests/fw_update/` a RAM fake. Design: `docs/architecture/firmware-update.md`.
+- `fw_update` — LVGL-free (`fw_update_core` on the desktop): the receiving end of the XFER bulk transfer, a state machine over injected sinks (`fw_update_flash_ops_t`), plus a software SHA-256. `fw/main/update_mode.c` provides the `esp_ota_*` sink and the update task (rendering parked, UART0 at the transfer's baud with an 8 KB RX buffer through `host_link_reconfigure()`), `tests/fw_update/` a RAM fake, `tools/xfer_send.py` the bench sender. Design: `docs/architecture/firmware-update.md`.
 
 These libraries have dual-mode CMakeLists that detect `IDF_PATH` to work under both systems. On the desktop each defines an LVGL-free core target (`render_engine_core`, `skin_engine_core`), plus the full target when an `lvgl` target exists. `tests/` links the cores and the exporter's portable libraries; it never lists component sources. Its stub builds (`render_engine` per debug configuration, `dash_app` against fake engines, `iracing_provider` and `acc_provider` against a fake `windows.h`) come from `render_engine_add_library()`, `dash_app_add_library()`, `iracing_provider_add_library()` and `acc_provider_add_library()`, which the libraries define.
 

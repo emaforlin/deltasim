@@ -20,6 +20,7 @@
 #include "skin_engine.h"
 #include "telemetry_consumer.h"
 #include "telemetry_protocol.h"
+#include "update_mode.h"
 #include <dirent.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -36,6 +37,9 @@ static const char *UART_TASK_TAG = "UART_READ";
 
 #define UART_TASK_STACK_SIZE 4096
 #define SERIAL_BUF_SIZE 256
+/* In update mode a read goes ahead only while this many XFER frames still fit:
+ * 255 bytes complete at most 4 DATA frames (69 B each) and an END. */
+#define UART_READ_XFER_FRAMES_MAX 5
 
 /* The render loop runs a whole skin switch inline: command dispatch -> skin
  * commit -> asset load through FatFS -> LVGL widget build, with logging on
@@ -68,8 +72,18 @@ void uart_task(void *pvParameters) {
 	uint32_t last_stats_time = 0;
 
 	while (1) {
+		/* Update mode (#124): feed the parser only while a read's worth of XFER
+		 * frames fits in the consumer's ring. Otherwise the bytes wait in the
+		 * 8 KB driver buffer while the update task writes flash, instead of
+		 * being dropped as a full ring. */
+		const bool updating = update_mode_active();
+		if (updating && telemetry_consumer_xfer_space() < UART_READ_XFER_FRAMES_MAX) {
+			vTaskDelay(pdMS_TO_TICKS(1));
+			continue;
+		}
+
 		// Read data from the UART
-		int n = uart_read_bytes(HOST_LINK_UART, buffer, (SERIAL_BUF_SIZE - 1), 20 / portTICK_PERIOD_MS);
+		int n = host_link_read(buffer, (SERIAL_BUF_SIZE - 1), pdMS_TO_TICKS(20));
 
 		if (n > 0) {
 			for (int i = 0; i < n; i++) {
@@ -102,16 +116,24 @@ void uart_task(void *pvParameters) {
 		// Print statistics every 5 seconds
 		uint32_t now = xTaskGetTickCount() * portTICK_PERIOD_MS;
 		if (now - last_stats_time >= 5000) {
-			ESP_LOGI(UART_TASK_TAG, "Stats: OK=%lu, CRC_FAIL=%lu (%.1f%% success)", packets_ok, packets_crc_fail,
-					 packets_ok > 0 ? (100.0f * packets_ok / (packets_ok + packets_crc_fail)) : 0.0f);
+			host_link_rx_errors_t rx;
+			host_link_rx_errors(&rx);
+			ESP_LOGI(UART_TASK_TAG, "Stats: OK=%lu, CRC_FAIL=%lu (%.1f%% success), RX_OVF=%lu, RX_FULL=%lu", packets_ok,
+					 packets_crc_fail,
+					 packets_ok > 0 ? (100.0f * packets_ok / (packets_ok + packets_crc_fail)) : 0.0f,
+					 (unsigned long)rx.fifo_overflows, (unsigned long)rx.buffer_full);
 			last_stats_time = now;
 		}
 
 		/* Yield to allow IDLE task to run and reset watchdog. 5 ms rather than 1
 		 * cuts wake-ups 5x while staying far inside the RX buffer's headroom:
 		 * 115200 baud is ~11.5 B/ms, so ~58 bytes accumulate per period against
-		 * a 512-byte driver buffer. */
-		vTaskDelay(pdMS_TO_TICKS(5));
+		 * a 512-byte driver buffer. Not in update mode: at 921600 baud 5 ms is
+		 * ~460 bytes, more than a read takes, and the read itself blocks while
+		 * the line is quiet. */
+		if (!updating || n < 0) {
+			vTaskDelay(pdMS_TO_TICKS(5));
+		}
 	}
 	// Free the buffer and uninstall driver if the task ends (e.g., via a
 	// condition)
@@ -179,6 +201,8 @@ typedef struct {
 	telemetry_device_info_t device_info;
 	size_t psram_before;   /* heap at before_commit, for the switch log */
 	size_t internal_before;
+	bool update_pending;  /* ENTER_UPDATE accepted; the render loop runs it after the unlock */
+	uint32_t update_baud; /* its baud, 0 = stay at 115200 */
 } fw_dash_t;
 
 /* SET_BACKLIGHT. dash_app has already recorded the host's choice in
@@ -206,6 +230,28 @@ static void hook_send_device_info(void *user) {
 	if (err != ESP_OK) {
 		ESP_LOGW(TAG, "DEVICE_INFO not sent: %s", esp_err_to_name(err));
 	}
+}
+
+/* ENTER_UPDATE (#124). Runs inside dash_app_dispatch(), under the LVGL lock, so
+ * it only checks the request and records it: the render loop runs the update
+ * once the lock is released. A refused request is answered right away and the
+ * dash keeps rendering. */
+static void hook_enter_update(void *user, uint32_t baud) {
+	fw_dash_t *fw = user;
+	if (!update_mode_accepts(baud)) {
+		update_mode_refuse(baud);
+		return;
+	}
+	/* With rollback on, esp_ota_begin() refuses while this image is still
+	 * PENDING_VERIFY. Say so now, before the backlight goes off and the baud
+	 * changes, not at BEGIN. The flag clears only once the image is marked
+	 * valid (selftest_run()). */
+	if (fw->device_info.flags & TELEM_DEVINFO_FLAG_PENDING_VERIFY) {
+		update_mode_refuse_unconfirmed();
+		return;
+	}
+	fw->update_baud = baud;
+	fw->update_pending = true;
 }
 
 /* SET_SKIN / RELOAD_SKIN, the new skin staged and about to replace the old.
@@ -427,6 +473,7 @@ void app_main(void) {
 		.set_backlight = hook_set_backlight,
 		.reboot = hook_reboot,
 		.send_device_info = hook_send_device_info,
+		.enter_update = hook_enter_update,
 		.before_commit = hook_before_commit,
 		.after_commit = hook_after_commit,
 		.user = &fw,
@@ -436,8 +483,10 @@ void app_main(void) {
 	const dash_app_boot_opts_t boot = {.storage_ok = sd_ok, .default_skin = CONFIG_SKIN_ENGINE_DEFAULT_SKIN};
 	dash_app_boot_prepare(&fw.app, &boot);
 
-	/* Still before the panel streams: reading otadata suspends the cache. */
+	/* Still before the panel streams: reading otadata and the partition table
+	 * suspends the cache. */
 	fw.selftest_pending = selftest_armed();
+	update_mode_init();
 
 	// 4. Start display and turn off backlight
 	ESP_LOGI(TAG, "Initializing RGB LCD...");
@@ -480,7 +529,8 @@ void app_main(void) {
 	 * RGB panel's bounce-buffer refill ISR is registered there too; that ISR has
 	 * a hard per-block deadline and starving it produces torn scanlines. Keeping
 	 * the UART parser off Core 0 leaves that core to the refill and the render
-	 * loop. */
+	 * loop. The UART ISR is on Core 1 too: host_link installs the driver there,
+	 * since a refill on Core 0 outlasts the RX FIFO at 921600 baud. */
 	xTaskCreatePinnedToCore(uart_task, "uart_rx", UART_TASK_STACK_SIZE, NULL, 5, NULL, 1);
 
 	/* Core 0, where the loop always ran (see the uart_task comment above).
@@ -529,6 +579,21 @@ static void render_task(void *arg) {
 		if (fw->selftest_pending && esp_timer_get_time() >= SELFTEST_DELAY_US) {
 			fw->selftest_pending = false;
 			selftest_run(fw);
+		}
+
+		/* ENTER_UPDATE, recorded by its hook during the dispatch above. The
+		 * update writes flash, which suspends the cache the RGB panel streams
+		 * from: the backlight goes off, and the LVGL lock is held so LVGL draws
+		 * nothing meanwhile, as during a skin commit. update_mode_run() returns
+		 * only after a failed transfer (success reboots), and the resync below
+		 * then brings the panel and the host's backlight back. */
+		if (fw->update_pending) {
+			fw->update_pending = false;
+			set_backlight(false);
+			lvgl_port_lock(-1);
+			update_mode_run(fw->update_baud);
+			lvgl_port_unlock();
+			fw->resync_pending = true;
 		}
 
 		/* After a skin switch or a self-test pass: the same settle-and-resync
