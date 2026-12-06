@@ -77,8 +77,10 @@ sequenceDiagram
 
 1. **ENTER_UPDATE.** The consumer queues it like any system command. The render loop
    dispatches it through `dash_app`, under the LVGL lock, so the hook only checks the
-   baud and records the request. A baud the dash does not switch to gets RESULT
-   `XFER_ERR_PROTOCOL` at once, and the dash keeps rendering. After the unlock the
+   request and records it. A baud the dash does not switch to gets RESULT
+   `XFER_ERR_PROTOCOL` at once, and a running image that is still `PENDING_VERIFY`
+   gets `XFER_ERR_FLASH` (see [Failures](#failures)); either way the dash keeps
+   rendering. After the unlock the
    render loop parks and starts the update task, which clears the XFER ring and calls
    `fw_update_start()`: RESULT `READY` at 115200, then both sides switch to the
    requested baud. The sender uses 921600 by default.
@@ -141,7 +143,7 @@ Every failure, ABORT or timeout ends in `FW_UPDATE_ABORT` the same way:
 | `XFER_ERR_RESTARTED` | 5 | A new BEGIN mid-transfer; the host starts again from ENTER_UPDATE | 0 |
 | `XFER_ERR_ABORTED` | 6 | The host sent ABORT | 0 |
 | `XFER_ERR_TIMEOUT` | 7 | 3 s without an XFER frame | 0 |
-| `XFER_ERR_FLASH` | 8 | `begin`, `write` or `set_boot` failed | its `esp_err_t` |
+| `XFER_ERR_FLASH` | 8 | `begin`, `write` or `set_boot` failed; or ENTER_UPDATE while the running image is still `PENDING_VERIFY` (its first ~10 s after an update), answered at once at 115200 | its `esp_err_t`; `ESP_ERR_OTA_ROLLBACK_INVALID_STATE` (0x1506) for `PENDING_VERIFY` |
 | `XFER_ERR_IMAGE` | 9 | `end` rejected the image: bad header, or a signature from another key | its `esp_err_t` |
 | `XFER_ERR_PROTOCOL` | 10 | A malformed request: unknown kind, size 0, short payload, DATA or END before BEGIN, data past `size`, bad baud | 0 |
 
@@ -188,6 +190,11 @@ Every failure, ABORT or timeout ends in `FW_UPDATE_ABORT` the same way:
 - ENTER_UPDATE carries the baud: 0 (stay at 115200), 115200, 230400, 460800 or 921600
   (`update_mode_accepts()`). Any other value is answered with RESULT `XFER_ERR_PROTOCOL`
   at 115200, and the dash stays out of update mode.
+- **A running image still `PENDING_VERIFY` is not updated.** With rollback on,
+  `esp_ota_begin()` refuses until the image's self-test marks it valid, 10 s after
+  boot. The hook checks `TELEM_DEVINFO_FLAG_PENDING_VERIFY` and answers RESULT
+  `XFER_ERR_FLASH` with `ESP_ERR_OTA_ROLLBACK_INVALID_STATE` at 115200 right away,
+  instead of turning the backlight off and switching the baud only to fail at BEGIN.
 - The dash answers RESULT `READY` at 115200 and only then switches. The host switches once
   it has read `READY`, and waits about 100 ms before BEGIN while the dash reinstalls the
   driver.
@@ -317,7 +324,8 @@ dropped and counted in `xfer_dropped`.
     (`xfer_send.py --port <dev> fw/build/fw.bin`). The dash then boots the other slot,
     and the sender prints the version and slot from DEVICE_INFO.
   - **Three failures leave the old image as the boot slot**, with the dash back at
-    115200 and rendering within 5 s:
+    115200 and rendering within 5 s. Run them at least 10 s after an install: until
+    the new image's self-test passes, ENTER_UPDATE is refused with `XFER_ERR_FLASH`.
     - a pulled cable mid-transfer;
     - a corrupted byte (`--corrupt-at <offset>`), which ends in `XFER_ERR_IMAGE` or
       `XFER_ERR_SHA256`;

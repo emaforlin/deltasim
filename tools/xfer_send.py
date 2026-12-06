@@ -71,6 +71,7 @@ XFER_STATUS = {
     10: "XFER_ERR_PROTOCOL",
 }
 XFER_OK, XFER_READY = 0, 1
+ESP_ERR_OTA_ROLLBACK_INVALID_STATE = 0x1506  # esp_ota_ops.h: the running image is not yet confirmed
 
 # ── This sender ───────────────────────────────────────────────────────────
 BASE_BAUD = 115200          # fw/main/host_link.h HOST_LINK_BAUD
@@ -269,7 +270,10 @@ class Sender:
             )
         status, err = self.parse_result(got[1])
         if status != XFER_READY:
-            raise TransferError(f"the dash refused ENTER_UPDATE: {self.describe(status, err)}")
+            hint = ""
+            if err == ESP_ERR_OTA_ROLLBACK_INVALID_STATE:
+                hint = ": its running image is still PENDING_VERIFY, retry once its self-test passes (10 s after boot)"
+            raise TransferError(f"the dash refused ENTER_UPDATE: {self.describe(status, err)}{hint}")
         print(f"update mode at {self.baud} baud")
         self.set_baud(self.baud)
         time.sleep(BAUD_SETTLE_S)

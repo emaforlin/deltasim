@@ -233,13 +233,21 @@ static void hook_send_device_info(void *user) {
 }
 
 /* ENTER_UPDATE (#124). Runs inside dash_app_dispatch(), under the LVGL lock, so
- * it only checks the baud and records it: the render loop runs the update once
- * the lock is released. A refused baud is answered right away and the dash
- * keeps rendering. */
+ * it only checks the request and records it: the render loop runs the update
+ * once the lock is released. A refused request is answered right away and the
+ * dash keeps rendering. */
 static void hook_enter_update(void *user, uint32_t baud) {
 	fw_dash_t *fw = user;
 	if (!update_mode_accepts(baud)) {
 		update_mode_refuse(baud);
+		return;
+	}
+	/* With rollback on, esp_ota_begin() refuses while this image is still
+	 * PENDING_VERIFY. Say so now, before the backlight goes off and the baud
+	 * changes, not at BEGIN. The flag clears only once the image is marked
+	 * valid (selftest_run()). */
+	if (fw->device_info.flags & TELEM_DEVINFO_FLAG_PENDING_VERIFY) {
+		update_mode_refuse_unconfirmed();
 		return;
 	}
 	fw->update_baud = baud;

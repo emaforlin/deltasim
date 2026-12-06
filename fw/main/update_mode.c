@@ -130,10 +130,22 @@ bool update_mode_accepts(uint32_t baud) {
 	}
 }
 
+/* RESULT for an ENTER_UPDATE turned away by the hook, at 115200: the dash never
+ * leaves normal mode. */
+static void send_refusal(xfer_status_t status, esp_err_t err) {
+	const telemetry_xfer_result_t r = {.status = (uint8_t)status, .err = (int32_t)err};
+	send_frame(NULL, TELEM_PKT_XFER_RESULT, &r, sizeof r);
+}
+
 void update_mode_refuse(uint32_t baud) {
 	ESP_LOGW(TAG, "ENTER_UPDATE at %lu baud: not a rate this dash switches to", (unsigned long)baud);
-	const telemetry_xfer_result_t r = {.status = (uint8_t)XFER_ERR_PROTOCOL, .err = 0};
-	send_frame(NULL, TELEM_PKT_XFER_RESULT, &r, sizeof r);
+	send_refusal(XFER_ERR_PROTOCOL, ESP_OK);
+}
+
+void update_mode_refuse_unconfirmed(void) {
+	ESP_LOGW(TAG, "ENTER_UPDATE: this image is still PENDING_VERIFY, and esp_ota_begin() refuses until its "
+				  "self-test marks it valid");
+	send_refusal(XFER_ERR_FLASH, ESP_ERR_OTA_ROLLBACK_INVALID_STATE);
 }
 
 bool update_mode_active(void) { return s_active; }
