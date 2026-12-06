@@ -18,9 +18,10 @@ void tearDown(void) {}
 
 /* ── Version and layout ───────────────────────────────────────────────── */
 
-void test_protocol_version_is_1_0(void) {
+/* 1.1: the XFER bulk transfer (#124, #125). */
+void test_protocol_version_is_1_1(void) {
 	TEST_ASSERT_EQUAL_INT(1, TELEM_PROTOCOL_MAJOR);
-	TEST_ASSERT_EQUAL_INT(0, TELEM_PROTOCOL_MINOR);
+	TEST_ASSERT_EQUAL_INT(1, TELEM_PROTOCOL_MINOR);
 }
 
 void test_dash_to_host_types_start_at_0x20(void) {
@@ -131,7 +132,7 @@ void test_system_command_frame_reaches_the_queue(void) {
 
 int main(void) {
 	UNITY_BEGIN();
-	RUN_TEST(test_protocol_version_is_1_0);
+	RUN_TEST(test_protocol_version_is_1_1);
 	RUN_TEST(test_dash_to_host_types_start_at_0x20);
 	RUN_TEST(test_device_info_layout);
 	RUN_TEST(test_frame_build_writes_header_payload_and_crc);
