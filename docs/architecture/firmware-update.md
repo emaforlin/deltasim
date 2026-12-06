@@ -4,7 +4,7 @@ How the dash takes a signed firmware image over the telemetry link and installs 
 the inactive OTA slot (#124). The transfer is generic: BEGIN names a `kind`, and a
 firmware image is kind 1. A skin bundle can later travel as a new kind over the same
 packets. The slots, the rollback and DEVICE_INFO come from #121 and #122. The
-exporter's sender is #125.
+exporter sends an image with `update-fw <file>` (#125).
 
 ## Pieces
 
@@ -18,7 +18,8 @@ exporter's sender is #125.
 | Update mode | `fw/main/update_mode.c` | The `esp_ota_*` sink, the update task on Core 0 and the accepted bauds. The only file that calls `esp_ota_begin/write/end/abort`. |
 | UART0 | `fw/main/host_link.c` | `host_link_reconfigure()` (baud and RX buffer, after TX has drained) and `host_link_read()`, which never reads while the driver is reinstalled. |
 | Board glue | `fw/main/main.c` | The `enter_update` hook, parking the render loop with the backlight off and the LVGL lock held, and `uart_task`'s backpressure in update mode. |
-| Sender | `tools/xfer_send.py` | pyserial sender for Linux and hardware checks; see [Sender](#sender-toolsxfer_sendpy). The exporter's is #125. |
+| Sender (exporter) | `telemetry_exporter/io/xfer/` | `FirmwareSender` and the image check behind the exporter's `update-fw <file>`; see [Exporter](#exporter-update-fw). |
+| Sender (bench) | `tools/xfer_send.py` | pyserial sender for Linux and hardware checks; see [Sender](#sender-toolsxfer_sendpy). |
 
 ## Packets
 
@@ -39,15 +40,16 @@ most 64 bytes, multi-byte fields little-endian.
   the ACK to BEGIN. It lets the host confirm each 4 KB block as it lands.
 - **`sha256`** covers all `size` bytes. It checks the transfer's integrity. The signature
   checks who built the image (see [Signed images](#signed-images-and-keys)).
-- **The protocol version stays 1.0.** The XFER packets do not bump `TELEM_PROTOCOL_MINOR`
-  yet. The bump waits for the exporter's update pipeline (#125), so that 1.1 means "this
-  dash can be updated".
+- **The protocol version is 1.1.** The XFER packets and `ENTER_UPDATE` are its minor
+  bump, made together with the exporter's sender (#125): a dash that reports 1.1 or later
+  in DEVICE_INFO can be updated over the link. Firmware built at 1.0 that already has
+  update mode (#124) takes an update too; one without it never answers `READY`.
 
 ## Sequence
 
 ```mermaid
 sequenceDiagram
-    participant Host as host (xfer_send.py)
+    participant Host as host (exporter or xfer_send.py)
     participant UART as uart_task + consumer (Core 1)
     participant App as render task → dash_app (Core 0)
     participant Upd as fw_update task (Core 0)
@@ -291,6 +293,58 @@ tools/xfer_send.py --port /dev/ttyUSB0 [--baud 921600] [--corrupt-at OFFSET] fw/
 - **Exit status** is 0 only on `XFER_OK`, 1 for a failed transfer, 2 for a file the sender
   will not send.
 
+## Exporter (`update-fw`)
+
+```text
+update-fw C:\path\to\fw.bin        typed into the running exporter's console
+```
+
+The same sequence and rules as `tools/xfer_send.py`, in C++, inside a running session, so
+nothing has to close the COM port first.
+
+| Piece | Where | Job |
+|---|---|---|
+| `CheckFirmwareImage()` | `io/xfer/firmware_image.h` | Before a byte goes out: `0xE9` at byte 0, chip id 9 (ESP32-S3) in the image header, `esp_app_desc_t` (magic `0xABCD5432`) at byte 32, at most 4 MB. Each failure has its own message. The version for BEGIN and the log comes from `esp_app_desc_t`. |
+| `FirmwareSender` | `io/xfer/firmware_sender.h` | ENTER_UPDATE → READY → baud switch → BEGIN → DATA with a two-block window → END → RESULT, one `Tick()` at a time, over an `XferLink` and an injected clock. Portable. |
+| `ExporterSession::UpdateFirmware()` | `app/session/` | Reads the file, starts the sender and drives it from `Tick()` instead of the telemetry pump. |
+| `Serial::setBaud()` | `io/serial/` | `SetCommState()` with the new rate; RTS and DTR stay low. |
+
+- **The checks run before ENTER_UPDATE**, so a wrong file never darkens the dash. The dash
+  still checks the header and the signature at END.
+- **ENTER_UPDATE** goes out 3 times with the session's next command seq, so the dash's
+  (COMMAND, SEQ) dedupe never drops a second attempt. It is not recorded: a replay must not
+  put a dash in update mode.
+- **Ticks, not a loop.** The session ticks every 16 ms, and each tick writes at most 50 ms
+  of line time (`kXferWriteBudget`: about 4.6 KB at 921600, 576 bytes at 115200). A write
+  then never blocks near `Serial`'s 500 ms timeout, and the window keeps the line busy
+  between ticks.
+- **Timings** as the bench sender: `READY` within 3 s, 100 ms after the baud switch before
+  BEGIN, its ACK within 3 s, 1 s without an ACK resends from the last acknowledged offset,
+  five resends without progress send ABORT, `RESULT` within 10 s of END.
+- **Every ending** puts the port back at the baud it had (115200). A failure after `READY`
+  that the dash did not report itself also sends ABORT, so the dash resumes at once instead
+  of after its 3 s timeout.
+- **The session around it.** While the sender runs, `Tick()` does nothing else: no
+  telemetry, no recording, no key bindings, and `Send()` refuses commands. The dash's log
+  lines are still relayed. Progress is logged every 10 %. After the RESULT, or a failure,
+  telemetry resumes at 115200; a pulled cable is `SerialState::kLost`, reopened about once
+  a second.
+- **After `OK`** the session waits up to 30 s for the new image's self-test (`InstallWatch`
+  in `app/dash/dash_info.h`), asking with GET_INFO every 5 s.
+  - A DEVICE_INFO with `TELEM_DEVINFO_FLAG_PENDING_VERIFY` is not a verdict: the image can
+    still be rolled back. (`tools/xfer_send.py` does not wait: it prints `(pending verify)`.)
+  - Without that flag it logs `update-fw: installed <version> on ota_<n>`, or
+    `update-fw: rolled back to <version>` when the rollback flag is set.
+  - After 30 s it says whether the dash was silent or still pending.
+  - It also sends the car's skin again, as after a reopened port.
+- **A failure after END without a RESULT** (none within 10 s, a lost port, the exporter
+  stopped) leaves the outcome open, because the dash has the whole image and may install
+  it. `FirmwareUpdateResult::may_be_installed` marks it, and the session then does not say
+  that the dash keeps its firmware.
+- **`XFER_ERR_FLASH` with 0x1506** to ENTER_UPDATE is reported as the self-test still to
+  pass, not as a flash error. The last install's verdict is still awaited.
+- **The GUI** has no update button yet (#128).
+
 ## Simulation
 
 The simulation passes no `enter_update` hook. ENTER_UPDATE is logged and ignored, and the
@@ -311,6 +365,8 @@ dropped and counted in `xfer_dropped`.
 | A repeat over the last acknowledged offset re-sends the ACK | every repeat silent | A lost final ACK would otherwise stall the host. Ordinary repeats stay silent, so a resend produces one ACK, not one per chunk. |
 | `uart_task` backpressure in update mode | a deeper XFER ring | The 8 KB the window needs already sits in the driver's RX buffer; a ring that deep would double it. |
 | `OTA_WITH_SEQUENTIAL_WRITES` | erasing the slot in `esp_ota_begin()` | A whole-slot erase before ACK(0) takes seconds, close to the 3 s timeout. |
+| The exporter's sender runs one step per session tick, with a write budget | a blocking loop inside `update-fw` | The session's thread also serves the console and, later, the GUI's status. 50 ms of line time per tick keeps every write far under `Serial`'s 500 ms timeout at any accepted baud. |
+| The exporter checks the chip id and `esp_app_desc_t` before ENTER_UPDATE | leaving every check to the dash | A wrong file would otherwise park the display and fail only after the whole transfer. |
 
 ## Tests
 
@@ -328,10 +384,31 @@ dropped and counted in `xfer_dropped`.
     - every abort, sink errors and malformed frames, none of which calls `set_boot`.
   - `tests/dash_app/test_dash_app.c`: ENTER_UPDATE calls the hook once with its baud,
     and is ignored without one.
+  - `tests/exporter/test_firmware_image.cpp`: a good image and its version; no `0xE9`,
+    another chip, no `esp_app_desc_t` and over 4 MB, each with its own message.
+  - `tests/exporter/test_firmware_sender.cpp`: `FirmwareSender` against an in-memory dash
+    that runs `telemetry_consumer` and `libs/fw_update`, with a baud on each side:
+    - the image arrives byte-equal, at 921600 and at 115200, and progress never decreases
+      and ends at the image size;
+    - a dropped ACK and a CRC-32 mismatch each resend from the last acknowledged offset,
+      and a lost chunk from the dash's gap ACK;
+    - five resends without progress send ABORT; a dash that never answers `READY` fails
+      within 3 s; every failure leaves the link at its first baud;
+    - a refused image writes nothing; a dash still `PENDING_VERIFY` is reported as such;
+    - an update that ends after END without a RESULT is marked as maybe installed.
+  - `tests/exporter/test_dash_info.cpp`: `InstallWatch` never reports `installed` on
+    `PENDING_VERIFY`, reports the rollback, and gives up after 30 s.
+  - `tests/exporter/test_console_commands.cpp`: `update-fw` with a path containing spaces,
+    in quotes, and with no path.
 - Hardware, with `tools/xfer_send.py`:
   - **A signed image** installs in under 30 s at 921600 while a 60 Hz replay runs
     (`xfer_send.py --port <dev> fw/build/fw.bin`). The dash then boots the other slot,
     and the sender prints the version and slot from DEVICE_INFO.
+  - **With the exporter**, `update-fw fw/build/fw.bin` in a running CLI session pauses
+    telemetry, prints progress and ends with `installed <version> on ota_<n>`; telemetry
+    then resumes at 115200. A cable pulled mid-transfer prints the reason, and the session
+    goes back to reopening the port about once a second. An image built with
+    `-DFW_SELFTEST_FORCE_FAIL=ON` ends in `rolled back to <version>`.
   - **Three failures leave the old image as the boot slot**, with the dash back at
     115200 and rendering within 5 s. Run them at least 10 s after an install: until
     the new image's self-test passes, ENTER_UPDATE is refused with `XFER_ERR_FLASH`.
