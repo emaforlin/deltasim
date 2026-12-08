@@ -5,6 +5,10 @@ idf_component_register(
     PRIV_REQUIRES sd
 )
 
+# The image descriptor the hosts read out of fw.bin (#157). Nothing in the firmware
+# refers to it, so without this the linker drops it.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-u fw_image_desc")
+
 # Test-only (#121): an image whose self-test always fails, to exercise the
 # rollback. Build it in its own directory, never in fw/build, where the CMake
 # cache would keep it for every later build:

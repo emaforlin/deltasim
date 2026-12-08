@@ -320,6 +320,22 @@ static void log_ota_boot(void) {
 			 invalid ? invalid->label : "none");
 }
 
+/* The partition layout this image is built for (fw/partitions.csv). An image finds
+ * the table only at the offset it was built with, so it runs on no other layout, and
+ * DEVICE_INFO can report the same constant. An fw/sdkconfig from before layout 2
+ * keeps the old offset: stop the build instead of mislabelling the image. */
+#if CONFIG_PARTITION_TABLE_OFFSET != 0x10000
+#error "partition layout 2 needs CONFIG_PARTITION_TABLE_OFFSET=0x10000: delete fw/sdkconfig and run idf.py fullclean"
+#endif
+#define FW_LAYOUT TELEM_DEVINFO_LAYOUT_AB_OTA_KEYS
+
+/* Read by the hosts out of fw.bin, never by the firmware: fw/main/CMakeLists.txt
+ * keeps it in the link. */
+const __attribute__((section(".rodata_custom_desc"))) telemetry_image_desc_t fw_image_desc = {
+	.magic = TELEM_IMAGE_DESC_MAGIC,
+	.layout = FW_LAYOUT,
+};
+
 /* DEVICE_INFO's platform half: firmware version, running slot, rollback state.
  * Reads otadata, so app_main calls it before the RGB panel streams from PSRAM.
  * ROLLED_BACK is set exactly when a slot was marked invalid
@@ -339,11 +355,10 @@ static void device_info_init(fw_dash_t *fw) {
 	if (running->subtype >= ESP_PARTITION_SUBTYPE_APP_OTA_MIN && running->subtype < ESP_PARTITION_SUBTYPE_APP_OTA_MAX) {
 		slot = (uint8_t)(running->subtype - ESP_PARTITION_SUBTYPE_APP_OTA_MIN);
 	}
-	dash_app_fill_device_info(&fw->device_info, esp_app_get_description()->version, TELEM_DEVINFO_LAYOUT_AB_OTA,
-							  slot, flags);
-	ESP_LOGI(TAG, "device info: fw %s, protocol %d.%d, skin schema %u, slot %u, flags 0x%02X",
+	dash_app_fill_device_info(&fw->device_info, esp_app_get_description()->version, FW_LAYOUT, slot, flags);
+	ESP_LOGI(TAG, "device info: fw %s, protocol %d.%d, skin schema %u, layout %u, slot %u, flags 0x%02X",
 			 fw->device_info.fw_version, TELEM_PROTOCOL_MAJOR, TELEM_PROTOCOL_MINOR, fw->device_info.skin_schema,
-			 slot, flags);
+			 fw->device_info.layout, slot, flags);
 }
 
 /* ── Self-test of a new OTA image ──
