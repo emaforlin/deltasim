@@ -7,7 +7,8 @@ The bench and Linux sender for update mode; the exporter's is #125. It speaks
 the protocol in libs/protocol/telemetry_protocol.h, as
 docs/architecture/firmware-update.md describes it:
 
-  ENTER_UPDATE(baud) -> RESULT READY at 115200 -> both sides switch to the baud
+  GET_INFO -> DEVICE_INFO, whose partition layout must be the image's (#157)
+  -> ENTER_UPDATE(baud) -> RESULT READY at 115200 -> both sides switch to the baud
   -> BEGIN -> ACK(0) -> DATA, at most two 4 KB blocks unacknowledged -> END
   -> RESULT OK, and the dash reboots into the new slot.
 
@@ -55,7 +56,11 @@ XFER_BLOCK_SIZE = 4096
 XFER_WINDOW_BLOCKS = 2
 XFER_DATA_MAX = 60
 XFER_VERSION_LEN = 16
+DEVINFO_LAYOUT_AB_OTA = 1   # what an image without an image descriptor was built for
 DEVINFO_FLAG_ROLLED_BACK, DEVINFO_FLAG_PENDING_VERIFY = 0x01, 0x02
+DEVINFO_SIZE = 38           # telemetry_device_info_t
+IMAGE_DESC_OFFSET = 288     # telemetry_image_desc_t in fw.bin: u32 magic, u8 layout
+IMAGE_DESC_MAGIC = 0x48534144
 
 XFER_STATUS = {
     0: "XFER_OK",
@@ -77,6 +82,7 @@ ESP_ERR_OTA_ROLLBACK_INVALID_STATE = 0x1506  # esp_ota_ops.h: the running image 
 BASE_BAUD = 115200          # fw/main/host_link.h HOST_LINK_BAUD
 SLOT_SIZE = 4 * 1024 * 1024  # fw/partitions.csv: ota_0 and ota_1
 COMMAND_REPEATS = 3         # one seq, the dash drops the repeats
+LAYOUT_TIMEOUT_S = 3.0      # for the DEVICE_INFO before the transfer
 READY_TIMEOUT_S = 3.0
 BAUD_SETTLE_S = 0.1         # the dash reinstalls UART0 after READY has left
 BEGIN_ACK_TIMEOUT_S = 3.0
@@ -173,6 +179,15 @@ def check_image(image):
     return "unknown"
 
 
+def image_layout(image):
+    """The partition layout the image boots on (telemetry_image_desc_t)."""
+    if len(image) >= IMAGE_DESC_OFFSET + 8:
+        magic, layout = struct.unpack_from("<IB", image, IMAGE_DESC_OFFSET)
+        if magic == IMAGE_DESC_MAGIC:
+            return layout
+    return DEVINFO_LAYOUT_AB_OTA
+
+
 def chunks(start, end):
     """60-byte DATA chunks from `start` to `end`, cut at every block boundary."""
     off = start
@@ -258,6 +273,24 @@ class Sender:
             print(f"\r  {acked} / {self.size} bytes ({pct}%)", end="", flush=True)
 
     # ── the transfer ──
+    def check_layout(self):
+        """An image boots only on the partition layout it was built for, and an
+        update cannot change the dash's: refuse before ENTER_UPDATE."""
+        self.port.reset_input_buffer()
+        for _ in range(COMMAND_REPEATS):
+            self.write(system_command(SYS_CMD_GET_INFO, self.seq))
+        got = self.wait_frame({PKT_DEVICE_INFO}, LAYOUT_TIMEOUT_S)
+        if got is None or len(got[1]) < DEVINFO_SIZE:
+            raise TransferError(
+                f"no DEVICE_INFO within {LAYOUT_TIMEOUT_S:.0f} s: is the dash running a firmware with update mode (#124)?"
+            )
+        dash, image = got[1][3], image_layout(self.image)
+        if dash != image:
+            raise TransferError(
+                f"the image is for partition layout {image} and the dash has layout {dash}: "
+                "an update cannot change it, the dash needs a cable flash (idf.py flash)"
+            )
+
     def enter_update(self):
         self.port.reset_input_buffer()
         cmd = system_command(SYS_CMD_ENTER_UPDATE, self.seq, struct.pack("<I", self.baud))
@@ -385,7 +418,7 @@ class Sender:
         next_ask = start + GET_INFO_EVERY_S
         while time.monotonic() - start < DEVICE_INFO_TIMEOUT_S:
             for ptype, p in self.poll():
-                if ptype == PKT_DEVICE_INFO and len(p) >= 38:
+                if ptype == PKT_DEVICE_INFO and len(p) >= DEVINFO_SIZE:
                     _major, _minor, _schema, _layout, slot, flags = struct.unpack_from("<6B", p)
                     version = p[6:38].split(b"\0", 1)[0].decode("ascii", "replace")
                     if flags & DEVINFO_FLAG_ROLLED_BACK:
@@ -404,6 +437,7 @@ class Sender:
         return False
 
     def run(self):
+        self.check_layout()
         self.enter_update()
         try:
             self.begin()
