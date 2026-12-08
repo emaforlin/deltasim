@@ -44,6 +44,17 @@ void test_device_info_layout(void) {
 	TEST_ASSERT_EQUAL_HEX8(0x01, TELEM_DEVINFO_FLAG_ROLLED_BACK);
 	TEST_ASSERT_EQUAL_HEX8(0x02, TELEM_DEVINFO_FLAG_PENDING_VERIFY);
 	TEST_ASSERT_EQUAL_INT(1, TELEM_DEVINFO_LAYOUT_AB_OTA);
+	TEST_ASSERT_EQUAL_INT(2, TELEM_DEVINFO_LAYOUT_AB_OTA_KEYS);
+}
+
+/* Read out of fw.bin by the hosts, tools/xfer_send.py included (#157). */
+void test_image_desc_layout(void) {
+	TEST_ASSERT_EQUAL_INT(24 + 8 + 256, TELEM_IMAGE_DESC_OFFSET);
+	TEST_ASSERT_EQUAL_size_t(8, sizeof(telemetry_image_desc_t));
+	TEST_ASSERT_EQUAL_size_t(0, offsetof(telemetry_image_desc_t, magic));
+	TEST_ASSERT_EQUAL_size_t(4, offsetof(telemetry_image_desc_t, layout));
+	const uint32_t magic = TELEM_IMAGE_DESC_MAGIC;
+	TEST_ASSERT_EQUAL_MEMORY("DASH", &magic, 4);
 }
 
 /* ── telemetry_frame_build() ──────────────────────────────────────────── */
@@ -135,6 +146,7 @@ int main(void) {
 	RUN_TEST(test_protocol_version_is_1_1);
 	RUN_TEST(test_dash_to_host_types_start_at_0x20);
 	RUN_TEST(test_device_info_layout);
+	RUN_TEST(test_image_desc_layout);
 	RUN_TEST(test_frame_build_writes_header_payload_and_crc);
 	RUN_TEST(test_frame_build_empty_payload);
 	RUN_TEST(test_frame_build_largest_payload_fits_max_frame);
