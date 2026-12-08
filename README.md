@@ -113,7 +113,20 @@ the current skin from disk after you edit its `skin.json`.
 
 #### Build & Flash
 
-The first flash onto the two-slot OTA layout (#121) must be a full idf.py flash: delete fw/sdkconfig and run idf.py fullclean first, since an existing sdkconfig keeps the old single-app table. idf.py app-flash is not enough.
+The first flash onto partition layout 2 (#157) must be a full flash by cable, on an erased
+chip: an update over the telemetry link cannot move a board to it, and `idf.py app-flash`
+is not enough. An existing `fw/sdkconfig` keeps the old table offset and the build stops
+with an error, so delete it first:
+
+```bash
+cd fw/
+rm -f sdkconfig && idf.py fullclean
+idf.py build
+idf.py -p /dev/ttyUSB0 erase-flash flash
+```
+
+The erase matters: `nvs` and `nvs_keys` sit where older layouts had other data. Skins are
+on the SD card and stay. After that, the usual build and flash:
 
 ```bash
 cd fw/

@@ -45,6 +45,46 @@ most 64 bytes, multi-byte fields little-endian.
   in DEVICE_INFO can be updated over the link. Firmware built at 1.0 that already has
   update mode (#124) takes an update too; one without it never answers `READY`.
 
+## Partition layout
+
+`fw/partitions.csv` is layout 2 (#157). DEVICE_INFO reports it in `layout`
+(`TELEM_DEVINFO_LAYOUT_*`).
+
+| Region | Offset | Size | Flag | Notes |
+|---|---|---|---|---|
+| bootloader | 0x0 | 64 KB | | `idf.py build` fails if it does not fit below the table. A Secure Boot v2 and Flash Encryption one takes 48 KB; layout 1 had 32 KB. |
+| partition table | 0x10000 | 4 KB | | `CONFIG_PARTITION_TABLE_OFFSET` |
+| `nvs` | 0x11000 | 24 KB | none | NVS encrypts itself with the keys in `nvs_keys`, so it must not carry `encrypted`. |
+| `otadata` | 0x17000 | 8 KB | none | ESP-IDF always encrypts it, and the app slots, on a chip with Flash Encryption. |
+| `phy_init` | 0x19000 | 4 KB | none | |
+| `nvs_keys` | 0x1A000 | 4 KB | `encrypted` | |
+| `ota_0` | 0x20000 | 4 MB | none | Same offset as in layout 1. |
+| `ota_1` | 0x420000 | 4 MB | none | Same offset as in layout 1. |
+| `coredump` | 0x820000 | 64 KB | `encrypted` | Without the flag a core dump would write RAM to flash in plain text. |
+
+0x1B000-0x20000 and 0x830000-16 MB are unallocated. On a chip without Flash Encryption,
+which is every board today, the `encrypted` flag does nothing.
+
+| `layout` | Constant | Table at | |
+|---|---|---|---|
+| 1 | `TELEM_DEVINFO_LAYOUT_AB_OTA` | 0x8000 | Two OTA slots (#121). |
+| 2 | `TELEM_DEVINFO_LAYOUT_AB_OTA_KEYS` | 0x10000 | The same slots, plus `nvs_keys` and the larger bootloader region (#157). |
+
+- **An update cannot change the layout.** It writes an app slot, never the table or the
+  bootloader. Moving a board to another layout takes a cable flash, on an erased chip
+  (README, "Build & Flash").
+- **An image boots only on the layout it was built for.** The table's offset is compiled
+  into the app. On another layout it finds no partitions, aborts at boot, and the
+  bootloader rolls back.
+- **The image says which one that is.** `fw.bin` carries a `telemetry_image_desc_t`
+  (magic `DASH`, then `layout`) at byte 288, right after `esp_app_desc_t`: ESP-IDF's
+  custom app descriptor, defined in `fw/main/main.c`. An image without it predates
+  layout 2 and counts as layout 1.
+- **Both senders compare it with DEVICE_INFO** before ENTER_UPDATE. On a mismatch, in
+  either direction, they report that the dash needs a cable flash and start no transfer.
+- **The tools that read the table from a board** (`otatool.py`, `parttool.py`) assume
+  0x8000: pass `--partition-table-offset 0x10000`.
+
 ## Sequence
 
 ```mermaid
@@ -272,6 +312,9 @@ tools/xfer_send.py --port /dev/ttyUSB0 [--baud 921600] [--corrupt-at OFFSET] fw/
   asserted alone. It is not opened exclusively, so a replay can share it.
 - **The image** must start with `0xE9` and fit a 4 MB slot; the version for BEGIN comes
   from `esp_app_desc_t` (magic `0xABCD5432` at offset 32).
+- **The partition layout** must be the dash's: the sender asks with GET_INFO first, and a
+  mismatch, or no DEVICE_INFO within 3 s, fails before ENTER_UPDATE (see
+  [Partition layout](#partition-layout)).
 - **ENTER_UPDATE** goes out 3 times with one seq. No `READY` within 3 s fails.
 - **DATA** chunks are 60 bytes, cut at every block boundary, so a block ends on a chunk
   and a resend from a block boundary starts on one. At most two blocks go out before the
@@ -305,12 +348,15 @@ nothing has to close the COM port first.
 | Piece | Where | Job |
 |---|---|---|
 | `CheckFirmwareImage()` | `io/xfer/firmware_image.h` | Before a byte goes out: `0xE9` at byte 0, chip id 9 (ESP32-S3) in the image header, `esp_app_desc_t` (magic `0xABCD5432`) at byte 32, at most 4 MB. Each failure has its own message. The version for BEGIN and the log comes from `esp_app_desc_t`. |
+| `CheckFirmwareLayout()` | `io/xfer/firmware_image.h` | The image's [partition layout](#partition-layout) is the dash's. `FirmwareSender::Start()` refuses the image otherwise. |
 | `FirmwareSender` | `io/xfer/firmware_sender.h` | ENTER_UPDATE → READY → baud switch → BEGIN → DATA with a two-block window → END → RESULT, one `Tick()` at a time, over an `XferLink` and an injected clock. Portable. |
 | `ExporterSession::UpdateFirmware()` | `app/session/` | Reads the file, starts the sender and drives it from `Tick()` instead of the telemetry pump. |
 | `Serial::setBaud()` | `io/serial/` | `SetCommState()` with the new rate; RTS and DTR stay low. |
 
 - **The checks run before ENTER_UPDATE**, so a wrong file never darkens the dash. The dash
   still checks the header and the signature at END.
+- **The dash's layout** comes from the last DEVICE_INFO since the port opened. Without one,
+  `update-fw` sends GET_INFO, says so and does not start.
 - **ENTER_UPDATE** goes out 3 times with the session's next command seq, so the dash's
   (COMMAND, SEQ) dedupe never drops a second attempt. It is not recorded: a replay must not
   put a dash in update mode.
@@ -367,6 +413,7 @@ dropped and counted in `xfer_dropped`.
 | `OTA_WITH_SEQUENTIAL_WRITES` | erasing the slot in `esp_ota_begin()` | A whole-slot erase before ACK(0) takes seconds, close to the 3 s timeout. |
 | The exporter's sender runs one step per session tick, with a write budget | a blocking loop inside `update-fw` | The session's thread also serves the console and, later, the GUI's status. 50 ms of line time per tick keeps every write far under `Serial`'s 500 ms timeout at any accepted baud. |
 | The exporter checks the chip id and `esp_app_desc_t` before ENTER_UPDATE | leaving every check to the dash | A wrong file would otherwise park the display and fail only after the whole transfer. |
+| The image carries its partition layout (`telemetry_image_desc_t`) | the sender assuming the layout it was built with | `update-fw` and `xfer_send.py` take any file, older firmware included. The sender's own version says nothing about it. |
 
 ## Tests
 
@@ -385,7 +432,8 @@ dropped and counted in `xfer_dropped`.
   - `tests/dash_app/test_dash_app.c`: ENTER_UPDATE calls the hook once with its baud,
     and is ignored without one.
   - `tests/exporter/test_firmware_image.cpp`: a good image and its version; no `0xE9`,
-    another chip, no `esp_app_desc_t` and over 4 MB, each with its own message.
+    another chip, no `esp_app_desc_t` and over 4 MB, each with its own message; the
+    partition layout, with and without a descriptor.
   - `tests/exporter/test_firmware_sender.cpp`: `FirmwareSender` against an in-memory dash
     that runs `telemetry_consumer` and `libs/fw_update`, with a baud on each side:
     - the image arrives byte-equal, at 921600 and at 115200, and progress never decreases
@@ -394,7 +442,7 @@ dropped and counted in `xfer_dropped`.
       and a lost chunk from the dash's gap ACK;
     - five resends without progress send ABORT; a dash that never answers `READY` fails
       within 3 s; every failure leaves the link at its first baud;
-    - a refused image writes nothing; a dash still `PENDING_VERIFY` is reported as such;
+    - a refused image, or one for another partition layout, writes nothing; a dash still `PENDING_VERIFY` is reported as such;
     - an update that ends after END without a RESULT is marked as maybe installed.
   - `tests/exporter/test_dash_info.cpp`: `InstallWatch` never reports `installed` on
     `PENDING_VERIFY`, reports the rollback, and gives up after 30 s.

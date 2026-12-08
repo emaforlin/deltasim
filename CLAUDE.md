@@ -90,7 +90,7 @@ Binary packet format over serial, the same in both directions: `[0xAA 0x55] [TYP
 
 ESP32-S3 with octal SPIRAM, 16MB flash, RGB LCD (1024x600), GT911 touch controller, I2C IO expander. Config in `fw/sdkconfig.defaults`.
 
-Flash layout in fw/partitions.csv: nvs, otadata, phy_init, two 4 MB OTA slots (ota_0, ota_1) and a 64 KB coredump partition; 0x830000-16 MB is unallocated. Bootloader rollback is on: a PENDING_VERIFY image validates itself 10 s after boot (fw/main/main.c).
+Flash layout 2 in fw/partitions.csv, with the table itself at 0x10000 (`CONFIG_PARTITION_TABLE_OFFSET`, 64 KB for the bootloader): nvs, otadata, phy_init, nvs_keys, two 4 MB OTA slots (ota_0, ota_1) and a 64 KB coredump partition; 0x830000-16 MB is unallocated. An update cannot change the layout, and an image boots only on the one it was built for: `fw.bin` carries its layout in a `telemetry_image_desc_t`, DEVICE_INFO reports the dash's, and both senders refuse a mismatch (`docs/architecture/firmware-update.md`, "Partition layout"). Bootloader rollback is on: a PENDING_VERIFY image validates itself 10 s after boot (fw/main/main.c).
 
 ## Documentation
 
