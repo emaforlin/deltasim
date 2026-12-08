@@ -6,8 +6,8 @@
  *   Start(image) --ENTER_UPDATE(baud)--> READY at 115200 --switch the baud, 100 ms-->
  *   BEGIN --> ACK(0) --> DATA, at most two 4 KB blocks unacknowledged --> END --> RESULT
  *
- * - **Start()** checks the image (firmware_image.h) first. A refused image ends the
- *   update before anything is written. Then ENTER_UPDATE goes out 3 times with one seq.
+ * - **Start()** checks the image (firmware_image.h) first, and that it is for the dash's
+ *   partition layout. A refused image ends the update before anything is written. Then ENTER_UPDATE goes out 3 times with one seq.
  * - **READY** must come within 3 s at the link's first baud; then the link switches to
  *   the transfer baud. Any other RESULT is the dash refusing.
  * - **DATA** chunks are 60 bytes, cut at every block boundary, so a block ends on a
@@ -73,6 +73,7 @@ struct FirmwareUpdateResult {
     enum class Code {
         kOk,              // RESULT OK: the dash reboots into the image
         kBadImage,        // the image check refused it; nothing was written
+        kWrongLayout,     // the image is for another partition layout; nothing was written
         kPortLost,        // a write, read or baud switch failed: the cable is out
         kNoReady,         // no RESULT READY within 3 s of ENTER_UPDATE
         kRefused,         // the dash answered ENTER_UPDATE or BEGIN with an error
@@ -107,10 +108,11 @@ class FirmwareSender {
      * @brief Check @p image and, when it passes, send ENTER_UPDATE.
      * @param seq   ENTER_UPDATE's seq: the caller's command counter, so the dash's
      *              (COMMAND, SEQ) dedupe never drops a second attempt.
+     * @param dash_layout  DEVICE_INFO's layout: an image for another one is refused.
      * @param baud  The transfer's baud, one the dash accepts.
      * @return false when it did not start: result() says why. A refused image writes nothing.
      */
-    bool Start(std::vector<uint8_t> image, uint8_t seq, uint32_t baud = kXferDefaultBaud);
+    bool Start(std::vector<uint8_t> image, uint8_t seq, uint8_t dash_layout, uint32_t baud = kXferDefaultBaud);
 
     /** @brief Read what the dash sent and write what is due. Call often; a no-op unless Running(). */
     void Tick();

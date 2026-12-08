@@ -70,6 +70,40 @@ void test_exactly_the_slot_size_fits(void) {
     TEST_ASSERT_TRUE(check(make_image(kFirmwareSlotSize)).ok());
 }
 
+/* ── The partition layout (#157) ─────────────────────────────────────────── */
+
+void test_the_layout_comes_from_the_image_descriptor(void) {
+    std::vector<uint8_t> image = make_image(4096);
+    put_u32(image, TELEM_IMAGE_DESC_OFFSET, TELEM_IMAGE_DESC_MAGIC);
+    image[TELEM_IMAGE_DESC_OFFSET + 4] = TELEM_DEVINFO_LAYOUT_AB_OTA_KEYS;
+    const FirmwareImageCheck c = check(image);
+    TEST_ASSERT_TRUE(c.ok());
+    TEST_ASSERT_EQUAL_UINT8(2, c.layout);
+}
+
+/* Firmware from before layout 2 has ordinary data there, or ends before it. */
+void test_an_image_without_the_descriptor_is_layout_1(void) {
+    TEST_ASSERT_EQUAL_UINT8(1, check(make_image(4096)).layout);
+
+    std::vector<uint8_t> cut = make_image(4096);
+    put_u32(cut, TELEM_IMAGE_DESC_OFFSET, TELEM_IMAGE_DESC_MAGIC);
+    cut[TELEM_IMAGE_DESC_OFFSET + 4] = TELEM_DEVINFO_LAYOUT_AB_OTA_KEYS;
+    cut.resize(TELEM_IMAGE_DESC_OFFSET + sizeof(telemetry_image_desc_t) - 1);
+    const FirmwareImageCheck c = check(cut);
+    TEST_ASSERT_TRUE(c.ok());
+    TEST_ASSERT_EQUAL_UINT8(1, c.layout);
+}
+
+void test_only_the_dash_layout_is_accepted(void) {
+    TEST_ASSERT_EQUAL_STRING("", CheckFirmwareLayout(1, 1).c_str());
+    TEST_ASSERT_EQUAL_STRING("", CheckFirmwareLayout(2, 2).c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "the image is for partition layout 2 and the dash has layout 1: an update cannot change it, the dash needs a "
+        "cable flash (idf.py flash)",
+        CheckFirmwareLayout(2, 1).c_str());
+    TEST_ASSERT_FALSE(CheckFirmwareLayout(1, 2).empty());
+}
+
 /* ── Each refusal ────────────────────────────────────────────────────────── */
 
 void test_an_empty_file_is_refused(void) {
@@ -179,6 +213,9 @@ int main(void) {
     RUN_TEST(test_an_esp32s3_application_passes_with_its_version);
     RUN_TEST(test_a_version_filling_its_field_is_read_to_32_bytes);
     RUN_TEST(test_exactly_the_slot_size_fits);
+    RUN_TEST(test_the_layout_comes_from_the_image_descriptor);
+    RUN_TEST(test_an_image_without_the_descriptor_is_layout_1);
+    RUN_TEST(test_only_the_dash_layout_is_accepted);
     RUN_TEST(test_an_empty_file_is_refused);
     RUN_TEST(test_a_file_without_the_magic_is_refused);
     RUN_TEST(test_a_file_ending_inside_the_header_is_refused);

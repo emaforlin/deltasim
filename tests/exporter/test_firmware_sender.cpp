@@ -255,6 +255,9 @@ static constexpr uint32_t kBlock = TELEM_XFER_BLOCK_SIZE;
 /* Five whole blocks and a short sixth. */
 static constexpr uint32_t kImageSize = 5 * kBlock + 1234;
 
+/* make_image() has no telemetry_image_desc_t unless a test writes one: layout 1. */
+static constexpr uint8_t kLayout = TELEM_DEVINFO_LAYOUT_AB_OTA;
+
 /* An ESP32-S3 application image whose bytes differ block to block. */
 static std::vector<uint8_t> make_image(size_t size = kImageSize, const char* version = "v1.1.0") {
     std::vector<uint8_t> image(size);
@@ -270,6 +273,11 @@ static std::vector<uint8_t> make_image(size_t size = kImageSize, const char* ver
     for (int i = 0; i < 4; i++) image[kEspAppDescOffset + i] = static_cast<uint8_t>(kEspAppDescMagic >> (8 * i));
     std::memcpy(&image[kEspAppDescOffset + kEspAppDescVersionOffset], version, std::strlen(version));
     return image;
+}
+
+static void set_layout(std::vector<uint8_t>& image, uint8_t layout) {
+    const telemetry_image_desc_t desc = {TELEM_IMAGE_DESC_MAGIC, layout, {0, 0, 0}};
+    std::memcpy(&image[TELEM_IMAGE_DESC_OFFSET], &desc, sizeof(desc));
 }
 
 static std::vector<std::pair<LogLevel, std::string>> g_log;
@@ -337,7 +345,7 @@ void test_an_image_arrives_byte_equal(void) {
     FirmwareSender sender(dash, clock_now, capture_log());
     const std::vector<uint8_t> image = make_image();
 
-    TEST_ASSERT_TRUE(sender.Start(image, 42));
+    TEST_ASSERT_TRUE(sender.Start(image, 42, kLayout));
     TEST_ASSERT_TRUE(sender.Running());
     const FirmwareUpdateResult result = run(sender, dash);
 
@@ -360,7 +368,7 @@ void test_progress_never_decreases_and_ends_at_the_image_size(void) {
     const std::vector<uint8_t> image = make_image();
 
     TEST_ASSERT_EQUAL_UINT32(0, sender.progress().total);
-    TEST_ASSERT_TRUE(sender.Start(image, 1));
+    TEST_ASSERT_TRUE(sender.Start(image, 1, kLayout));
     TEST_ASSERT_EQUAL_UINT32(0, sender.progress().acked);
     TEST_ASSERT_EQUAL_UINT32(kImageSize, sender.progress().total);
 
@@ -387,7 +395,7 @@ void test_an_image_of_whole_blocks_arrives_byte_equal(void) {
     FakeDash dash;
     FirmwareSender sender(dash, clock_now);
     const std::vector<uint8_t> image = make_image(3 * kBlock);
-    TEST_ASSERT_TRUE(sender.Start(image, 2));
+    TEST_ASSERT_TRUE(sender.Start(image, 2, kLayout));
     assert_installed(run(sender, dash), dash, image);
 }
 
@@ -395,7 +403,7 @@ void test_a_transfer_at_115200_arrives_byte_equal(void) {
     FakeDash dash;
     FirmwareSender sender(dash, clock_now);
     const std::vector<uint8_t> image = make_image();
-    TEST_ASSERT_TRUE(sender.Start(image, 3, 115200));
+    TEST_ASSERT_TRUE(sender.Start(image, 3, kLayout, 115200));
     assert_installed(run(sender, dash), dash, image);
     TEST_ASSERT_EQUAL_UINT32(115200, dash.enter_update_baud);
 }
@@ -411,7 +419,7 @@ void test_a_dropped_final_ack_resends_from_the_last_acknowledged_offset(void) {
     FirmwareSender sender(dash, clock_now, capture_log());
     const std::vector<uint8_t> image = make_image();
 
-    TEST_ASSERT_TRUE(sender.Start(image, 4));
+    TEST_ASSERT_TRUE(sender.Start(image, 4, kLayout));
     const FirmwareUpdateResult result = run(sender, dash);
 
     assert_installed(result, dash, image);
@@ -429,7 +437,7 @@ void test_two_dropped_acks_mid_transfer_resend_from_the_last_acknowledged_offset
     FirmwareSender sender(dash, clock_now, capture_log());
     const std::vector<uint8_t> image = make_image();
 
-    TEST_ASSERT_TRUE(sender.Start(image, 5));
+    TEST_ASSERT_TRUE(sender.Start(image, 5, kLayout));
     assert_installed(run(sender, dash), dash, image);
     TEST_ASSERT_EQUAL_INT(2, dash.acks_dropped);
     TEST_ASSERT_EQUAL_INT64(kBlock, first_rewind(dash.data_offsets));
@@ -444,7 +452,7 @@ void test_a_crc32_mismatch_resends_from_the_last_acknowledged_offset(void) {
     FirmwareSender sender(dash, clock_now, capture_log());
     const std::vector<uint8_t> image = make_image();
 
-    TEST_ASSERT_TRUE(sender.Start(image, 6));
+    TEST_ASSERT_TRUE(sender.Start(image, 6, kLayout));
     assert_installed(run(sender, dash), dash, image);
     TEST_ASSERT_EQUAL_INT(1, dash.acks_corrupted);
     TEST_ASSERT_EQUAL_INT64(kBlock, first_rewind(dash.data_offsets));
@@ -459,7 +467,7 @@ void test_a_lost_data_chunk_is_resent_from_the_dash_gap_ack(void) {
     FirmwareSender sender(dash, clock_now, capture_log());
     const std::vector<uint8_t> image = make_image();
 
-    TEST_ASSERT_TRUE(sender.Start(image, 7));
+    TEST_ASSERT_TRUE(sender.Start(image, 7, kLayout));
     assert_installed(run(sender, dash), dash, image);
     TEST_ASSERT_EQUAL_INT64(600, first_rewind(dash.data_offsets));
     TEST_ASSERT_FALSE(logged("no ACK for 1 s"));
@@ -474,7 +482,7 @@ void test_five_resends_without_progress_abort_the_transfer(void) {
     dash.drop_acks[3 * kBlock] = 1000;
     FirmwareSender sender(dash, clock_now, capture_log());
 
-    TEST_ASSERT_TRUE(sender.Start(make_image(), 8));
+    TEST_ASSERT_TRUE(sender.Start(make_image(), 8, kLayout));
     const FirmwareUpdateResult result = run(sender, dash);
 
     TEST_ASSERT_EQUAL(FirmwareUpdateResult::Code::kTooManyResends, result.code);
@@ -498,7 +506,7 @@ void test_a_dash_that_never_answers_ready_fails_within_3_s(void) {
     FirmwareSender sender(dash, clock_now);
     const int64_t started = g_now_ms;
 
-    TEST_ASSERT_TRUE(sender.Start(make_image(), 9));
+    TEST_ASSERT_TRUE(sender.Start(make_image(), 9, kLayout));
     const FirmwareUpdateResult result = run(sender, dash);
 
     TEST_ASSERT_EQUAL(FirmwareUpdateResult::Code::kNoReady, result.code);
@@ -516,7 +524,7 @@ void test_a_dash_that_never_switches_fails_with_the_link_back_at_its_first_baud(
     dash.switches_baud = false;
     FirmwareSender sender(dash, clock_now);
 
-    TEST_ASSERT_TRUE(sender.Start(make_image(), 10));
+    TEST_ASSERT_TRUE(sender.Start(make_image(), 10, kLayout));
     const FirmwareUpdateResult result = run(sender, dash);
 
     TEST_ASSERT_EQUAL(FirmwareUpdateResult::Code::kNoBeginAck, result.code);
@@ -528,7 +536,7 @@ void test_a_baud_the_dash_does_not_take_is_refused(void) {
     FakeDash dash;
     FirmwareSender sender(dash, clock_now);
 
-    TEST_ASSERT_TRUE(sender.Start(make_image(), 11, 1000000));
+    TEST_ASSERT_TRUE(sender.Start(make_image(), 11, kLayout, 1000000));
     const FirmwareUpdateResult result = run(sender, dash);
 
     TEST_ASSERT_EQUAL(FirmwareUpdateResult::Code::kRefused, result.code);
@@ -543,7 +551,7 @@ void test_a_dash_still_in_its_self_test_refuses_and_says_so(void) {
     dash.pending_verify = true;
     FirmwareSender sender(dash, clock_now);
 
-    TEST_ASSERT_TRUE(sender.Start(make_image(), 18));
+    TEST_ASSERT_TRUE(sender.Start(make_image(), 18, kLayout));
     const FirmwareUpdateResult result = run(sender, dash);
 
     TEST_ASSERT_EQUAL(FirmwareUpdateResult::Code::kRefused, result.code);
@@ -568,7 +576,7 @@ void test_a_refused_image_writes_nothing(void) {
     for (const std::vector<uint8_t>* image : images) {
         FakeDash dash;
         FirmwareSender sender(dash, clock_now);
-        TEST_ASSERT_FALSE(sender.Start(*image, 12));
+        TEST_ASSERT_FALSE(sender.Start(*image, 12, kLayout));
         TEST_ASSERT_FALSE(sender.Running());
         TEST_ASSERT_TRUE(sender.Finished());
         TEST_ASSERT_EQUAL(FirmwareUpdateResult::Code::kBadImage, sender.result()->code);
@@ -578,6 +586,38 @@ void test_a_refused_image_writes_nothing(void) {
     }
 }
 
+/* #157: a dash still on layout 1 is offered an image for layout 2, and the reverse. */
+void test_an_image_for_another_partition_layout_writes_nothing(void) {
+    std::vector<uint8_t> layout_2 = make_image();
+    set_layout(layout_2, TELEM_DEVINFO_LAYOUT_AB_OTA_KEYS);
+    const std::vector<std::pair<std::vector<uint8_t>, uint8_t>> offers = {
+        {layout_2, TELEM_DEVINFO_LAYOUT_AB_OTA},
+        {make_image(), TELEM_DEVINFO_LAYOUT_AB_OTA_KEYS},
+    };
+
+    for (const auto& [image, dash_layout] : offers) {
+        FakeDash dash;
+        FirmwareSender sender(dash, clock_now);
+        TEST_ASSERT_FALSE(sender.Start(image, 20, dash_layout));
+        TEST_ASSERT_FALSE(sender.Running());
+        TEST_ASSERT_TRUE(sender.Finished());
+        TEST_ASSERT_EQUAL(FirmwareUpdateResult::Code::kWrongLayout, sender.result()->code);
+        TEST_ASSERT_TRUE(sender.result()->reason.find("cable flash") != std::string::npos);
+        TEST_ASSERT_FALSE(sender.result()->may_be_installed);
+        sender.Tick();
+        TEST_ASSERT_EQUAL_size_t(0, dash.bytes_from_host);
+    }
+}
+
+void test_a_layout_2_image_installs_on_a_layout_2_dash(void) {
+    FakeDash dash;
+    FirmwareSender sender(dash, clock_now);
+    std::vector<uint8_t> image = make_image();
+    set_layout(image, TELEM_DEVINFO_LAYOUT_AB_OTA_KEYS);
+    TEST_ASSERT_TRUE(sender.Start(image, 21, TELEM_DEVINFO_LAYOUT_AB_OTA_KEYS));
+    assert_installed(run(sender, dash), dash, image);
+}
+
 /* ── Failures during and after ───────────────────────────────────────────── */
 
 void test_a_pulled_cable_fails_with_its_reason(void) {
@@ -585,7 +625,7 @@ void test_a_pulled_cable_fails_with_its_reason(void) {
     dash.pull_cable_after = 10000;
     FirmwareSender sender(dash, clock_now);
 
-    TEST_ASSERT_TRUE(sender.Start(make_image(), 13));
+    TEST_ASSERT_TRUE(sender.Start(make_image(), 13, kLayout));
     const FirmwareUpdateResult result = run(sender, dash);
 
     TEST_ASSERT_EQUAL(FirmwareUpdateResult::Code::kPortLost, result.code);
@@ -602,7 +642,7 @@ void test_an_image_the_dash_rejects_reports_the_dash_status(void) {
     dash.end_err = 0x1503;  // ESP_ERR_OTA_VALIDATE_FAILED
     FirmwareSender sender(dash, clock_now);
 
-    TEST_ASSERT_TRUE(sender.Start(make_image(), 14));
+    TEST_ASSERT_TRUE(sender.Start(make_image(), 14, kLayout));
     const FirmwareUpdateResult result = run(sender, dash);
 
     TEST_ASSERT_EQUAL(FirmwareUpdateResult::Code::kDashFailed, result.code);
@@ -620,7 +660,7 @@ void test_cancel_mid_transfer_aborts_the_dash(void) {
     FakeDash dash;
     FirmwareSender sender(dash, clock_now);
 
-    TEST_ASSERT_TRUE(sender.Start(make_image(), 15));
+    TEST_ASSERT_TRUE(sender.Start(make_image(), 15, kLayout));
     while (sender.progress().acked == 0 && !sender.Finished() && g_now_ms < 60000) {
         sender.Tick();
         dash.Tick();
@@ -647,7 +687,7 @@ void test_an_update_that_ends_after_end_without_a_result_may_be_installed(void) 
         dash.answers_end = false;
         FirmwareSender sender(dash, clock_now);
 
-        TEST_ASSERT_TRUE(sender.Start(make_image(), 19));
+        TEST_ASSERT_TRUE(sender.Start(make_image(), 19, kLayout));
         const int64_t limit = g_now_ms + 60000;
         while (dash.set_boot_calls == 0 && !sender.Finished() && g_now_ms < limit) {
             sender.Tick();
@@ -676,11 +716,11 @@ void test_a_second_attempt_after_a_failure_installs(void) {
     FirmwareSender sender(dash, clock_now);
     const std::vector<uint8_t> image = make_image();
 
-    TEST_ASSERT_TRUE(sender.Start(image, 16));
+    TEST_ASSERT_TRUE(sender.Start(image, 16, kLayout));
     TEST_ASSERT_EQUAL(FirmwareUpdateResult::Code::kTooManyResends, run(sender, dash).code);
 
     dash.drop_acks.clear();
-    TEST_ASSERT_TRUE(sender.Start(image, 17));
+    TEST_ASSERT_TRUE(sender.Start(image, 17, kLayout));
     TEST_ASSERT_EQUAL_UINT32(0, sender.progress().acked);
     assert_installed(run(sender, dash), dash, image);
     TEST_ASSERT_EQUAL_INT(2, dash.enter_update_count);
@@ -711,6 +751,8 @@ int main(void) {
     RUN_TEST(test_a_baud_the_dash_does_not_take_is_refused);
     RUN_TEST(test_a_dash_still_in_its_self_test_refuses_and_says_so);
     RUN_TEST(test_a_refused_image_writes_nothing);
+    RUN_TEST(test_an_image_for_another_partition_layout_writes_nothing);
+    RUN_TEST(test_a_layout_2_image_installs_on_a_layout_2_dash);
     RUN_TEST(test_a_pulled_cable_fails_with_its_reason);
     RUN_TEST(test_an_image_the_dash_rejects_reports_the_dash_status);
     RUN_TEST(test_cancel_mid_transfer_aborts_the_dash);

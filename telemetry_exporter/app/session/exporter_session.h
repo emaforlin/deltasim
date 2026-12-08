@@ -99,7 +99,9 @@ class ExporterSession {
      * @brief update-fw <path> (#125): install the firmware image at `path` on the dash.
      *
      * A transfer, not a command, so not Send(). The file is read and checked first
-     * (io/xfer/firmware_image.h): a bad one is logged and nothing reaches the port.
+     * (io/xfer/firmware_image.h): a bad one, or one for another partition layout than
+     * the dash's DEVICE_INFO, is logged and no transfer starts. Without a DEVICE_INFO
+     * yet it asks for one and does not start either.
      * Then Tick() drives a FirmwareSender instead of everything else: no telemetry,
      * nothing recorded (ENTER_UPDATE included: a replay must not put a dash in update
      * mode), and Send() and the bindings hold off, so nothing lands between the XFER

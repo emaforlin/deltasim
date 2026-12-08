@@ -106,7 +106,22 @@ FirmwareImageCheck CheckFirmwareImage(const uint8_t* data, size_t len) {
     FirmwareImageCheck check;
     check.version = ReadText(desc + kEspAppDescVersionOffset, 32);
     check.project = ReadText(desc + kEspAppDescProjectOffset, 32);
+    if (len >= TELEM_IMAGE_DESC_OFFSET + sizeof(telemetry_image_desc_t)) {
+        telemetry_image_desc_t image_desc;
+        std::memcpy(&image_desc, data + TELEM_IMAGE_DESC_OFFSET, sizeof(image_desc));
+        if (image_desc.magic == TELEM_IMAGE_DESC_MAGIC) {
+            check.layout = image_desc.layout;
+        }
+    }
     return check;
+}
+
+std::string CheckFirmwareLayout(uint8_t image_layout, uint8_t dash_layout) {
+    if (image_layout == dash_layout) {
+        return "";
+    }
+    return "the image is for partition layout " + std::to_string(image_layout) + " and the dash has layout " +
+           std::to_string(dash_layout) + ": an update cannot change it, the dash needs a cable flash (idf.py flash)";
 }
 
 bool ReadFirmwareFile(const std::string& path, std::vector<uint8_t>* bytes, std::string* error) {

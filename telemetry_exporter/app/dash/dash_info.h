@@ -111,6 +111,9 @@ class DashInfoTracker {
     /** @brief The status text: "" before the port opened and while waiting, else the last line. */
     const std::string& Status() const { return m_status; }
 
+    /** @brief The last DEVICE_INFO since the port opened; empty while none has come. */
+    const std::optional<DashDeviceInfo>& Info() const { return m_last; }
+
  private:
     enum class State { kIdle, kWaiting, kKnown, kUnknown };
 
