@@ -80,8 +80,9 @@ update-fw C:\Users\me\Downloads\fw.bin
   the rest of the line, spaces included; quotes around it are dropped, so
   Explorer's "Copy as path" works.
 - **Before anything is sent** it must be an ESP32-S3 application image that fits
-  the dash's 4 MB slot; otherwise the exporter says why and the dash is not
-  touched.
+  the dash's 4 MB slot, built for the dash's partition layout; otherwise the
+  exporter says why and the dash is not touched. An image for another layout
+  needs a cable flash (`idf.py flash`): an update cannot change the layout.
 - **While it runs** telemetry and recording pause, the dash's screen goes dark,
   and other commands are refused. The image travels at 921600 baud, and the
   exporter prints the progress every 10 %.
@@ -101,8 +102,8 @@ update-fw C:\Users\me\Downloads\fw.bin
 - **The dash only takes an image signed with the key of the firmware it runs**,
   so not the `fw.bin` of a CI artifact, which is signed with a throwaway key. It
   also needs firmware with update mode itself (protocol 1.1, which the exporter
-  prints as `dash: fw <version>, protocol 1.1`). An older dash does not answer,
-  and the update fails after 3 s: flash it once with `idf.py flash`.
+  prints as `dash: fw <version>, protocol 1.1`). A dash without update mode does
+  not take it: flash it once with `idf.py flash`.
 
 ### Page switching from a key or a wheel button
 

@@ -398,11 +398,22 @@ bool ExporterSession::UpdateFirmware(const std::string& path) {
     }
     const size_t size = image.size();
 
+    /* The sender needs the dash's partition layout. Every firmware that takes an update
+     * answers GET_INFO, so no DEVICE_INFO means too early, a lost answer (asked for again
+     * here), or a dash with no update mode. */
+    const std::optional<DashDeviceInfo>& dash = m_dash_info.Info();
+    if (!dash) {
+        LogError("update-fw: the dash has not said which firmware it runs (DEVICE_INFO); asking again, retry in a "
+                 "moment. A dash that never answers has no update mode: flash it once by cable (idf.py flash).");
+        Send(MakeGetInfo(), "update-fw");
+        return false;
+    }
+
     m_xfer_link = std::make_unique<SerialXferLink>(*m_serial);
     m_firmware = std::make_unique<FirmwareSender>(*m_xfer_link, SteadyNow, m_log);
     /* The session's seq, like Send(): the dash's dedupe must not take a second
      * attempt's ENTER_UPDATE for a repeat of the first. */
-    if (!m_firmware->Start(std::move(image), m_command_seq++)) {
+    if (!m_firmware->Start(std::move(image), m_command_seq++, dash->layout)) {
         LogError("update-fw: " + path + ": " + m_firmware->result()->reason);
         m_firmware.reset();
         m_xfer_link.reset();

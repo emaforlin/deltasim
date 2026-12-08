@@ -138,7 +138,7 @@ void FirmwareSender::Log(const std::string& message) const {
     if (m_log) m_log(LogLevel::kInfo, message);
 }
 
-bool FirmwareSender::Start(std::vector<uint8_t> image, uint8_t seq, uint32_t baud) {
+bool FirmwareSender::Start(std::vector<uint8_t> image, uint8_t seq, uint8_t dash_layout, uint32_t baud) {
     if (Running()) {
         return false;
     }
@@ -161,6 +161,13 @@ bool FirmwareSender::Start(std::vector<uint8_t> image, uint8_t seq, uint32_t bau
     if (!m_check.ok()) {
         m_phase = Phase::kDone;
         m_result = FirmwareUpdateResult{FirmwareUpdateResult::Code::kBadImage, m_check.message, std::nullopt, 0, false};
+        return false;
+    }
+    std::string layout_error = CheckFirmwareLayout(m_check.layout, dash_layout);
+    if (!layout_error.empty()) {
+        m_phase = Phase::kDone;
+        m_result = FirmwareUpdateResult{FirmwareUpdateResult::Code::kWrongLayout, std::move(layout_error), std::nullopt,
+                                        0, false};
         return false;
     }
 

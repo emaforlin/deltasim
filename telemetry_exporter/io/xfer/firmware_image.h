@@ -13,6 +13,9 @@
  *     version is what BEGIN and the log name;
  *   - it fits a 4 MB OTA slot (fw/partitions.csv).
  *
+ * CheckFirmwareLayout() then compares the partition layout the image was built for
+ * (telemetry_image_desc_t, right after esp_app_desc_t) with the dash's (#157).
+ *
  * Layouts from ESP-IDF's esp_image_format.h (esp_image_header_t, 24 bytes, and the
  * 8-byte segment header after it) and esp_app_desc.h (esp_app_desc_t, 256 bytes).
  * Platform-free; tested in tests/exporter/test_firmware_image.cpp.
@@ -25,6 +28,8 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+
+#include "telemetry_protocol.h"
 
 /* An OTA slot: ota_0 and ota_1 in fw/partitions.csv. The dash checks BEGIN's size
  * against the slot it will write, so this is only the early answer. */
@@ -54,6 +59,9 @@ struct FirmwareImageCheck {
     std::string message;  // why it was refused, one line; empty when it passed
     std::string version;  // esp_app_desc_t.version when it passed
     std::string project;  // esp_app_desc_t.project_name when it passed
+    /* The partition layout it boots on, when it passed. An image without a
+     * telemetry_image_desc_t is from before layout 2. */
+    uint8_t layout = TELEM_DEVINFO_LAYOUT_AB_OTA;
 
     bool ok() const { return error == FirmwareImageError::kNone; }
 };
@@ -64,6 +72,17 @@ FirmwareImageCheck CheckFirmwareImage(const uint8_t* data, size_t len);
 inline FirmwareImageCheck CheckFirmwareImage(const std::vector<uint8_t>& image) {
     return CheckFirmwareImage(image.data(), image.size());
 }
+
+/**
+ * @brief Can an image for @p image_layout be installed on a dash with @p dash_layout?
+ *
+ * Only when they are the same: the image looks for the partition table where its own
+ * layout has it, so on another one it aborts at boot and rolls back, and an update
+ * never writes the table. Both are TELEM_DEVINFO_LAYOUT_*, the dash's from DEVICE_INFO.
+ *
+ * @return "" when it can, else why not, one line.
+ */
+std::string CheckFirmwareLayout(uint8_t image_layout, uint8_t dash_layout);
 
 /**
  * @brief Read a whole firmware file.

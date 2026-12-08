@@ -935,13 +935,13 @@ static void test_enter_update_without_hook_is_ignored(void) {
 static void test_fill_device_info_versions_and_platform_fields(void) {
 	telemetry_device_info_t info;
 	memset(&info, 0xEE, sizeof info);
-	dash_app_fill_device_info(&info, "1.4.0", TELEM_DEVINFO_LAYOUT_AB_OTA, 1,
+	dash_app_fill_device_info(&info, "1.4.0", TELEM_DEVINFO_LAYOUT_AB_OTA_KEYS, 1,
 							  TELEM_DEVINFO_FLAG_ROLLED_BACK | TELEM_DEVINFO_FLAG_PENDING_VERIFY);
 
 	TEST_ASSERT_EQUAL_UINT8(TELEM_PROTOCOL_MAJOR, info.proto_major);
 	TEST_ASSERT_EQUAL_UINT8(TELEM_PROTOCOL_MINOR, info.proto_minor);
 	TEST_ASSERT_EQUAL_UINT8(SKIN_SCHEMA_VERSION, info.skin_schema);
-	TEST_ASSERT_EQUAL_UINT8(TELEM_DEVINFO_LAYOUT_AB_OTA, info.layout);
+	TEST_ASSERT_EQUAL_UINT8(TELEM_DEVINFO_LAYOUT_AB_OTA_KEYS, info.layout);
 	TEST_ASSERT_EQUAL_UINT8(1, info.running_slot);
 	TEST_ASSERT_EQUAL_HEX8(0x03, info.flags);
 	TEST_ASSERT_EQUAL_STRING("1.4.0", info.fw_version);

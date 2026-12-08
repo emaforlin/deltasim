@@ -1,7 +1,13 @@
-# Name,   Type, SubType,  Offset,   Size
-nvs,      data, nvs,      0x9000,   0x6000
-otadata,  data, ota,      0xF000,   0x2000
-phy_init, data, phy,      0x11000,  0x1000
-ota_0,    app,  ota_0,    0x20000,  4M
-ota_1,    app,  ota_1,    0x420000, 4M
-coredump, data, coredump, 0x820000, 64K
+# Partition layout 2 (#157): TELEM_DEVINFO_LAYOUT_AB_OTA_KEYS in libs/protocol/telemetry_protocol.h.
+# The table itself is at 0x10000 (CONFIG_PARTITION_TABLE_OFFSET), so the bootloader has 64 KB.
+# An update never rewrites the table or the bootloader, and a hardened dash cannot be
+# cable-flashed: any change here is a new layout number that dashes in the field cannot receive.
+# nvs has no "encrypted" flag on purpose: NVS encrypts itself, with the keys in nvs_keys.
+# Name,   Type, SubType,  Offset,   Size,   Flags
+nvs,      data, nvs,      0x11000,  0x6000,
+otadata,  data, ota,      0x17000,  0x2000,
+phy_init, data, phy,      0x19000,  0x1000,
+nvs_keys, data, nvs_keys, 0x1A000,  0x1000, encrypted
+ota_0,    app,  ota_0,    0x20000,  4M,
+ota_1,    app,  ota_1,    0x420000, 4M,
+coredump, data, coredump, 0x820000, 64K,    encrypted

@@ -214,7 +214,8 @@ typedef struct {
 } telemetry_command_t;
 
 /* ── Payload: Device info (TELEM_PKT_DEVICE_INFO, dash -> host) ───────── */
-#define TELEM_DEVINFO_LAYOUT_AB_OTA 1			 /* layout: two OTA app slots (#121) */
+#define TELEM_DEVINFO_LAYOUT_AB_OTA 1			 /* layout: two OTA app slots, the table at 0x8000 (#121) */
+#define TELEM_DEVINFO_LAYOUT_AB_OTA_KEYS 2		 /* layout: the same slots, nvs_keys, the table at 0x10000 (#157) */
 #define TELEM_DEVINFO_FLAG_ROLLED_BACK (1u << 0)	 /* an image was rolled back at this boot */
 #define TELEM_DEVINFO_FLAG_PENDING_VERIFY (1u << 1) /* the running image awaits its self-test */
 #define TELEM_DEVINFO_FW_VERSION_LEN 32
@@ -223,12 +224,27 @@ typedef struct __attribute__((packed)) {
 	uint8_t proto_major; /**< TELEM_PROTOCOL_MAJOR the dash was built with */
 	uint8_t proto_minor; /**< TELEM_PROTOCOL_MINOR the dash was built with */
 	uint8_t skin_schema; /**< SKIN_SCHEMA_VERSION, the one schema_version the parser accepts */
-	uint8_t layout;		 /**< partition layout: TELEM_DEVINFO_LAYOUT_AB_OTA */
+	uint8_t layout;		 /**< partition layout: TELEM_DEVINFO_LAYOUT_* */
 	uint8_t running_slot; /**< 0 = ota_0, 1 = ota_1 */
 	uint8_t flags;		  /**< TELEM_DEVINFO_FLAG_* */
 	char fw_version[TELEM_DEVINFO_FW_VERSION_LEN]; /**< esp_app_desc_t.version, NUL-padded */
 	/* New fields go here, at the end: a minor version bump. */
 } telemetry_device_info_t;
+
+/* ── In the firmware image: the layout it was built for (#157) ────────────
+ * Never on the wire. The firmware links it as ESP-IDF's custom app descriptor,
+ * at a fixed place in fw.bin: right after esp_app_desc_t. An image boots only
+ * on the partition layout it was built for, and an update cannot change the
+ * dash's, so a host compares this with DEVICE_INFO's layout before it sends
+ * anything. An image without the magic predates it: TELEM_DEVINFO_LAYOUT_AB_OTA. */
+#define TELEM_IMAGE_DESC_OFFSET 288			/* image header 24 + segment header 8 + esp_app_desc_t 256 */
+#define TELEM_IMAGE_DESC_MAGIC 0x48534144u	/* "DASH" in the file */
+
+typedef struct __attribute__((packed)) {
+	uint32_t magic;		 /**< TELEM_IMAGE_DESC_MAGIC */
+	uint8_t layout;		 /**< TELEM_DEVINFO_LAYOUT_* the image boots on */
+	uint8_t reserved[3]; /**< 0 */
+} telemetry_image_desc_t;
 
 /* ── Payloads: bulk transfer (TELEM_PKT_XFER_*) ──────────────────────────
  * One object (a firmware image today, a skin bundle later: a new kind)

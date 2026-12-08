@@ -266,6 +266,19 @@ void test_reopen_waits_and_announces_again(void) {
     TEST_ASSERT_TRUE(tracker.Tick().has_value());
 }
 
+// What update-fw checks an image's partition layout against (#157).
+void test_info_is_the_last_device_info_since_the_port_opened(void) {
+    DashInfoTracker tracker;
+    TEST_ASSERT_FALSE(tracker.Info().has_value());
+    tracker.OnPortOpened();
+    TEST_ASSERT_FALSE(tracker.Info().has_value());
+    tracker.OnDeviceInfo(Parsed("1.4.0"));
+    TEST_ASSERT_TRUE(tracker.Info().has_value());
+    TEST_ASSERT_EQUAL_UINT8(TELEM_DEVINFO_LAYOUT_AB_OTA, tracker.Info()->layout);
+    tracker.OnPortOpened();  // maybe another dash
+    TEST_ASSERT_FALSE(tracker.Info().has_value());
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_parse_reads_every_field);
@@ -286,5 +299,6 @@ int main(void) {
     RUN_TEST(test_late_reply_after_unknown_is_announced);
     RUN_TEST(test_changed_info_is_announced_again);
     RUN_TEST(test_reopen_waits_and_announces_again);
+    RUN_TEST(test_info_is_the_last_device_info_since_the_port_opened);
     return UNITY_END();
 }
