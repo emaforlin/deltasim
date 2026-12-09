@@ -1,0 +1,4 @@
+# Ignored files that a new Orca worktree gets a copy of.
+# The bench board only takes updates signed with the key of the image it runs, so every
+# worktree signs with the same one. Never put a release key here.
+fw/keys/signing_key.pem
