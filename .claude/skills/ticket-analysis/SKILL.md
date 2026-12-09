@@ -86,7 +86,7 @@ and run `TA answer <answer_file>`, then `TA next`.
 ### `action: "approve"`
 
 Read `body` (the issue draft) and show the user, in this order: the title, the labels, the board
-placement (`Ready for pick up`, points, size and the estimate's reasoning), then the full body.
+placement (`Ready`, points, size and the estimate's reasoning), then the full body.
 Mention `appendix` (traceability, findings, evidence count) by path; do not paste it. When
 `mode` is `edit`, say the draft replaces the body of issue `#<issue>`.
 
@@ -105,7 +105,7 @@ Create or update the issue from the files, never from retyped text:
 gh issue create --title "<title>" --body-file <body> --label <label> [--label <label>...]
 gh issue edit <issue> --body-file <body>                                   # mode: edit
 py -3 .claude/skills/issue-writer/scripts/project_board.py place \
-    --issue <number> --status "Ready for pick up" --points <points> --size <size>
+    --issue <number> --status "Ready" --points <points> --size <size>
 TA published --issue <number> --url <url>
 ```
 

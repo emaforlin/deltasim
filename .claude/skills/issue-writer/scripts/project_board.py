@@ -4,7 +4,7 @@ The board's field and option IDs are discovered at runtime, so nothing here brea
 a column is renamed or an option is added.
 
     python project_board.py fields [--owner OWNER] [--project N]
-    python project_board.py place --issue 81 --status "Ready for pick up" --points 5 --size L
+    python project_board.py place --issue 81 --status "Ready" --points 5 --size L
     python project_board.py place --issue 81 --status Backlog          # a stub: no estimate
 
 Projects v2 needs a token scope the repo scope does not cover. Without it every call here
@@ -154,7 +154,7 @@ def main():
 
     place = sub.add_parser("place", help="add an issue and set its fields")
     place.add_argument("--issue", required=True, help="issue number or URL")
-    place.add_argument("--status", help='e.g. "Ready for pick up" or Backlog')
+    place.add_argument("--status", help='e.g. "Ready" or Backlog')
     place.add_argument("--points", type=float, default=None)
     place.add_argument("--size")
 
