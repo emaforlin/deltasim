@@ -69,6 +69,6 @@ labels: enhancement
 <!-- Dependency order among issues, or what this is part of. Check `gh issue list --state all`
      first - a real pass, not memory. -->
 
-<!-- Before submitting: this goes on the board. A refined issue belongs in "Ready for pick up"
+<!-- Before submitting: this goes on the board. A refined issue belongs in "Ready"
      with story points and a size; see .claude/skills/issue-writer/references/estimating.md for
      the scale anchored on this repo's merged work. -->

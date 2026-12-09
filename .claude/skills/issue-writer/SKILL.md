@@ -23,7 +23,7 @@ issue, and someone else should be able to prove from the code that it was implem
 | points at an existing issue and asks to refine, expand, estimate or promote it | **Refine #N** |
 
 The three modes map onto the board: a **stub** lands in `Backlog` with no estimate, a **refined**
-issue goes to `Ready for pick up` with story points and a size, and **Refine #N** is exactly the
+issue goes to `Ready` with story points and a size, and **Refine #N** is exactly the
 promotion from the first state to the second. If it is genuinely ambiguous, ask - a stub costs the
 user a second pass later, a refined issue costs them a few questions right now.
 
@@ -98,7 +98,7 @@ Issues #65 through #70 are that pattern done well.
 
 ### 5. Estimate it
 
-A refined issue carries story points and a size, because `Ready for pick up` means someone can
+A refined issue carries story points and a size, because `Ready` means someone can
 plan it, not merely read it. Read [references/estimating.md](references/estimating.md) - it
 anchors the scale on this repo's own merged work, so estimates stay comparable across tickets
 instead of drifting with each conversation. Put the number, the size and the one-line reason in
@@ -122,7 +122,7 @@ multi-line bodies, backticks and `$` on Windows.
 ```bash
 gh issue create --title "<scope>: <summary>" --body-file <path> --label enhancement
 python .claude/skills/issue-writer/scripts/project_board.py place \
-    --issue <number> --status "Ready for pick up" --points 5 --size L
+    --issue <number> --status "Ready" --points 5 --size L
 ```
 
 The helper discovers the board and its field and option IDs at runtime, so renamed columns do not
@@ -184,7 +184,7 @@ and a stale pointer is worse than none. Then run the refined flow above and appl
 ```bash
 gh issue edit N --body-file <path> --title "<scope>: <summary>"
 python .claude/skills/issue-writer/scripts/project_board.py place \
-    --issue N --status "Ready for pick up" --points 3 --size M
+    --issue N --status "Ready" --points 3 --size M
 ```
 
 `place` is idempotent enough to re-run on an issue already on the board: adding an existing item
@@ -208,6 +208,6 @@ Drop the `**Status:** not refined` line, and keep the `Came from` pointer as par
   the firmware has no SDL window, and host tests freeze the clock.
 - The body is inside the house length band, and nothing in it restates a section above it.
 - `Related` reflects a real `gh issue list` pass, not memory.
-- Board placement matches the mode: refined to `Ready for pick up` with points and size, stub to
+- Board placement matches the mode: refined to `Ready` with points and size, stub to
   `Backlog` with neither.
 - Nothing was created or edited on GitHub without an explicit yes.

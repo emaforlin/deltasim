@@ -47,7 +47,7 @@ implementer has to make and the surfaces they have to keep in sync, not the diff
 
 One line, in the part you show the user before creating anything:
 
-> **Board:** Ready for pick up - 5 points, size L. Two components move together (`telemetry` gains
+> **Board:** Ready - 5 points, size L. Two components move together (`telemetry` gains
 > the watchdog, `dash_app` drives it) and both render loops follow, which is where #69 landed.
 
 Naming the anchor is what makes the number arguable instead of arbitrary, and the user overruling

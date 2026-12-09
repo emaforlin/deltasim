@@ -732,7 +732,7 @@ def draft_view(run):
     return {"title": a["title"], "labels": a["labels"], "estimate": a["estimate"],
             "body": str(run.dir / "issue.md"), "appendix": str(run.dir / "appendix.md"),
             "mode": "edit" if ticket else "create", "issue": ticket,
-            "board": {"status": "Ready for pick up", "points": a["estimate"]["points"], "size": a["estimate"]["size"]}}
+            "board": {"status": "Ready", "points": a["estimate"]["points"], "size": a["estimate"]["size"]}}
 
 
 # ── Commands ─────────────────────────────────────────────────────────────────

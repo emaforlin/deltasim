@@ -197,7 +197,7 @@ more (#48 runs 226). Count the lines before showing the draft, and when it runs 
 than reorganize.
 
 This is not an aesthetic rule. The issue is read twice by people deciding things: once by whoever
-picks it up off `Ready for pick up`, who needs the load-bearing facts to be findable, and once by
+picks it up off `Ready`, who needs the load-bearing facts to be findable, and once by
 the audit, which walks the criteria. Padding buries the first and dilutes nothing for the second -
 it is pure cost, and it reads as thoroughness, which is why it survives self-review.
 
