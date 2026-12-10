@@ -296,10 +296,13 @@ mitigation as a skin switch ([skin switching](skin-switch.md#display-during-a-sw
     `idf.py build` signs `fw.bin` with it, and fails without it.
   - **Each machine generates its own** once:
     `espsecure.py generate_signing_key --version 2 --scheme rsa3072 fw/keys/signing_key.pem`.
-  - **The CI firmware job** generates a throwaway key before `idf.py build`. A board
-    flashed with a PR's `fw-<sha>` artifact therefore only takes updates signed with that
-    run's key; a cable flash moves it back.
-  - **Releases** are signed with the production key (#126).
+  - **The CI firmware job** generates a throwaway key before `idf.py build`, and uploads
+    no image: a dash flashed with one would reject every release.
+  - **Releases** are signed with the release key, which lives outside the repository on
+    the owner's machine. Its public half is `fw/release_key.pub.pem`, and
+    `tools/release_fw.py` checks every release against it. A dash runs release images
+    only after a cable flash with one. See
+    [publishing-firmware.md](../guides/publishing-firmware.md).
 
 ## Sender (`tools/xfer_send.py`)
 
@@ -329,12 +332,16 @@ tools/xfer_send.py --port /dev/ttyUSB0 [--baud 921600] [--corrupt-at OFFSET] fw/
     and following them would duplicate the rest of the transfer.
   - Five resends without progress send ABORT and fail.
 - **END** waits up to 10 s for RESULT. After `OK` the sender goes back to 115200 and waits
-  up to 30 s for DEVICE_INFO, asking with GET_INFO every 2 s. It prints `installed
-  <version> on ota_<n>`, or `rolled back to <version>`.
+  up to 30 s for the new image's verdict, asking with GET_INFO every 2 s.
+  - A DEVICE_INFO with `PENDING_VERIFY` is not a verdict: it prints `booted <version> on
+    ota_<n>, waiting for its self-test` once and keeps asking.
+  - Without that flag it prints `installed <version> on ota_<n>`; with the rollback flag,
+    `rolled back to <version>`.
+  - After 30 s it says whether the dash was silent or still pending.
 - **`--corrupt-at`** flips one byte after the SHA-256 is taken, and the expected CRC-32s
   follow the corrupted bytes, so the dash, not the sender, has to catch it.
-- **Exit status** is 0 only on `XFER_OK`, 1 for a failed transfer, 2 for a file the sender
-  will not send.
+- **Exit status** is 0 only on `XFER_OK` followed by `installed`, 1 for a failed transfer,
+  a rollback or no verdict, 2 for a file the sender will not send.
 
 ## Exporter (`update-fw`)
 
@@ -378,7 +385,7 @@ nothing has to close the COM port first.
 - **After `OK`** the session waits up to 30 s for the new image's self-test (`InstallWatch`
   in `app/dash/dash_info.h`), asking with GET_INFO every 5 s.
   - A DEVICE_INFO with `TELEM_DEVINFO_FLAG_PENDING_VERIFY` is not a verdict: the image can
-    still be rolled back. (`tools/xfer_send.py` does not wait: it prints `(pending verify)`.)
+    still be rolled back. `tools/xfer_send.py` waits the same way.
   - Without that flag it logs `update-fw: installed <version> on ota_<n>`, or
     `update-fw: rolled back to <version>` when the rollback flag is set.
   - After 30 s it says whether the dash was silent or still pending.
@@ -448,10 +455,15 @@ dropped and counted in `xfer_dropped`.
     `PENDING_VERIFY`, reports the rollback, and gives up after 30 s.
   - `tests/exporter/test_console_commands.cpp`: `update-fw` with a path containing spaces,
     in quotes, and with no path.
+- Host, Python (`python3 -m unittest discover -s tools -p 'test_*.py'`):
+  - `tools/test_xfer_send.py`: after `OK` the sender never reports `installed` on
+    `PENDING_VERIFY`, keeps asking, reports the rollback, and gives up after 30 s.
 - Hardware, with `tools/xfer_send.py`:
   - **A signed image** installs in under 30 s at 921600 while a 60 Hz replay runs
     (`xfer_send.py --port <dev> fw/build/fw.bin`). The dash then boots the other slot,
-    and the sender prints the version and slot from DEVICE_INFO.
+    and the sender prints the version and slot from DEVICE_INFO once the self-test
+    passes, and exits 0. An image built with `-DFW_SELFTEST_FORCE_FAIL=ON` makes it print
+    `rolled back to <version>` and exit 1.
   - **With the exporter**, `update-fw fw/build/fw.bin` in a running CLI session pauses
     telemetry, prints progress and ends with `installed <version> on ota_<n>`; telemetry
     then resumes at 115200. A cable pulled mid-transfer prints the reason, and the session
