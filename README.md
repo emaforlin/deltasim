@@ -239,18 +239,16 @@ every job.
 | :--------- | :--------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------- |
 | Host tests | `ubuntu-latest`        | Workflow preset `host-tests`: every test in `tests/`, including the exporter-to-firmware round trips (`test_telemetry_packer`, `test_console_commands`) that check both halves of `telemetry_protocol.h` against each other | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `tests/`, `tools/`, `telemetry_exporter/` |
 | Simulation | `ubuntu-latest`        | Workflow presets `sim-test` and `sim-test-asan`: builds `simulation_main`, runs `test_skin_switch` headless against real LVGL and the host tests, once plain and once with ASan                                             | The host tests' paths, plus `simulation/`                                                           |
-| Firmware   | `espressif/idf:v5.5.3` | `idf.py build` in `fw/`, with the IDF version from `fw/dependencies.lock`, signed with a throwaway key generated per run. Uploads the binaries as the `fw-<sha>` artifact                                                   | `fw/`, `libs/`                                                                                      |
+| Firmware   | `espressif/idf:v5.5.3` | `idf.py build` in `fw/`, with the IDF version from `fw/dependencies.lock`, signed with a throwaway key generated per run. Uploads nothing: a dash flashed with that image would reject every release                         | `fw/`, `libs/`                                                                                      |
 | Exporter   | `windows-latest`       | Builds the CLI and the GUI with MinGW GCC 15.2 and static SDL2 from vcpkg. Uploads both `.exe` files as the `exporter-<sha>` artifact                                                                                       | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `telemetry_exporter/`                     |
 
 The firmware job keeps IDF's ccache between runs (capped at 500 MB, restored
 from the newest run, so a PR starts from `main`'s) and prints its hit rate
 after the build.
 
-To flash a PR's firmware without building it, download its `fw-<sha>` artifact
-and run `esptool.py --chip esp32s3 -p <port> write_flash @flash_args` from the
-unpacked folder. That image is signed with the run's throwaway key, so the board
-then takes updates over USB only from that same run; a cable flash of your own
-build moves it back to your key.
+Firmware versions for users are built, signed and published from the owner's
+machine with `tools/release_fw.py`, not by CI: see
+[docs/guides/publishing-firmware.md](docs/guides/publishing-firmware.md).
 
 The exporter works the same way: the `exporter-<sha>` artifact holds
 `telemetry_exporter.exe` and `telemetry_exporter_gui.exe`, both linked static,
