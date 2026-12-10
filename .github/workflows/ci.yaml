@@ -28,8 +28,7 @@ jobs:
   # ── Which jobs this run needs: on a PR, from the paths it changes ──
   # A job skipped by its if: reports "skipped", which counts as passing, so the
   # required checks still clear. Pushes to main and manual runs run everything:
-  # every main commit keeps its fw-<sha> and exporter-<sha> artifacts and main
-  # keeps the ccache warm.
+  # every main commit keeps its exporter-<sha> artifact and main keeps the ccache warm.
   changes:
     name: Changes
     runs-on: ubuntu-latest
@@ -168,29 +167,15 @@ jobs:
           # without this, git describe (the app version) refuses the repo.
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           . "$IDF_PATH/export.sh"
-          # Signed images (#124) need a key to build. A throwaway one per run: a
-          # board flashed with this build only takes updates signed with it.
-          # Releases are signed with the production key (#126).
+          # Signed images (#124) need a key to build. A throwaway one per run, so
+          # nothing is uploaded: a dash flashed with this image would reject every
+          # release. Releases are built and signed on the owner's machine
+          # (tools/release_fw.py, docs/guides/publishing-firmware.md).
           mkdir -p keys
           espsecure.py generate_signing_key --version 2 --scheme rsa3072 keys/signing_key.pem
           ccache --zero-stats
           idf.py build
           ccache --show-stats
-
-      # Everything flash_args names, so the PR build can be flashed as is:
-      #   esptool.py --chip esp32s3 -p <port> write_flash @flash_args
-      - uses: actions/upload-artifact@v4
-        with:
-          name: fw-${{ github.event.pull_request.head.sha || github.sha }}
-          path: |
-            fw/build/fw.bin
-            fw/build/fw.elf
-            fw/build/bootloader/bootloader.bin
-            fw/build/partition_table/partition-table.bin
-            fw/build/ota_data_initial.bin
-            fw/build/flash_args
-            fw/build/flasher_args.json
-          if-no-files-found: error
 
   # ── Telemetry exporter: CLI and GUI, MinGW + static SDL2 ──
   exporter:
