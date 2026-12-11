@@ -22,8 +22,10 @@ offset straight away.
 --corrupt-at flips one byte after the SHA-256 is taken, and the expected CRC-32s
 follow the corrupted bytes: the dash, not this script, has to catch it.
 
-After RESULT OK the script waits up to 30 s for DEVICE_INFO and prints the
-version and slot the dash boots. Exits 0 only on XFER_OK.
+After RESULT OK the script waits up to 30 s for the new image's verdict: it asks
+for DEVICE_INFO until one comes without PENDING_VERIFY, which the self-test clears
+10 s after boot. Exits 0 only on XFER_OK and then an image that passed its
+self-test; a rollback (`rolled back to <version>`) or no verdict within 30 s exits 1.
 
 The port opens with RTS and DTR low, RTS first, like the exporter's
 Serial::open(): the board's auto-reset circuit holds the chip in reset while RTS
@@ -410,12 +412,15 @@ class Sender:
             raise TransferError(f"the dash rejected the image: {self.describe(status, err)}")
 
     def await_device_info(self):
-        """The dash reboots at 115200 and sends DEVICE_INFO at boot; ask again
-        every few seconds in case the boot one was missed."""
+        """The verdict on the new image. The dash reboots at 115200 and sends
+        DEVICE_INFO at boot; ask again every few seconds in case one was missed.
+        PENDING_VERIFY is no verdict: the image can still roll back when its
+        self-test runs, 10 s after boot, so keep asking until the flag clears."""
         self.set_baud(BASE_BAUD)
         self.stream = DashStream()
         start = time.monotonic()
         next_ask = start + GET_INFO_EVERY_S
+        pending_seen = False
         while time.monotonic() - start < DEVICE_INFO_TIMEOUT_S:
             for ptype, p in self.poll():
                 if ptype == PKT_DEVICE_INFO and len(p) >= DEVINFO_SIZE:
@@ -424,8 +429,12 @@ class Sender:
                     if flags & DEVINFO_FLAG_ROLLED_BACK:
                         print(f"rolled back to {version}")
                         return False
-                    pending = " (pending verify)" if flags & DEVINFO_FLAG_PENDING_VERIFY else ""
-                    print(f"installed {version} on ota_{slot}{pending}")
+                    if flags & DEVINFO_FLAG_PENDING_VERIFY:
+                        if not pending_seen:
+                            print(f"booted {version} on ota_{slot}, waiting for its self-test")
+                            pending_seen = True
+                        continue
+                    print(f"installed {version} on ota_{slot}")
                     return True
             if time.monotonic() >= next_ask:
                 self.seq = (self.seq + 1) & 0xFF
@@ -433,7 +442,10 @@ class Sender:
                     self.write(system_command(SYS_CMD_GET_INFO, self.seq))
                 next_ask += GET_INFO_EVERY_S
             time.sleep(0.01)
-        print(f"no DEVICE_INFO within {DEVICE_INFO_TIMEOUT_S:.0f} s of the reboot", file=sys.stderr)
+        if pending_seen:
+            print(f"still PENDING_VERIFY {DEVICE_INFO_TIMEOUT_S:.0f} s after the reboot: no verdict on the image", file=sys.stderr)
+        else:
+            print(f"no DEVICE_INFO within {DEVICE_INFO_TIMEOUT_S:.0f} s of the reboot", file=sys.stderr)
         return False
 
     def run(self):

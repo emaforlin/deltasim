@@ -1,0 +1,190 @@
+# Publishing a firmware version
+
+How the owner publishes a firmware version for users, by hand, from the development
+machine (#126). Nothing runs in CI: the release key never leaves this machine, and the
+firmware job's builds are signed with a throwaway key that no dash in the field
+accepts. The exporter is not published this way.
+
+## The four commands
+
+From the root of a clone on `main`, with ESP-IDF sourced (`. $HOME/esp/esp-idf/export.sh`):
+
+```bash
+git tag fw-v1.4.0
+tools/release_fw.py build        # fw/build-release/fw.bin and stable.json
+tools/xfer_send.py --port /dev/ttyUSB0 fw/build-release/fw.bin   # try it on your dash
+tools/release_fw.py publish      # uploads those two files
+```
+
+Building and publishing are separate steps, so the bytes tried on a dash are the bytes
+users get. `publish` rebuilds nothing.
+
+## One-time setup
+
+### The release key
+
+A dash only takes updates signed with the key of the image it runs
+([firmware-update.md](../architecture/firmware-update.md#signed-images-and-keys)). One
+release signed with another key is rejected by every user's dash, and a lost key means a
+cable flash for each of them.
+
+1. **Generate it once**, outside every clone of the repository:
+
+   ```bash
+   espsecure.py generate_signing_key --version 2 --scheme rsa3072 <dir>/release_key.pem
+   ```
+
+   It is not `fw/keys/signing_key.pem`. That one is the bench key: `.worktreeinclude`
+   copies it into every Orca worktree, and every agent can sign with it.
+
+2. **Back it up off the machine**, for example in a password manager or on an encrypted
+   USB drive kept apart from the computer. There is no other copy, and no way to make a
+   new one that dashes already in the field accept.
+
+3. **Point the script at it.** `build` takes `--key <file>`, or `DELTASIM_RELEASE_KEY`
+   from the environment (for example in `~/.profile`).
+
+4. **Commit its public half** as `fw/release_key.pub.pem`, through a pull request.
+   `build` and `publish` check every image against it, and refuse to run without it:
+
+   ```bash
+   espsecure.py extract_public_key --version 2 --keyfile <dir>/release_key.pem fw/release_key.pub.pem
+   ```
+
+### Your dash
+
+The dash you try a release on must run an image signed with the release key, or it
+rejects the release with `XFER_ERR_IMAGE`. Move it once by cable, from a release build:
+
+```bash
+idf.py -C fw -B fw/build-release -p /dev/ttyUSB0 flash
+```
+
+From then on it only takes updates signed with the release key, so `fw/build/fw.bin`
+from an ordinary build no longer goes over XFER. A cable flash of an ordinary build
+moves it back. Keep the bench board on the bench key: the agents update it over XFER.
+
+### The AWS profile
+
+`publish` calls the AWS CLI with your own profile, `deltasim` by default (`--profile`
+or `AWS_PROFILE` to change it), set up as in `infra/README.md` of `deltasim-web`
+("First setup"). Sign in before publishing:
+
+```bash
+aws login --profile deltasim-login
+```
+
+There are no AWS keys in the repository or in GitHub. The bucket is
+`deltasim-production-releases-<account>`, or `deltasim-preview-releases-<account>` with
+`--preview`, with the account taken from `aws sts get-caller-identity`; `--bucket <name>`
+names another. The buckets come from `deltasim-web` (`infra/modules/environment/data.tf`):
+private, versioned, and protected against deletion.
+
+## `build`
+
+```bash
+tools/release_fw.py build [--key <release key>]
+```
+
+It refuses, each with its own message:
+
+- a tree with uncommitted or untracked changes;
+- a HEAD without exactly one `fw-v<major>.<minor>.<patch>` tag (no leading zeros, no
+  suffix);
+- a HEAD that is not on `origin/main`, after a `git fetch origin main`;
+- no release key, or no `fw/release_key.pub.pem`;
+- an image whose `esp_app_desc_t` version is not the tag's;
+- an image that `espsecure.py verify_signature --version 2` rejects with
+  `fw/release_key.pub.pem`.
+
+It deletes `fw/build-release` and builds from scratch there, with its own `sdkconfig`
+(`fw/build-release/sdkconfig`) made from `fw/sdkconfig.defaults` plus one line that
+points `CONFIG_SECURE_BOOT_SIGNING_KEY` at the release key. It reads neither
+`fw/sdkconfig` nor `fw/build`: those keep the bench's options, and the version of the
+last configure (`fw/CMakeLists.txt` takes the version from the tag at configure time).
+
+At the end it writes `fw/build-release/stable.json` and prints the version, size and
+sha256.
+
+## Trying it
+
+`tools/xfer_send.py` exits 0 only when the dash reports the new image without
+`PENDING_VERIFY`, after its self-test (10 s after boot). A rollback prints
+`rolled back to <version>` and exits 1, and so does no verdict within 30 s. Only publish
+a build that got `installed <version> on ota_<n>`.
+
+## `publish`
+
+```bash
+tools/release_fw.py publish [--preview] [--profile <name>] [--bucket <name>]
+```
+
+1. It checks that `fw.bin` is the file `stable.json` describes (sha256, size, version
+   and partition layout) and that its signature is the release key's, and that the tag
+   `fw-v<version>` exists in this clone.
+2. It reads `firmware/stable.json` from the bucket and refuses a version that is already
+   published, or that is not higher than the published one (numeric order: 1.10.0 is
+   higher than 1.9.0).
+3. It shows the bucket, the published version and the new one, and asks for `yes`.
+   Anything else uploads nothing.
+4. It pushes the tag to `origin`, uploads `firmware/<version>/fw.bin`, then
+   `firmware/stable.json` last, so the manifest never names a missing file. `fw.bin` is a
+   conditional write (`--if-none-match '*'`): S3 refuses it if the key already exists.
+5. It reads both files back and fails if either differs from the local one, and checks
+   that an anonymous GET of `fw.bin` gets a 403.
+
+If it stops between the two uploads, run it again: a `fw.bin` already in the bucket with
+the same bytes is kept, and only `stable.json` goes up. A `fw.bin` with other bytes is
+refused.
+
+**`--preview`** uploads to the preview bucket and pushes no tag, to rehearse. The
+preview bucket has its own `stable.json`, so a version rehearsed there can still be
+published to production.
+
+## The manifest
+
+`firmware/stable.json`, next to `firmware/<version>/fw.bin`:
+
+```json
+{
+  "product": "firmware",
+  "version": "1.4.0",
+  "protocol": { "major": 1, "minor": 1 },
+  "layout": 2,
+  "path": "firmware/1.4.0/fw.bin",
+  "sha256": "<hex>",
+  "size": 716864,
+  "released": "2026-12-06T12:00:00Z"
+}
+```
+
+| Field | From |
+|---|---|
+| `version` | the tag, checked against the image's `esp_app_desc_t` |
+| `protocol` | `TELEM_PROTOCOL_MAJOR` and `TELEM_PROTOCOL_MINOR` in `libs/protocol/telemetry_protocol.h` |
+| `layout` | the image's `telemetry_image_desc_t`: the partition layout it boots on, the one DEVICE_INFO reports |
+| `path` | where `fw.bin` is in the bucket |
+| `sha256`, `size` | `fw.bin`, signature included |
+| `released` | the time of `build`, in UTC |
+
+There is one channel, `stable`, and no separate signature: the dash checks the image's
+RSA signature itself, so a tampered manifest cannot install foreign code.
+
+## A bad release
+
+Publish a higher version with the fix (`fw-v1.4.1`). Never delete or overwrite a
+published file: `publish` refuses a version that exists, and the bucket keeps every
+version of an object. A dash that installed the bad one takes the next like any other
+update. An image that fails its self-test rolls back on its own, and never becomes the
+version a dash reports.
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tools -p 'test_*.py' -v
+```
+
+`tools/test_release_fw.py` covers the version order, the manifest's fields, the refusals
+of `build` and `publish` and the upload order, with fakes for git, `idf.py`,
+`espsecure.py` and the bucket: no network, no AWS and no ESP-IDF.
+`tools/test_xfer_send.py` covers the sender's wait for the self-test.
