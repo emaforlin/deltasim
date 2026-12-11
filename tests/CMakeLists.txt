@@ -168,6 +168,23 @@ add_host_test(test_fw_update   fw_update/test_fw_update.c   SimRacing::FwUpdateC
 # license: the device certificate check, with a fake verifier (#162).
 add_host_test(test_license license/test_license.c SimRacing::LicenseCore)
 
+# license with the real verifier: mbedTLS against deltasim-web's golden vectors (#162).
+# SharedLibraries has run by now, so license_core exists.
+license_add_mbedtls_library(license_mbedtls)
+include(${REPO_ROOT}/libs/license/vectors/license_vectors.cmake)
+add_host_test(test_license_vectors license/test_license_vectors.c license_mbedtls)
+license_add_golden_vectors(test_license_vectors ${CMAKE_CURRENT_SOURCE_DIR}/license/golden-vectors.json)
+
+# The certificate is input from outside: ASan proves the check reads no byte outside it (#162).
+if(ASAN)
+    foreach(t license_core license_mbedtls test_license test_license_vectors)
+        target_compile_options(${t} PRIVATE -fsanitize=address -fno-omit-frame-pointer)
+    endforeach()
+    foreach(t test_license test_license_vectors)
+        target_link_options(${t} PRIVATE -fsanitize=address)
+    endforeach()
+endif()
+
 # preflight: the diagnostic image's verdict, result line and test pattern (#166).
 add_host_test(test_preflight_report  preflight/test_preflight_report.c  SimRacing::PreflightCore)
 add_host_test(test_preflight_pattern preflight/test_preflight_pattern.c SimRacing::PreflightCore)

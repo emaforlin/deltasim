@@ -8,7 +8,7 @@
 if(DEFINED IDF_PATH)
     # ── ESP-IDF component mode ─────────────────────────────────────────────────
     idf_component_register(
-        SRCS "license.c" "license_keys.c"
+        SRCS "license.c" "license_keys.c" "license_mbedtls.c"
         INCLUDE_DIRS "include"
         PRIV_REQUIRES mbedtls
     )
@@ -44,4 +44,15 @@ else()
         C_STANDARD 99
         VERSION ${PROJECT_VERSION}
     )
+endif()
+
+# The real verifier, on the desktop: a function, as render_engine_add_library() is,
+# because MbedTLS::mbedcrypto only exists once tests/ has fetched it.
+if(NOT DEFINED IDF_PATH)
+    function(license_add_mbedtls_library name)
+        add_library(${name} STATIC "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/license_mbedtls.c")
+        target_include_directories(${name} PUBLIC "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/include")
+        target_link_libraries(${name} PUBLIC license_core PRIVATE MbedTLS::mbedcrypto)
+        set_target_properties(${name} PROPERTIES C_STANDARD 99)
+    endfunction()
 endif()
