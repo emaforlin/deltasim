@@ -107,6 +107,10 @@ target_link_libraries(iracing_provider_stubbed PUBLIC host_stubs)
 acc_provider_add_library(acc_provider_stubbed)
 target_link_libraries(acc_provider_stubbed PUBLIC host_stubs)
 
+# preflight_core — the preflight image's verdict, line and pattern (#166). It
+# has no ESP-IDF include, so it builds here from its own dual-mode CMakeLists.
+add_subdirectory("${REPO_ROOT}/fw/preflight/components/preflight_core" preflight_core)
+
 # ==============================================================================
 # Tests
 # ==============================================================================
@@ -160,6 +164,10 @@ add_host_test(test_telemetry_xfer_queue telemetry/test_telemetry_xfer_queue.c Si
 # fw_update: the bulk-transfer state machine over a RAM fake sink, and its SHA-256 (#124).
 add_host_test(test_xfer_sha256 fw_update/test_xfer_sha256.c SimRacing::FwUpdateCore)
 add_host_test(test_fw_update   fw_update/test_fw_update.c   SimRacing::FwUpdateCore)
+
+# preflight: the diagnostic image's verdict, result line and test pattern (#166).
+add_host_test(test_preflight_report  preflight/test_preflight_report.c  SimRacing::PreflightCore)
+add_host_test(test_preflight_pattern preflight/test_preflight_pattern.c SimRacing::PreflightCore)
 
 # telemetry_exporter: iRacing provider
 add_host_test(test_iracing_yaml     exporter/test_iracing_yaml.cpp     iracing_provider_stubbed)
