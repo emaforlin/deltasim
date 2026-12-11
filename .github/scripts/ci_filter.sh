@@ -31,6 +31,9 @@ else
         case "$path" in
             .github/workflows/* | .github/scripts/* | libs/*)
                 all ;;
+            # tests/ builds the preflight's verdict and line (preflight_core).
+            fw/preflight/*)
+                firmware=true; host_tests=true; simulation=true ;;
             fw/*)
                 firmware=true ;;
             CMakeLists.txt | CMakePresets.json | cmake/* | telemetry_exporter/*)

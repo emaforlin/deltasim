@@ -177,6 +177,14 @@ jobs:
           idf.py build
           ccache --show-stats
 
+      # The preflight image (#166): builds it, and proves that it cannot be built with
+      # security options, links no eFuse writer and does not reboot on a wrong board.
+      - name: Preflight image
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          fw/preflight/test/ci.sh
+
   # ── Telemetry exporter: CLI and GUI, MinGW + static SDL2 ──
   exporter:
     name: Exporter
