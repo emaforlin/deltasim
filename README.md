@@ -17,6 +17,7 @@ libs/                   Portable C libraries, shared by the firmware, simulation
 fw/                     ESP-IDF firmware for the ESP32-S3 hardware
   components/           Board drivers only (LCD, touch, SD, I2C, IO expander, LVGL port)
   main/                 app_main: boot, render loop, system commands
+  preflight/            The preflight image: a separate, unsigned diagnostic project (see below)
 simulation/             Desktop simulation (SDL2 + LVGL)
 telemetry_exporter/     Windows app — reads game telemetry via shared memory, sends over serial
 cmake/                  CMake modules (compiler warnings, dependencies, shared libs)
@@ -142,6 +143,21 @@ into the inactive OTA slot, with no reset and no boot mode:
 tools/xfer_send.py --port /dev/ttyUSB0 fw/build/fw.bin   # pyserial; 921600 baud by default
 ```
 
+#### Preflight image
+
+`fw/preflight/` is a small, separate ESP-IDF project (#166) that builds `preflight.bin`
+with its own unsigned bootloader and partition table. Flashed onto a board, it shows
+colour bars with a 4-digit code and prints one `PREFLIGHT ...` line on the serial port
+saying whether the board is the supported one. It writes no eFuse, and its build refuses
+every security option. It has its own build, apart from the product's
+([details](docs/architecture/preflight-image.md)):
+
+```bash
+cd fw/preflight
+idf.py build
+idf.py flash monitor
+```
+
 #### Skins on the SD card
 
 The dash loads its layout from the SD card. Put each skin in its own directory
@@ -237,9 +253,9 @@ every job.
 
 | Job        | Runner                 | What it covers                                                                                                                                                                                                              | Runs on a PR that changes                                                                           |
 | :--------- | :--------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------- |
-| Host tests | `ubuntu-latest`        | Workflow preset `host-tests`: every test in `tests/`, including the exporter-to-firmware round trips (`test_telemetry_packer`, `test_console_commands`) that check both halves of `telemetry_protocol.h` against each other | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `tests/`, `tools/`, `telemetry_exporter/` |
+| Host tests | `ubuntu-latest`        | Workflow preset `host-tests`: every test in `tests/`, including the exporter-to-firmware round trips (`test_telemetry_packer`, `test_console_commands`) that check both halves of `telemetry_protocol.h` against each other | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `tests/`, `tools/`, `telemetry_exporter/`, `fw/preflight/` |
 | Simulation | `ubuntu-latest`        | Workflow presets `sim-test` and `sim-test-asan`: builds `simulation_main`, runs `test_skin_switch` headless against real LVGL and the host tests, once plain and once with ASan                                             | The host tests' paths, plus `simulation/`                                                           |
-| Firmware   | `espressif/idf:v5.5.3` | `idf.py build` in `fw/`, with the IDF version from `fw/dependencies.lock`, signed with a throwaway key generated per run. Uploads nothing: a dash flashed with that image would reject every release                         | `fw/`, `libs/`                                                                                      |
+| Firmware   | `espressif/idf:v5.5.3` | `idf.py build` in `fw/`, and the preflight image in `fw/preflight/` (`fw/preflight/test/ci.sh`: its build, the security-option guard, no eFuse writer linked, QEMU), with the IDF version from `fw/dependencies.lock`, signed with a throwaway key generated per run. Uploads nothing: a dash flashed with that image would reject every release                         | `fw/`, `libs/`                                                                                      |
 | Exporter   | `windows-latest`       | Builds the CLI and the GUI with MinGW GCC 15.2 and static SDL2 from vcpkg. Uploads both `.exe` files as the `exporter-<sha>` artifact                                                                                       | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `telemetry_exporter/`                     |
 
 The firmware job keeps IDF's ccache between runs (capped at 500 MB, restored
