@@ -25,7 +25,7 @@ include(${REPO_ROOT}/cmake/ProjectHelpers.cmake)
 
 enable_testing()
 
-simracing_fetch(unity cjson)
+simracing_fetch(unity cjson mbedtls)
 
 # After Unity and cJSON, so -Werror reaches only the targets declared below.
 option(WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
@@ -164,6 +164,9 @@ add_host_test(test_telemetry_xfer_queue telemetry/test_telemetry_xfer_queue.c Si
 # fw_update: the bulk-transfer state machine over a RAM fake sink, and its SHA-256 (#124).
 add_host_test(test_xfer_sha256 fw_update/test_xfer_sha256.c SimRacing::FwUpdateCore)
 add_host_test(test_fw_update   fw_update/test_fw_update.c   SimRacing::FwUpdateCore)
+
+# license: the device certificate check, with a fake verifier (#162).
+add_host_test(test_license license/test_license.c SimRacing::LicenseCore)
 
 # preflight: the diagnostic image's verdict, result line and test pattern (#166).
 add_host_test(test_preflight_report  preflight/test_preflight_report.c  SimRacing::PreflightCore)
