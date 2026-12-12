@@ -81,3 +81,14 @@ LICENSE SELFTEST: PASS 10/10 mac=xx:xx:xx:xx:xx:xx max_verify_us=<n> stack_free=
 On a failure the line starts `LICENSE SELFTEST: FAIL <ok>/10 failed=<names>`. The image
 trusts the test key: build it only in its own directory, never in `fw/build`, and never
 publish it. It does not build with Secure Boot on.
+
+The run on the bench board (an ESP32-S3 at 240 MHz, installed over XFER) logged:
+
+```
+LICENSE SELFTEST: PASS 10/10 mac=dc:b4:d9:26:90:78 max_verify_us=196758 stack_free=5664
+```
+
+One ECDSA P-256 verification costs about 196 ms (the three that verify and the three that
+fail on the signature take the same time; a wrong version or key returns in 4 µs). The
+worker's 8 KB stack keeps 5664 bytes free after the ten checks. A check at boot therefore
+adds about 0.2 s of CPU on one core, and it must run off `app_main`'s 3584-byte stack.
