@@ -1,7 +1,7 @@
 idf_component_register(
-    SRCS "main.c" "host_link.c" "update_mode.c" "license_port.c" "license_selftest.c"
+    SRCS "main.c" "host_link.c" "update_mode.c" "license_port.c" "license_selftest.c" "cert_store_nvs.c"
     INCLUDE_DIRS "."
-    REQUIRES app_update esp_driver_uart protocol telemetry esp_timer rgb_lcd_port lvgl_port i2c io_extension render_engine skin_engine dash_app fw_update license fatfs sdmmc esp_driver_sdspi
+    REQUIRES app_update esp_driver_uart protocol telemetry esp_timer rgb_lcd_port lvgl_port i2c io_extension render_engine skin_engine dash_app fw_update license nvs_flash cert_store fatfs sdmmc esp_driver_sdspi
     PRIV_REQUIRES sd
 )
 
