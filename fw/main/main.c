@@ -1,5 +1,6 @@
 #include "cert_store.h"
 #include "cert_store_nvs.h"
+#include "cert_store_test.h"
 #include "dash_app.h"
 #include "driver/uart.h"
 #include "esp_heap_caps.h"
@@ -487,6 +488,9 @@ void app_main(void) {
 	static fw_dash_t fw;
 	device_info_init(&fw);
 	cert_boot_load(&fw);
+#ifdef FW_CERT_STORE_TEST
+	cert_store_test_run(&fw.cert_store, fw.cert_status, fw.cert);
+#endif
 
 #ifdef FW_LICENSE_SELFTEST
 	/* Bench image only (#162). CPU work, before the panel streams from PSRAM. */
