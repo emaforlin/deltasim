@@ -1,3 +1,5 @@
+#include "cert_store.h"
+#include "cert_store_nvs.h"
 #include "dash_app.h"
 #include "driver/uart.h"
 #include "esp_heap_caps.h"
@@ -13,6 +15,7 @@
 #include "io_extension.h"
 #include "license_port.h"
 #include "lvgl_port.h"
+#include "nvs_flash.h"
 #include "render_debug.h"
 #include "render_engine.h"
 #include "render_formatters.h"
@@ -23,6 +26,7 @@
 #include "telemetry_protocol.h"
 #include "update_mode.h"
 #include <dirent.h>
+#include <inttypes.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -205,6 +209,11 @@ typedef struct {
 	/* What GET_INFO answers. Built once by device_info_init(), before the panel
 	 * streams; only the self-test changes it afterwards, on the render task. */
 	telemetry_device_info_t device_info;
+	/* The device certificate (#161). cert_boot_load() fills these once at boot,
+	 * before the panel streams; #163, #164 and #165 read them. */
+	cert_store_t cert_store;
+	cert_store_status_t cert_status;
+	uint8_t cert[CERT_STORE_SIZE]; /* all zeros unless cert_status == CERT_STORE_OK */
 	size_t psram_before;   /* heap at before_commit, for the switch log */
 	size_t internal_before;
 	bool update_pending;  /* ENTER_UPDATE accepted; the render loop runs it after the unlock */
@@ -410,6 +419,35 @@ static bool selftest_armed(void) {
  * flash is written the cache is off and the RGB panel loses sync, so the
  * backlight goes off first and the render loop's settle-and-resync brings the
  * panel back, as after a skin switch. Runs outside the LVGL lock. */
+/* Brings NVS up and loads the device certificate once. Reading flash suspends the
+ * cache, so app_main calls this before the RGB panel streams from PSRAM, like
+ * device_info_init(). If NVS does not come up, the boot goes on with no
+ * certificate. Never use the ESP-IDF example that erases NVS when the init
+ * returns NO_FREE_PAGES: that would delete the licence, and on a hardened dash
+ * an erase of nvs_keys is permanent. */
+static void cert_boot_load(fw_dash_t *fw) {
+	esp_err_t err = nvs_flash_init();
+	if (err != ESP_OK) {
+		ESP_LOGE(TAG, "nvs: init failed (%s), continuing with no certificate; the partition is left as it is",
+		         esp_err_to_name(err));
+	}
+	cert_store_init(&fw->cert_store, cert_store_nvs_ops(), err);
+	esp_err_t why = ESP_OK;
+	fw->cert_status = cert_store_load(&fw->cert_store, fw->cert, &why);
+	switch (fw->cert_status) {
+	case CERT_STORE_OK:
+		ESP_LOGI(TAG, "cert: ok, %u bytes, crc32 %08" PRIx32, (unsigned)CERT_STORE_SIZE,
+		         telemetry_crc32(fw->cert, CERT_STORE_SIZE));
+		break;
+	case CERT_STORE_EMPTY:
+		ESP_LOGI(TAG, "cert: empty");
+		break;
+	default:
+		ESP_LOGW(TAG, "cert: %s (%s)", cert_store_status_name(fw->cert_status), esp_err_to_name(why));
+		break;
+	}
+}
+
 static void selftest_run(fw_dash_t *fw) {
 #ifdef FW_SELFTEST_FORCE_FAIL
 	const char *fail = "forced by FW_SELFTEST_FORCE_FAIL";
@@ -448,6 +486,7 @@ void app_main(void) {
 	 * task get it as their argument. */
 	static fw_dash_t fw;
 	device_info_init(&fw);
+	cert_boot_load(&fw);
 
 #ifdef FW_LICENSE_SELFTEST
 	/* Bench image only (#162). CPU work, before the panel streams from PSRAM. */
