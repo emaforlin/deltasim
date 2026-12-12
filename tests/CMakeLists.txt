@@ -168,6 +168,10 @@ add_host_test(test_fw_update   fw_update/test_fw_update.c   SimRacing::FwUpdateC
 # cert_store: the device certificate's store over a RAM fake backend (#161).
 add_host_test(test_cert_store cert_store/test_cert_store.c SimRacing::CertStoreCore)
 
+# The firmware never erases NVS or regenerates its keys by itself (#161).
+add_test(NAME check_no_nvs_erase
+    COMMAND ${CMAKE_COMMAND} -DREPO_ROOT=${REPO_ROOT} -P ${CMAKE_CURRENT_SOURCE_DIR}/guards/check_no_nvs_erase.cmake)
+
 # license: the device certificate check, with a fake verifier (#162).
 add_host_test(test_license license/test_license.c SimRacing::LicenseCore)
 
