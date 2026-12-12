@@ -34,6 +34,7 @@ simracing_add_lib(telemetry     SimRacing::Telemetry)
 simracing_add_lib(render_engine SimRacing::RenderEngineCore)
 simracing_add_lib(skin_engine   SimRacing::SkinEngineCore)
 simracing_add_lib(fw_update     SimRacing::FwUpdateCore)
+simracing_add_lib(license       SimRacing::LicenseCore)
 # Without LVGL this only defines dash_app_add_library(), so there is no target
 # to test for; the include_guard above already keeps it to one add.
 add_subdirectory("${SIMRACING_LIBS_DIR}/dash_app" "${CMAKE_BINARY_DIR}/libs/dash_app")
@@ -48,4 +49,4 @@ if(RENDER_ENGINE_DEBUG AND TARGET render_engine)
     message(STATUS "  ✓ Render engine debug instrumentation ENABLED")
 endif()
 
-message(STATUS "  ✓ protocol, esp_compat, telemetry, render_engine, skin_engine, fw_update, dash_app configured")
+message(STATUS "  ✓ protocol, esp_compat, telemetry, render_engine, skin_engine, fw_update, license, dash_app configured")

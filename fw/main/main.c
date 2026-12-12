@@ -11,6 +11,7 @@
 #include "host_link.h"
 #include "i2c.h"
 #include "io_extension.h"
+#include "license_port.h"
 #include "lvgl_port.h"
 #include "render_debug.h"
 #include "render_engine.h"
@@ -30,6 +31,11 @@
 /* Test-only (#121), set by fw/main/CMakeLists.txt from -DFW_SELFTEST_FORCE_FAIL=ON. */
 #ifdef FW_SELFTEST_FORCE_FAIL
 #warning "self-test forced to fail: test image"
+#endif
+
+/* Bench-only (#162), set by fw/main/CMakeLists.txt from -DFW_LICENSE_SELFTEST=ON. */
+#ifdef FW_LICENSE_SELFTEST
+#warning "licence self-test: bench image"
 #endif
 
 static const char *TAG = "MAIN";
@@ -442,6 +448,11 @@ void app_main(void) {
 	 * task get it as their argument. */
 	static fw_dash_t fw;
 	device_info_init(&fw);
+
+#ifdef FW_LICENSE_SELFTEST
+	/* Bench image only (#162). CPU work, before the panel streams from PSRAM. */
+	license_selftest_run();
+#endif
 
 	// 0. Telemetry parser state + ctx mutex. Must run before any task or the
 	//    render loop touches the consumer API.
