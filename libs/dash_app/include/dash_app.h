@@ -16,7 +16,10 @@
 #define DASH_APP_H
 
 #include <stdbool.h>
+#include <stddef.h>
 
+#include "cert_store.h"
+#include "license.h"
 #include "render_engine.h"
 #include "skin_catalog.h"
 #include "skin_engine.h"
@@ -37,6 +40,10 @@ typedef struct {
 	 *  dash_app_fill_device_info()). NULL: logged and ignored; the
 	 *  simulation has no host link. */
 	void (*send_device_info)(void *user);
+	/** GET_CERT (#164): send the certificate read at boot as TELEM_PKT_DEVICE_CERT
+	 *  frames (dash_app_device_cert_frames() / dash_app_fill_device_cert()). Never
+	 *  reads storage. NULL: logged and ignored; the simulation has no host link. */
+	void (*send_device_cert)(void *user);
 	/** ENTER_UPDATE (#124): hand the link to the bulk transfer at @p baud
 	 *  (0 = stay at 115200). Called on the render loop under the LVGL lock, so
 	 *  it only records the request; the platform parks rendering after the
@@ -145,6 +152,24 @@ void dash_app_dispatch(dash_app_t *app, const telemetry_command_t *cmd);
  */
 void dash_app_fill_device_info(telemetry_device_info_t *out, const char *fw_version, uint8_t layout,
 							   uint8_t running_slot, uint8_t flags);
+
+/** TELEM_LICENSE_* for DEVICE_INFO: from the boot load when it is not OK, else
+ *  from license_check()'s result. An unknown value of either is VERIFY_ERROR. */
+uint8_t dash_app_license_state(cert_store_status_t store, license_result_t check);
+
+/** "valid", "missing", ... license_result_name()'s strings, plus "storage_error";
+ *  "unknown" for TELEM_LICENSE_UNKNOWN and any other value. */
+const char *dash_app_license_state_name(uint8_t state);
+
+/** DEVICE_CERT frames to send for @p cert_len bytes: 1 for 0 bytes (the empty
+ *  answer), else ceil(cert_len / TELEM_DEVCERT_DATA_MAX); 1 also when that is over 255. */
+uint8_t dash_app_device_cert_frames(size_t cert_len);
+
+/** Fill DEVICE_CERT frame @p part. @p cert NULL or @p cert_len 0 (or over
+ *  255 * TELEM_DEVCERT_DATA_MAX) is the empty answer: part 0, parts 0. Zeroes
+ *  @p out first. Returns the payload length (TELEM_DEVCERT_HEADER_SIZE + data),
+ *  0 when @p part is not below dash_app_device_cert_frames(). */
+size_t dash_app_fill_device_cert(telemetry_device_cert_t *out, const uint8_t *cert, size_t cert_len, uint8_t part);
 
 #ifdef __cplusplus
 }
