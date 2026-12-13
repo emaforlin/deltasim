@@ -7,7 +7,7 @@
  * fake. There is deliberately no erase op: an erase would delete the licence, and
  * on a hardened dash erasing `nvs_keys` makes NVS unreadable for good.
  *
- * Not thread-safe: the boot reads the store once; the update task (#165) will be
+ * Not thread-safe: the boot reads the store once; the update task (#165) is
  * the only writer.
  */
 #ifndef CERT_STORE_H
