@@ -169,6 +169,11 @@ static void hook_send_device_info(void *user) {
 	record("send_device_info");
 }
 
+static void hook_send_device_cert(void *user) {
+	TEST_ASSERT_EQUAL_PTR(&s_hook_user, user);
+	record("send_device_cert");
+}
+
 static void hook_enter_update(void *user, uint32_t baud) {
 	TEST_ASSERT_EQUAL_PTR(&s_hook_user, user);
 	record("enter_update:%lu", (unsigned long)baud);
@@ -188,6 +193,7 @@ static const dash_app_hooks_t k_hooks = {
 	.set_backlight = hook_set_backlight,
 	.reboot = hook_reboot,
 	.send_device_info = hook_send_device_info,
+	.send_device_cert = hook_send_device_cert,
 	.enter_update = hook_enter_update,
 	.before_commit = hook_before_commit,
 	.after_commit = hook_after_commit,
@@ -898,6 +904,137 @@ static void test_get_info_without_hook_is_ignored(void) {
 	TEST_ASSERT_EQUAL_STRING("", s_log);
 }
 
+/* ── GET_CERT (#164) ────────────────────────────────────────────────────── */
+
+static void test_init_copies_the_send_device_cert_hook(void) {
+	TEST_ASSERT_EQUAL_PTR(hook_send_device_cert, s_app.hooks.send_device_cert);
+	dash_app_init(&s_app, &s_skin, &s_render, ROOT, NULL);
+	TEST_ASSERT_NULL(s_app.hooks.send_device_cert);
+}
+
+static void test_get_cert_calls_hook(void) {
+	dispatch(SYS_CMD_GET_CERT, 0, NULL);
+	TEST_ASSERT_EQUAL_STRING("send_device_cert", s_log);
+}
+
+static void test_get_cert_ignores_extra_args(void) {
+	uint8_t args[] = {1, 2};
+	dispatch(SYS_CMD_GET_CERT, sizeof(args), args);
+	TEST_ASSERT_EQUAL_STRING("send_device_cert", s_log);
+}
+
+static void test_get_cert_without_hook_is_ignored(void) {
+	dash_app_init(&s_app, &s_skin, &s_render, ROOT, NULL);
+	dispatch(SYS_CMD_GET_CERT, 0, NULL);
+	TEST_ASSERT_EQUAL_STRING("", s_log);
+}
+
+/* ── Identity (#164) ────────────────────────────────────────────────────── */
+
+static void test_fill_device_info_leaves_identity_unknown(void) {
+	telemetry_device_info_t info;
+	memset(&info, 0xEE, sizeof info);
+	dash_app_fill_device_info(&info, "1.4.0", TELEM_DEVINFO_LAYOUT_AB_OTA_KEYS, 0, 0);
+
+	const uint8_t no_mac[TELEM_DEVINFO_MAC_LEN] = {0};
+	TEST_ASSERT_EQUAL_UINT8(TELEM_LICENSE_UNKNOWN, info.license_state);
+	TEST_ASSERT_EQUAL_HEX8_ARRAY(no_mac, info.mac, sizeof no_mac);
+}
+
+static void test_license_state_table(void) {
+	static const struct {
+		cert_store_status_t store;
+		license_result_t check;
+		uint8_t state;
+	} k_rows[] = {
+		{CERT_STORE_OK, LICENSE_VALID, TELEM_LICENSE_VALID},
+		{CERT_STORE_OK, LICENSE_BAD_LENGTH, TELEM_LICENSE_BAD_LENGTH},
+		{CERT_STORE_OK, LICENSE_UNKNOWN_VERSION, TELEM_LICENSE_UNKNOWN_VERSION},
+		{CERT_STORE_OK, LICENSE_UNKNOWN_KEY, TELEM_LICENSE_UNKNOWN_KEY},
+		{CERT_STORE_OK, LICENSE_BAD_SIGNATURE, TELEM_LICENSE_BAD_SIGNATURE},
+		{CERT_STORE_OK, LICENSE_WRONG_DEVICE, TELEM_LICENSE_WRONG_DEVICE},
+		{CERT_STORE_OK, LICENSE_VERIFY_ERROR, TELEM_LICENSE_VERIFY_ERROR},
+		{CERT_STORE_OK, LICENSE_INVALID_ARG, TELEM_LICENSE_VERIFY_ERROR},
+		{CERT_STORE_OK, (license_result_t)99, TELEM_LICENSE_VERIFY_ERROR},
+		/* A load that failed decides alone, whatever the check says. */
+		{CERT_STORE_EMPTY, LICENSE_VALID, TELEM_LICENSE_MISSING},
+		{CERT_STORE_BAD_SIZE, LICENSE_VALID, TELEM_LICENSE_BAD_LENGTH},
+		{CERT_STORE_UNAVAILABLE, LICENSE_VALID, TELEM_LICENSE_STORAGE_ERROR},
+		{(cert_store_status_t)99, LICENSE_VALID, TELEM_LICENSE_VERIFY_ERROR},
+	};
+	for (size_t i = 0; i < sizeof k_rows / sizeof k_rows[0]; i++) {
+		TEST_ASSERT_EQUAL_UINT8(k_rows[i].state, dash_app_license_state(k_rows[i].store, k_rows[i].check));
+	}
+}
+
+static void test_license_state_names(void) {
+	static const char *const k_names[] = {
+		"unknown",		"valid",		"missing",		"bad_length",	 "unknown_version",
+		"unknown_key", "bad_signature", "wrong_device", "verify_error", "storage_error",
+		"unknown",
+	};
+	for (size_t i = 0; i < sizeof k_names / sizeof k_names[0]; i++) {
+		TEST_ASSERT_EQUAL_STRING(k_names[i], dash_app_license_state_name((uint8_t)i));
+	}
+}
+
+/* ── DEVICE_CERT (#164) ─────────────────────────────────────────────────── */
+
+static void fill_pattern(uint8_t *cert, size_t len) {
+	for (size_t i = 0; i < len; i++) {
+		cert[i] = (uint8_t)i;
+	}
+}
+
+static void test_device_cert_splits_108_bytes_in_two(void) {
+	uint8_t cert[CERT_STORE_SIZE];
+	fill_pattern(cert, sizeof cert);
+	telemetry_device_cert_t out;
+
+	TEST_ASSERT_EQUAL_UINT8(2, dash_app_device_cert_frames(sizeof cert));
+
+	memset(&out, 0xEE, sizeof out);
+	TEST_ASSERT_EQUAL_size_t(64, dash_app_fill_device_cert(&out, cert, sizeof cert, 0));
+	TEST_ASSERT_EQUAL_UINT8(0, out.part);
+	TEST_ASSERT_EQUAL_UINT8(2, out.parts);
+	TEST_ASSERT_EQUAL_HEX8_ARRAY(cert, out.data, 62);
+
+	memset(&out, 0xEE, sizeof out);
+	TEST_ASSERT_EQUAL_size_t(48, dash_app_fill_device_cert(&out, cert, sizeof cert, 1));
+	TEST_ASSERT_EQUAL_UINT8(1, out.part);
+	TEST_ASSERT_EQUAL_UINT8(2, out.parts);
+	TEST_ASSERT_EQUAL_HEX8_ARRAY(&cert[62], out.data, 46);
+	TEST_ASSERT_EACH_EQUAL_HEX8(0, &out.data[46], sizeof out.data - 46);
+
+	TEST_ASSERT_EQUAL_size_t(0, dash_app_fill_device_cert(&out, cert, sizeof cert, 2));
+}
+
+static void test_device_cert_empty_answer(void) {
+	uint8_t cert[CERT_STORE_SIZE];
+	fill_pattern(cert, sizeof cert);
+	const struct {
+		const uint8_t *cert;
+		size_t len;
+	} k_empty[] = {{NULL, 0}, {cert, 0}, {NULL, sizeof cert}};
+
+	TEST_ASSERT_EQUAL_UINT8(1, dash_app_device_cert_frames(0));
+	for (size_t i = 0; i < sizeof k_empty / sizeof k_empty[0]; i++) {
+		telemetry_device_cert_t out;
+		memset(&out, 0xEE, sizeof out);
+		TEST_ASSERT_EQUAL_size_t(2, dash_app_fill_device_cert(&out, k_empty[i].cert, k_empty[i].len, 0));
+		TEST_ASSERT_EQUAL_UINT8(0, out.part);
+		TEST_ASSERT_EQUAL_UINT8(0, out.parts);
+		TEST_ASSERT_EACH_EQUAL_HEX8(0, out.data, sizeof out.data);
+	}
+}
+
+static void test_device_cert_frame_count(void) {
+	TEST_ASSERT_EQUAL_UINT8(1, dash_app_device_cert_frames(62));
+	TEST_ASSERT_EQUAL_UINT8(2, dash_app_device_cert_frames(63));
+	TEST_ASSERT_EQUAL_UINT8(255, dash_app_device_cert_frames(255 * 62));
+	TEST_ASSERT_EQUAL_UINT8(1, dash_app_device_cert_frames(255 * 62 + 1));
+}
+
 /* ── ENTER_UPDATE (#124) ────────────────────────────────────────────────── */
 
 static void test_init_copies_the_enter_update_hook(void) {
@@ -1037,6 +1174,10 @@ int main(void) {
 	RUN_TEST(test_get_info_calls_hook);
 	RUN_TEST(test_get_info_ignores_extra_args);
 	RUN_TEST(test_get_info_without_hook_is_ignored);
+	RUN_TEST(test_init_copies_the_send_device_cert_hook);
+	RUN_TEST(test_get_cert_calls_hook);
+	RUN_TEST(test_get_cert_ignores_extra_args);
+	RUN_TEST(test_get_cert_without_hook_is_ignored);
 	RUN_TEST(test_init_copies_the_enter_update_hook);
 	RUN_TEST(test_enter_update_calls_hook_once_with_its_baud);
 	RUN_TEST(test_enter_update_zero_baud_means_stay);
@@ -1046,5 +1187,11 @@ int main(void) {
 	RUN_TEST(test_fill_device_info_pads_the_version_with_nul);
 	RUN_TEST(test_fill_device_info_truncates_a_long_version);
 	RUN_TEST(test_fill_device_info_null_version_is_empty);
+	RUN_TEST(test_fill_device_info_leaves_identity_unknown);
+	RUN_TEST(test_license_state_table);
+	RUN_TEST(test_license_state_names);
+	RUN_TEST(test_device_cert_splits_108_bytes_in_two);
+	RUN_TEST(test_device_cert_empty_answer);
+	RUN_TEST(test_device_cert_frame_count);
 	return UNITY_END();
 }
