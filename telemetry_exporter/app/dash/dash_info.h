@@ -18,11 +18,14 @@
 #ifndef DASH_INFO_H
 #define DASH_INFO_H
 
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
+
+#include "telemetry_protocol.h"
 
 /* ~2 s of 16 ms session ticks without DEVICE_INFO: the dash is pre-1.0. */
 constexpr int kDashInfoTimeoutTicks = 125;
@@ -37,13 +40,17 @@ struct DashDeviceInfo {
     uint8_t running_slot = 0;
     uint8_t flags = 0;  // TELEM_DEVINFO_FLAG_*
     std::string fw_version;
+    uint8_t license_state = TELEM_LICENSE_UNKNOWN;    // TELEM_LICENSE_*
+    std::array<uint8_t, TELEM_DEVINFO_MAC_LEN> mac{};  // factory MAC; zeros if not reported
 
     bool operator==(const DashDeviceInfo&) const = default;
 };
 
 /**
  * @brief Read a DEVICE_INFO payload. A longer one (a newer minor appended fields)
- *        is read up to what this build knows; a shorter one is rejected.
+ *        is read up to what this build knows; one under TELEM_DEVINFO_MIN_PAYLOAD
+ *        bytes is rejected. The licence state and the MAC are read only from a
+ *        full 1.2 payload; from a shorter one they are unknown and zeros.
  */
 std::optional<DashDeviceInfo> ParseDeviceInfo(const uint8_t* payload, size_t len);
 
