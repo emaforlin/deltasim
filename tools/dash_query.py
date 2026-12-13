@@ -19,8 +19,8 @@ import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from xfer_send import (BASE_BAUD, COMMAND_REPEATS, SYS_CMD_GET_INFO, DashStream, open_port, serial,  # noqa: E402
-                       system_command)
+from xfer_send import (BASE_BAUD, COMMAND_REPEATS, SYS_CMD_GET_INFO, DashStream, license_name,  # noqa: E402
+                       open_port, serial, system_command)
 
 # ── libs/protocol/telemetry_protocol.h ────────────────────────────────────
 PKT_DEVICE_INFO, PKT_DEVICE_CERT = 0x20, 0x23
@@ -29,14 +29,8 @@ DEVINFO_MIN_SIZE = 38  # up to fw_version: protocol 1.0 and 1.1
 DEVINFO_SIZE = 45      # with license_state and mac: 1.2
 DEVCERT_HEADER_SIZE = 2
 DEVCERT_DATA_MAX = 62
-LICENSE_NAMES = ("unknown", "valid", "missing", "bad_length", "unknown_version", "unknown_key", "bad_signature",
-                 "wrong_device", "verify_error", "storage_error")
 
 ANSWER_TIMEOUT_S = 2.0
-
-
-def license_name(value):
-    return LICENSE_NAMES[value] if 0 <= value < len(LICENSE_NAMES) else "unknown"
 
 
 def parse_device_info(payload):
