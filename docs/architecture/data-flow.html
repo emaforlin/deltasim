@@ -679,8 +679,18 @@
           <li><code>proto_major</code>, <code>proto_minor</code> &nbsp;uint8</li>
           <li><code>skin_schema</code> &nbsp;uint8</li>
           <li><code>layout</code>, <code>running_slot</code> &nbsp;uint8</li>
-          <li><code>flags</code> &nbsp;uint8 (rolled back, pending verify)</li>
+          <li><code>flags</code> &nbsp;uint8 (rolled back, pending verify, HARDENED)</li>
           <li><code>fw_version</code> &nbsp;char[32]</li>
+          <li><code>license_state</code> &nbsp;uint8 (1.2)</li>
+          <li><code>mac</code> &nbsp;uint8[6] (1.2)</li>
+        </ul>
+      </div>
+      <div class="box telem" style="margin-top:.8rem;">
+        <div class="box-title" style="margin-bottom:.3rem;"><code>0x23</code> &nbsp;DEVICE_CERT &nbsp;(dash &rarr; host)</div>
+        <ul>
+          <li>sent on <code>SYS_CMD_GET_CERT</code> (0x09)</li>
+          <li><code>part</code>, <code>parts</code> &nbsp;uint8</li>
+          <li><code>data</code> &nbsp;up to 62 bytes</li>
         </ul>
       </div>
     </div>

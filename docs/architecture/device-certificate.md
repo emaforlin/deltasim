@@ -2,8 +2,8 @@
 
 `libs/license` says whether a 108-byte device certificate is genuine and was issued for
 this chip. It exists so later work (#161 storage, #163 lock screen, #164 report) can tell
-a copied flash from the real board. Nothing calls it in the normal boot path yet, and it
-burns no eFuse.
+a copied flash from the real board. The firmware runs it once at boot (#164, "At boot and
+on the link" below), and it burns no eFuse.
 
 ## Format
 
@@ -92,3 +92,43 @@ One ECDSA P-256 verification costs about 196 ms (the three that verify and the t
 fail on the signature take the same time; a wrong version or key returns in 4 µs). The
 worker's 8 KB stack keeps 5664 bytes free after the ten checks. A check at boot therefore
 adds about 0.2 s of CPU on one core, and it must run off `app_main`'s 3584-byte stack.
+
+## At boot and on the link (#164)
+
+`app_main` runs the check once, after it has loaded the certificate from NVS.
+`license_port_boot_start()` puts it in a worker task with an 8 KB stack on core 1, so the
+ECDSA verification overlaps the I2C, LCD reset and SD card work. `license_port_boot_wait()`
+joins it before the RGB panel starts, with a 2 s limit. With no stored certificate no worker
+starts. The result and the factory MAC go into the DEVICE_INFO built at boot, which the boot
+announcement and every GET_INFO send; code that needs the licence state reads it there.
+
+Log lines:
+
+- `LICENSE: boot check: <result> in <n> us, stack free <n>`, only with a stored certificate.
+- `MAIN: license: <state>, mac xx:xx:xx:xx:xx:xx`, once per boot, before the LCD starts.
+- `MAIN: DEVICE_CERT sent: <parts> part(s), <bytes> bytes`, on each GET_CERT.
+
+The certificate bytes are never logged.
+
+`license_state` (`TELEM_LICENSE_*` in `telemetry_protocol.h`, mapped by
+`dash_app_license_state()`):
+
+| Value | Name | When |
+|---|---|---|
+| 0 | `unknown` | never sent: what a host reads from a dash before protocol 1.2 |
+| 1 | `valid` | `license_check()` passed |
+| 2 | `missing` | no certificate stored |
+| 3 | `bad_length` | the stored blob is not 108 bytes |
+| 4 | `unknown_version` | `unknown_version` |
+| 5 | `unknown_key` | `unknown_key` |
+| 6 | `bad_signature` | `bad_signature` |
+| 7 | `wrong_device` | `wrong_device` |
+| 8 | `verify_error` | the check could not run or finish, or the MAC could not be read |
+| 9 | `storage_error` | NVS did not come up, or the read failed |
+
+`SYS_CMD_GET_CERT` (0x09) is answered with `DEVICE_CERT` (0x23) frames: `u8 part` (from 0),
+`u8 parts`, then up to 62 bytes of the certificate, which the host joins in part order. A
+stored certificate goes in two frames (62 and 46 bytes), whatever its licence state. With no
+usable certificate the answer is one frame with `part` 0, `parts` 0 and no data. It is sent
+from the copy read at boot: NVS is never read while the panel streams.
+`tools/dash_query.py` asks both questions from a bench PC.
