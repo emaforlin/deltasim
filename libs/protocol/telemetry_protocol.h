@@ -19,10 +19,11 @@
  * Packets, host -> dash: POWERTRAIN 0x01, SESSION 0x02, ELECTRONICS 0x03,
  * TYRES 0x04, SESSION_ID 0x05, SYSTEM 0x10 (a system command, see
  * system_cmd_ops_t; GET_INFO 0x07 asks for DEVICE_INFO, ENTER_UPDATE 0x08
- * starts update mode), XFER_BEGIN 0x11, XFER_DATA 0x12, XFER_END 0x13,
+ * starts update mode, GET_CERT 0x09 asks for DEVICE_CERT), XFER_BEGIN 0x11, XFER_DATA 0x12, XFER_END 0x13,
  * XFER_ABORT 0x14 (the bulk transfer, docs/architecture/firmware-update.md),
  * HEARTBEAT 0xFE.
- * Packets, dash -> host: DEVICE_INFO 0x20, XFER_ACK 0x21, XFER_RESULT 0x22. Every type at or above
+ * Packets, dash -> host: DEVICE_INFO 0x20, XFER_ACK 0x21, XFER_RESULT 0x22,
+ * DEVICE_CERT 0x23. Every type at or above
  * TELEM_PKT_DASH_TO_HOST_MIN (0x20) travels from the dash to the host. On the
  * wire from the dash, frames sit between the dash's text log lines.
  *
@@ -49,9 +50,10 @@ extern "C" {
 /* ── Protocol version (rules in the file comment) ─────────────────────── */
 
 #define TELEM_PROTOCOL_MAJOR 1 /* anything that is not a minor change */
-#define TELEM_PROTOCOL_MINOR 1 /* a field appended to a payload, or a new packet type */
+#define TELEM_PROTOCOL_MINOR 2 /* a field appended to a payload, or a new packet type */
 /* 1.1: the XFER packets and SYS_CMD_ENTER_UPDATE (#124), bumped with the exporter's
  * update-fw (#125). A dash reporting 1.1 or later can be updated over the link. */
+/* 1.2: DEVICE_INFO's license_state and mac, GET_CERT and DEVICE_CERT (#164); the HARDENED flag (#160) and the certificate XFER kind (#165) belong to it too. */
 
 /* ── Framing constants ────────────────────────────────────────────────── */
 
@@ -82,6 +84,7 @@ typedef enum {
 	TELEM_PKT_DEVICE_INFO = 0x20, /**< At boot and on SYS_CMD_GET_INFO */
 	TELEM_PKT_XFER_ACK = 0x21,	  /**< telemetry_xfer_ack_t */
 	TELEM_PKT_XFER_RESULT = 0x22, /**< telemetry_xfer_result_t */
+	TELEM_PKT_DEVICE_CERT = 0x23, /**< telemetry_device_cert_t, on SYS_CMD_GET_CERT */
 } telemetry_packet_type_t;
 
 #define TELEM_PKT_DASH_TO_HOST_MIN 0x20 /* types >= this travel from the dash to the host */
@@ -194,6 +197,7 @@ typedef enum {
 	SYS_CMD_DEBUG_OVERLAY = 0x06, /* u8  0=hide 1=show 2=toggle*/
 	SYS_CMD_GET_INFO = 0x07,	  /* no args: the dash answers with DEVICE_INFO */
 	SYS_CMD_ENTER_UPDATE = 0x08,  /* u32 baud for the transfer, 0 = stay at 115200 */
+	SYS_CMD_GET_CERT = 0x09,	  /* no args: the dash answers with DEVICE_CERT */
 	SYS_CMD_REBOOT = 0x7F,
 } system_cmd_ops_t;
 
@@ -219,6 +223,18 @@ typedef struct {
 #define TELEM_DEVINFO_FLAG_ROLLED_BACK (1u << 0)	 /* an image was rolled back at this boot */
 #define TELEM_DEVINFO_FLAG_PENDING_VERIFY (1u << 1) /* the running image awaits its self-test */
 #define TELEM_DEVINFO_FW_VERSION_LEN 32
+#define TELEM_DEVINFO_FLAG_HARDENED (1u << 2) /* download mode disabled for good: set by #160 only */
+#define TELEM_DEVINFO_MAC_LEN 6
+#define TELEM_LICENSE_UNKNOWN 0 /* not reported: a DEVICE_INFO from before 1.2 */
+#define TELEM_LICENSE_VALID 1
+#define TELEM_LICENSE_MISSING 2	   /* no certificate stored */
+#define TELEM_LICENSE_BAD_LENGTH 3 /* the stored blob is not a 108-byte certificate */
+#define TELEM_LICENSE_UNKNOWN_VERSION 4
+#define TELEM_LICENSE_UNKNOWN_KEY 5
+#define TELEM_LICENSE_BAD_SIGNATURE 6
+#define TELEM_LICENSE_WRONG_DEVICE 7
+#define TELEM_LICENSE_VERIFY_ERROR 8  /* the check could not run or finish */
+#define TELEM_LICENSE_STORAGE_ERROR 9 /* NVS did not come up, or the read failed */
 
 typedef struct __attribute__((packed)) {
 	uint8_t proto_major; /**< TELEM_PROTOCOL_MAJOR the dash was built with */
@@ -228,8 +244,22 @@ typedef struct __attribute__((packed)) {
 	uint8_t running_slot; /**< 0 = ota_0, 1 = ota_1 */
 	uint8_t flags;		  /**< TELEM_DEVINFO_FLAG_* */
 	char fw_version[TELEM_DEVINFO_FW_VERSION_LEN]; /**< esp_app_desc_t.version, NUL-padded */
+	uint8_t license_state;						   /**< TELEM_LICENSE_* (1.2) */
+	uint8_t mac[TELEM_DEVINFO_MAC_LEN];			   /**< factory MAC, eFuse BLOCK1 (1.2); zeros if unreadable */
 	/* New fields go here, at the end: a minor version bump. */
 } telemetry_device_info_t;
+
+/* ── Payload: Device certificate (TELEM_PKT_DEVICE_CERT, dash -> host) ──
+ * The answer to SYS_CMD_GET_CERT: the stored certificate in `parts` frames,
+ * part 0 first, each with LEN - TELEM_DEVCERT_HEADER_SIZE data bytes; the host
+ * joins them in order. No certificate: one frame, part 0, parts 0, no data. */
+#define TELEM_DEVCERT_HEADER_SIZE 2 /* part + parts */
+#define TELEM_DEVCERT_DATA_MAX (TELEMETRY_MAX_PAYLOAD - TELEM_DEVCERT_HEADER_SIZE)
+typedef struct __attribute__((packed)) {
+	uint8_t part;  /**< 0-based */
+	uint8_t parts; /**< 0 = no certificate */
+	uint8_t data[TELEM_DEVCERT_DATA_MAX];
+} telemetry_device_cert_t;
 
 /* ── In the firmware image: the layout it was built for (#157) ────────────
  * Never on the wire. The firmware links it as ESP-IDF's custom app descriptor,
@@ -311,6 +341,7 @@ TELEMETRY_STATIC_ASSERT(sizeof(telemetry_session_id_t) <= TELEMETRY_MAX_PAYLOAD,
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_system_command_t) <= TELEMETRY_MAX_PAYLOAD,
 						"system command payload too large");
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_device_info_t) <= TELEMETRY_MAX_PAYLOAD, "device info payload too large");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_device_cert_t) <= TELEMETRY_MAX_PAYLOAD, "device cert payload too large");
 
 /* The shortest payload each packet accepts: its layout before a field was appended
  * (#107 for session and electronics, #110 for powertrain). The consumer reads the
@@ -324,6 +355,7 @@ TELEMETRY_STATIC_ASSERT(sizeof(telemetry_device_info_t) <= TELEMETRY_MAX_PAYLOAD
 #define TELEM_POWERTRAIN_MIN_PAYLOAD 30	 /* up to oil_temp */
 #define TELEM_TYRES_MIN_PAYLOAD 32
 #define TELEM_SESSION_ID_MIN_PAYLOAD 48
+#define TELEM_DEVINFO_MIN_PAYLOAD 38 /* up to fw_version: protocol 1.0 and 1.1 */
 
 /* Pin the layouts that firmware already in the field reads. The consumer copies a
  * payload by offset, so a field inserted mid-struct moves every field after it, and
@@ -342,7 +374,11 @@ TELEMETRY_STATIC_ASSERT(sizeof(telemetry_powertrain_t) == 34, "powertrain layout
  * so a field added to the wire struct must be reflected here too. */
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_system_command_t) == TELEM_CMD_HEADER_SIZE + TELEM_CMD_MAX_ARGS,
 						"system command header size out of sync with wire struct");
-TELEMETRY_STATIC_ASSERT(sizeof(telemetry_device_info_t) == 38, "device info layout changed: append, then update this");
+TELEMETRY_STATIC_ASSERT(offsetof(telemetry_device_info_t, license_state) == TELEM_DEVINFO_MIN_PAYLOAD,
+						"device info fields before license_state moved");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_device_info_t) == 45, "device info layout changed: append, then update this");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_device_cert_t) == TELEMETRY_MAX_PAYLOAD,
+						"device cert must fill the payload cap");
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_xfer_begin_t) == 53, "xfer begin layout changed");
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_xfer_data_t) == TELEMETRY_MAX_PAYLOAD, "xfer data must fill the payload cap");
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_xfer_ack_t) == 8, "xfer ack layout changed");

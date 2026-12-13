@@ -601,6 +601,14 @@ void test_get_info_is_a_known_opcode(void) {
 	TEST_ASSERT_EQUAL_UINT32(0, snap->commands_unknown);
 }
 
+void test_get_cert_is_a_known_opcode(void) {
+	feed_command_no_args(SYS_CMD_GET_CERT, 1);
+
+	const telemetry_snapshot_t *snap = telemetry_consumer_get_snapshot();
+	TEST_ASSERT_EQUAL_UINT32(1, snap->commands_queued);
+	TEST_ASSERT_EQUAL_UINT32(0, snap->commands_unknown);
+}
+
 /* A retransmitted unknown command must count once, like any other repeat. */
 void test_unknown_opcode_repeat_counts_once(void) {
 	for (int i = 0; i < 3; i++) {
@@ -695,6 +703,7 @@ int main(void) {
 	RUN_TEST(test_unknown_opcode_is_counted_and_still_queued);
 	RUN_TEST(test_known_opcodes_are_not_counted_as_unknown);
 	RUN_TEST(test_get_info_is_a_known_opcode);
+	RUN_TEST(test_get_cert_is_a_known_opcode);
 	RUN_TEST(test_unknown_opcode_repeat_counts_once);
 	RUN_TEST(test_command_short_payload_rejected);
 	RUN_TEST(test_command_args_are_truncated);
