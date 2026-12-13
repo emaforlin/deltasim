@@ -207,8 +207,10 @@ typedef struct {
 	dash_app_t app;
 	bool resync_pending;   /* a switch touched the display; resync after unlock */
 	bool selftest_pending; /* this image is still to be judged (selftest_armed()) */
-	/* What GET_INFO answers. Built once by device_info_init(), before the panel
-	 * streams; only the self-test changes it afterwards, on the render task. */
+	/* What GET_INFO answers. device_info_init() builds it and
+	 * device_identity_init() sets license_state and mac, once, both before the
+	 * panel streams; afterwards only the self-test changes flags, on the render
+	 * task. */
 	telemetry_device_info_t device_info;
 	/* The device certificate (#161). cert_boot_load() fills these once at boot,
 	 * before the panel streams; #163, #164 and #165 read them. */
@@ -246,6 +248,24 @@ static void hook_send_device_info(void *user) {
 	if (err != ESP_OK) {
 		ESP_LOGW(TAG, "DEVICE_INFO not sent: %s", esp_err_to_name(err));
 	}
+}
+
+/* GET_CERT (#164). Sends the copy cert_boot_load() read at boot: reading NVS
+ * here would suspend the cache under the streaming panel. */
+static void hook_send_device_cert(void *user) {
+	fw_dash_t *fw = user;
+	const size_t len = fw->cert_status == CERT_STORE_OK ? CERT_STORE_SIZE : 0;
+	const uint8_t frames = dash_app_device_cert_frames(len);
+	for (uint8_t part = 0; part < frames; part++) {
+		telemetry_device_cert_t payload;
+		const size_t n = dash_app_fill_device_cert(&payload, fw->cert, len, part);
+		esp_err_t err = host_link_send_frame(TELEM_PKT_DEVICE_CERT, &payload, (uint8_t)n);
+		if (err != ESP_OK) {
+			ESP_LOGW(TAG, "DEVICE_CERT part %u not sent: %s", (unsigned)part, esp_err_to_name(err));
+			return;
+		}
+	}
+	ESP_LOGI(TAG, "DEVICE_CERT sent: %u part(s), %u bytes", (unsigned)(len ? frames : 0), (unsigned)len);
 }
 
 /* ENTER_UPDATE (#124). Runs inside dash_app_dispatch(), under the LVGL lock, so
@@ -377,6 +397,22 @@ static void device_info_init(fw_dash_t *fw) {
 			 fw->device_info.layout, slot, flags);
 }
 
+/* DEVICE_INFO's identity: the licence state (#164) from the boot load and the
+ * boot check, and the factory MAC. */
+static void device_identity_init(fw_dash_t *fw, license_result_t check) {
+	uint8_t mac[LICENSE_MAC_SIZE] = {0};
+	esp_err_t err = license_port_device_mac(mac);
+	if (err != ESP_OK) {
+		ESP_LOGE(TAG, "license: factory MAC unreadable (%s), reporting zeros", esp_err_to_name(err));
+		memset(mac, 0, sizeof(mac));
+	}
+	fw->device_info.license_state = dash_app_license_state(fw->cert_status, check);
+	memcpy(fw->device_info.mac, mac, TELEM_DEVINFO_MAC_LEN);
+	ESP_LOGI(TAG, "license: %s, mac %02x:%02x:%02x:%02x:%02x:%02x",
+			 dash_app_license_state_name(fw->device_info.license_state), mac[0], mac[1], mac[2], mac[3], mac[4],
+			 mac[5]);
+}
+
 /* ── Self-test of a new OTA image ──
  *
  * An image installed with esp_ota_set_boot_partition() boots PENDING_VERIFY,
@@ -497,6 +533,11 @@ void app_main(void) {
 	license_selftest_run();
 #endif
 
+	/* The licence check (#164): ~0.2 s of ECDSA on core 1 while this task
+	 * brings up I2C and reads the SD card; joined before the panel starts. */
+	const bool have_cert = fw.cert_status == CERT_STORE_OK;
+	license_port_boot_start(have_cert ? fw.cert : NULL, have_cert ? CERT_STORE_SIZE : 0);
+
 	// 0. Telemetry parser state + ctx mutex. Must run before any task or the
 	//    render loop touches the consumer API.
 	telemetry_consumer_init();
@@ -542,6 +583,7 @@ void app_main(void) {
 		.set_backlight = hook_set_backlight,
 		.reboot = hook_reboot,
 		.send_device_info = hook_send_device_info,
+		.send_device_cert = hook_send_device_cert,
 		.enter_update = hook_enter_update,
 		.before_commit = hook_before_commit,
 		.after_commit = hook_after_commit,
@@ -556,6 +598,7 @@ void app_main(void) {
 	 * suspends the cache. */
 	fw.selftest_pending = selftest_armed();
 	update_mode_init();
+	device_identity_init(&fw, license_port_boot_wait());
 
 	// 4. Start display and turn off backlight
 	ESP_LOGI(TAG, "Initializing RGB LCD...");

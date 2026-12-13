@@ -2,7 +2,9 @@
  * @file license_port.h
  * @brief The board's side of the device certificate check (#162): the chip's
  *        factory MAC, the compiled-in keys and the mbedTLS verifier wired into
- *        libs/license. Nothing calls license_port_check() at boot yet (#163).
+ *        libs/license. app_main runs it once at boot through
+ *        license_port_boot_start()/_wait() (#164); #163 reads the result from
+ *        DEVICE_INFO.
  */
 
 #ifndef LICENSE_PORT_H
@@ -32,6 +34,15 @@ esp_err_t license_port_device_mac(uint8_t mac[LICENSE_MAC_SIZE]);
  *        task with a stack of 8 KB, never from app_main.
  */
 license_result_t license_port_check(const uint8_t *cert, size_t cert_len, license_fields_t *out);
+
+/** Start license_port_check(@p cert, @p cert_len) in an 8 KB worker on core 1 and
+ *  return at once. @p cert must stay valid until license_port_boot_wait().
+ *  NULL or 0 starts nothing: the result is LICENSE_MISSING. Call once. */
+void license_port_boot_start(const uint8_t *cert, size_t cert_len);
+
+/** Wait up to 2 s for it. LICENSE_VERIFY_ERROR if the worker did not start or
+ *  did not finish in time, or if called without a start. */
+license_result_t license_port_boot_wait(void);
 
 /**
  * @brief Bench-only (FW_LICENSE_SELFTEST, see license_selftest.c): run the golden
