@@ -1,5 +1,5 @@
 # updater: the firmware offer (#128). Manifest, version order, policy, the
-# download's checks and the background check. Portable: no <windows.h>.
+# download's checks and the background check. Portable: no Win32 headers.
 add_library(updater
     semver.h semver.cpp
     firmware_policy.h firmware_policy.cpp
