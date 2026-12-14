@@ -49,6 +49,18 @@ esp_err_t dash_app_boot_prepare(dash_app_t *app, const dash_app_boot_opts_t *opt
 	 * earlier exit leaves it empty (resolve clears it on failure too). */
 	skin->skin_dir[0] = '\0';
 
+	app->license_state = opts->license.state;
+	app->locked = opts->license.required && opts->license.state != TELEM_LICENSE_VALID;
+	if (app->locked) {
+		const uint8_t *m = opts->license.mac;
+		snprintf(app->boot_error, sizeof(app->boot_error),
+				 "This dash is not activated.\n\nActivate it at " DASH_APP_ACTIVATION_PORTAL
+				 "\nMAC %02x:%02x:%02x:%02x:%02x:%02x\nReason: %s",
+				 m[0], m[1], m[2], m[3], m[4], m[5], dash_app_license_state_name(app->license_state));
+		ESP_LOGW(TAG, "locked: licence %s, no skin loaded", dash_app_license_state_name(app->license_state));
+		return ESP_ERR_INVALID_STATE;
+	}
+
 	if (!opts->storage_ok) {
 		snprintf(app->boot_error, sizeof(app->boot_error), "No SD card");
 		return ESP_ERR_INVALID_STATE;
@@ -96,6 +108,12 @@ esp_err_t dash_app_boot_prepare(dash_app_t *app, const dash_app_boot_opts_t *opt
 
 void dash_app_boot_finish(dash_app_t *app) {
 	skin_engine_t *skin = app->skin;
+
+	if (app->locked) {
+		ESP_LOGW(TAG, "boot: lock screen shown (licence %s)", dash_app_license_state_name(app->license_state));
+		skin_engine_show_error(skin, app->boot_error);
+		return;
+	}
 
 	if (skin->desc && skin_engine_build_ui(skin) != ESP_OK) {
 		snprintf(app->boot_error, sizeof(app->boot_error), "Skin '%s' failed to build", app->boot_name);
@@ -156,6 +174,22 @@ static void commit_skin_switch(dash_app_t *app, const char *what, skin_staged_t 
 	}
 }
 
+/* What a locked dash (#163) still runs: what it takes to activate it, update it or
+ * restart it. Everything else is refused, an opcode this build does not know too, so
+ * a new opcode stays refused while locked until it is added here on purpose. */
+static bool locked_allows(uint8_t command) {
+	switch (command) {
+	case SYS_CMD_NOP:
+	case SYS_CMD_GET_INFO:
+	case SYS_CMD_GET_CERT:
+	case SYS_CMD_ENTER_UPDATE:
+	case SYS_CMD_REBOOT:
+		return true;
+	default:
+		return false;
+	}
+}
+
 void dash_app_dispatch(dash_app_t *app, const telemetry_command_t *cmd) {
 	skin_engine_t *skin = app->skin;
 #define REQUIRE_ARGS(n)                                                                                                \
@@ -163,6 +197,12 @@ void dash_app_dispatch(dash_app_t *app, const telemetry_command_t *cmd) {
 		ESP_LOGW(TAG, "system cmd 0x%02X (seq %u): expected %d arg(s), got %u", cmd->command, cmd->seq, (int)(n),      \
 				 cmd->arg_len);                                                                                        \
 		return;                                                                                                        \
+	}
+
+	if (app->locked && !locked_allows(cmd->command)) {
+		ESP_LOGW(TAG, "system cmd 0x%02X (seq %u) refused: dash locked (licence %s)", cmd->command, cmd->seq,
+				 dash_app_license_state_name(app->license_state));
+		return;
 	}
 
 	switch ((system_cmd_ops_t)cmd->command) {

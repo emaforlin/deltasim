@@ -1110,6 +1110,143 @@ static void test_fill_device_info_null_version_is_empty(void) {
 	TEST_ASSERT_EQUAL_MEMORY(expected, info.fw_version, sizeof expected);
 }
 
+/* ── Licence lock (#163) ────────────────────────────────────────────────── */
+
+static const uint8_t k_mac[6] = {0x24, 0x0a, 0xc4, 0x12, 0x34, 0x56};
+
+#define LOCK_TEXT_PREFIX                                                                                               \
+	"This dash is not activated.\n\nActivate it at delta.e22labs.com\nMAC 24:0a:c4:12:34:56\nReason: "
+
+static dash_app_boot_opts_t locked_opts(uint8_t state) {
+	dash_app_boot_opts_t o = boot_opts();
+	o.license.required = true;
+	o.license.state = state;
+	memcpy(o.license.mac, k_mac, sizeof k_mac);
+	return o;
+}
+
+static void test_boot_locked_shows_the_lock_text_and_reads_no_skin(void) {
+	make_skin("default");
+	make_skin("zeta");
+	write_active("zeta");
+	boot_setup(ROOT, &k_hooks);
+	dash_app_boot_opts_t opts = locked_opts(TELEM_LICENSE_MISSING);
+	TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_STATE, dash_app_boot_prepare(&s_app, &opts));
+	dash_app_boot_finish(&s_app);
+	TEST_ASSERT_EQUAL_STRING("error", s_log);
+	TEST_ASSERT_EQUAL_STRING(LOCK_TEXT_PREFIX "missing", s_error_msg);
+	TEST_ASSERT_EQUAL_STRING("", s_skin.skin_dir);
+	TEST_ASSERT_TRUE(s_app.locked);
+	TEST_ASSERT_EQUAL_STRING("zeta", active_name());
+}
+
+static void test_boot_locked_text_for_every_reason(void) {
+	static const uint8_t states[] = {
+		TELEM_LICENSE_UNKNOWN,		   TELEM_LICENSE_MISSING,	   TELEM_LICENSE_BAD_LENGTH,
+		TELEM_LICENSE_UNKNOWN_VERSION, TELEM_LICENSE_UNKNOWN_KEY,  TELEM_LICENSE_BAD_SIGNATURE,
+		TELEM_LICENSE_WRONG_DEVICE,	   TELEM_LICENSE_VERIFY_ERROR, TELEM_LICENSE_STORAGE_ERROR,
+	};
+	for (size_t i = 0; i < sizeof states / sizeof states[0]; i++) {
+		boot_setup(ROOT, NULL);
+		dash_app_boot_opts_t opts = locked_opts(states[i]);
+		dash_app_boot_prepare(&s_app, &opts);
+		dash_app_boot_finish(&s_app);
+		char expected[256];
+		snprintf(expected, sizeof expected, LOCK_TEXT_PREFIX "%s", dash_app_license_state_name(states[i]));
+		TEST_ASSERT_EQUAL_STRING(expected, s_error_msg);
+		TEST_ASSERT_TRUE(s_app.locked);
+	}
+}
+
+static void test_boot_locked_without_storage_still_shows_the_lock_text(void) {
+	boot_setup(ROOT, NULL);
+	dash_app_boot_opts_t opts = locked_opts(TELEM_LICENSE_WRONG_DEVICE);
+	opts.storage_ok = false;
+	dash_app_boot_prepare(&s_app, &opts);
+	dash_app_boot_finish(&s_app);
+	TEST_ASSERT_EQUAL_STRING(LOCK_TEXT_PREFIX "wrong_device", s_error_msg);
+}
+
+static void test_boot_license_required_and_valid_boots_the_skin(void) {
+	make_skin("default");
+	boot_setup(ROOT, NULL);
+	dash_app_boot_opts_t opts = locked_opts(TELEM_LICENSE_VALID);
+	TEST_ASSERT_EQUAL_INT(ESP_OK, dash_app_boot_prepare(&s_app, &opts));
+	dash_app_boot_finish(&s_app);
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/default,load:" ROOT "/default,build", s_log);
+	TEST_ASSERT_FALSE(s_app.locked);
+}
+
+static void test_boot_license_not_required_never_locks(void) {
+	make_skin("default");
+	boot_setup(ROOT, NULL);
+	dash_app_boot_opts_t opts = boot_opts();
+	opts.license = (dash_app_license_t){.required = false, .state = TELEM_LICENSE_MISSING};
+	TEST_ASSERT_EQUAL_INT(ESP_OK, dash_app_boot_prepare(&s_app, &opts));
+	dash_app_boot_finish(&s_app);
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/default,load:" ROOT "/default,build", s_log);
+	TEST_ASSERT_FALSE(s_app.locked);
+}
+
+static void test_boot_prepare_clears_a_previous_lock(void) {
+	make_skin("default");
+	boot_setup(ROOT, NULL);
+	dash_app_boot_opts_t opts = locked_opts(TELEM_LICENSE_MISSING);
+	dash_app_boot_prepare(&s_app, &opts);
+	opts = boot_opts();
+	TEST_ASSERT_EQUAL_INT(ESP_OK, dash_app_boot_prepare(&s_app, &opts));
+	TEST_ASSERT_FALSE(s_app.locked);
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/default,load:" ROOT "/default", s_log);
+}
+
+static void test_locked_dispatch_every_opcode(void) {
+	make_skin("abcd");
+	boot_setup(ROOT, &k_hooks);
+	dash_app_boot_opts_t opts = locked_opts(TELEM_LICENSE_MISSING);
+	dash_app_boot_prepare(&s_app, &opts);
+	dash_app_boot_finish(&s_app);
+	/* A skin and pages, so the filter is the only thing that can stop a command:
+	 * without them RELOAD_SKIN and the screen commands record nothing anyway. */
+	snprintf(s_skin.skin_dir, sizeof(s_skin.skin_dir), ROOT "/current");
+	s_skin.page_count = 3;
+
+	/* Backlight 0 %, screen 0, delta 0, overlay mode 0; 921600 baud for ENTER_UPDATE. */
+	static const uint8_t args[4] = {0x00, 0x10, 0x0E, 0x00};
+	for (int op = 0; op <= 0xFF; op++) {
+		const char *expected = "";
+		switch (op) {
+		case SYS_CMD_GET_INFO:
+			expected = "send_device_info";
+			break;
+		case SYS_CMD_GET_CERT:
+			expected = "send_device_cert";
+			break;
+		case SYS_CMD_ENTER_UPDATE:
+			expected = "enter_update:921600";
+			break;
+		case SYS_CMD_REBOOT:
+			expected = "reboot";
+			break;
+		default:
+			break;
+		}
+		char msg[32];
+		snprintf(msg, sizeof msg, "opcode 0x%02X", op);
+		s_log[0] = '\0';
+		dispatch((uint8_t)op, 4, args);
+		TEST_ASSERT_EQUAL_STRING_MESSAGE(expected, s_log, msg);
+	}
+	/* Those args are no skin name, so SET_SKIN with one that would be staged. */
+	s_log[0] = '\0';
+	dispatch_set_skin("abcd");
+	TEST_ASSERT_EQUAL_STRING("", s_log);
+
+	TEST_ASSERT_TRUE(s_app.backlight_on);
+	TEST_ASSERT_EQUAL_UINT8(0, s_skin.active_page);
+	TEST_ASSERT_EQUAL_STRING(ROOT "/current", s_skin.skin_dir);
+	TEST_ASSERT_EQUAL_STRING("", active_name());
+}
+
 int main(void) {
 	UNITY_BEGIN();
 	RUN_TEST(test_boot_from_active);
@@ -1193,5 +1330,12 @@ int main(void) {
 	RUN_TEST(test_device_cert_splits_108_bytes_in_two);
 	RUN_TEST(test_device_cert_empty_answer);
 	RUN_TEST(test_device_cert_frame_count);
+	RUN_TEST(test_boot_locked_shows_the_lock_text_and_reads_no_skin);
+	RUN_TEST(test_boot_locked_text_for_every_reason);
+	RUN_TEST(test_boot_locked_without_storage_still_shows_the_lock_text);
+	RUN_TEST(test_boot_license_required_and_valid_boots_the_skin);
+	RUN_TEST(test_boot_license_not_required_never_locks);
+	RUN_TEST(test_boot_prepare_clears_a_previous_lock);
+	RUN_TEST(test_locked_dispatch_every_opcode);
 	return UNITY_END();
 }

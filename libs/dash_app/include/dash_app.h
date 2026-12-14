@@ -29,6 +29,9 @@
 extern "C" {
 #endif
 
+/** Where a locked dash sends its owner (#163). Product text, the same in every build. */
+#define DASH_APP_ACTIVATION_PORTAL "delta.e22labs.com"
+
 /** Platform actions. Every member may be NULL; @c user is passed to each. */
 typedef struct {
 	/** SET_BACKLIGHT, after the argument is checked and backlight_on updated.
@@ -77,6 +80,12 @@ typedef struct {
 	 *  the card. Copied from dash_app_boot_opts_t.default_skin by
 	 *  dash_app_boot_prepare(); "" until then, and for none. */
 	char default_skin[SKIN_CATALOG_NAME_MAX + 1];
+	/** No valid licence and the build requires one (#163): boot loaded no skin, the lock
+	 *  screen is up, and dispatch runs only NOP, GET_INFO, GET_CERT, ENTER_UPDATE and
+	 *  REBOOT. Set by dash_app_boot_prepare() only. */
+	bool locked;
+	/** TELEM_LICENSE_* given to dash_app_boot_prepare(), for the lock text and the logs. */
+	uint8_t license_state;
 } dash_app_t;
 
 /**
@@ -88,10 +97,18 @@ typedef struct {
 void dash_app_init(dash_app_t *app, skin_engine_t *skin, render_engine_t *render, const char *skins_root,
 				   const dash_app_hooks_t *hooks);
 
+/** The licence at boot (#163). All zero (the simulation, a bench build): never locks. */
 typedef struct {
-	bool storage_ok;		  /**< false: read nothing, show "No SD card" */
-	const char *default_skin; /**< Catalog default, and SET_SKIN's fallback for a missing skin; NULL for none */
-	const char *explicit_dir; /**< Boot this directory, skip the catalog (sim --skin); NULL normally */
+	bool required;						/**< CONFIG_LICENSE_REQUIRED: lock unless state is TELEM_LICENSE_VALID */
+	uint8_t state;						/**< TELEM_LICENSE_*, as DEVICE_INFO reports it */
+	uint8_t mac[TELEM_DEVINFO_MAC_LEN]; /**< the factory MAC, shown on the lock screen */
+} dash_app_license_t;
+
+typedef struct {
+	bool storage_ok;			/**< false: read nothing, show "No SD card" */
+	const char *default_skin;	/**< Catalog default, and SET_SKIN's fallback for a missing skin; NULL for none */
+	const char *explicit_dir;	/**< Boot this directory, skip the catalog (sim --skin); NULL normally */
+	dash_app_license_t license; /**< All zero: never locks (the simulation) */
 } dash_app_boot_opts_t;
 
 /**
@@ -105,12 +122,16 @@ typedef struct {
  * RELOAD_SKIN from the error screen retries it. With no storage, no skin or a
  * path that does not fit SKIN_DIR_MAX, skin_dir is left empty.
  *
+ * Locked (#163: opts->license requires a licence and its state is not VALID):
+ * reads nothing, whatever storage_ok says, leaves skin_dir empty and puts the
+ * lock screen's text in app->boot_error.
+ *
  * The failure text goes to app->boot_error for dash_app_boot_finish(): the
  * reason is skin_engine_stage_error_str() for skin.json,
  * skin_engine_load_error_str() for an asset.
  *
  * @return ESP_OK with the assets loaded; ESP_ERR_INVALID_STATE without
- *         storage; ESP_ERR_NOT_FOUND with no skin; ESP_ERR_INVALID_SIZE for a
+ *         storage or when locked; ESP_ERR_NOT_FOUND with no skin; ESP_ERR_INVALID_SIZE for a
  *         path that is too long; else what skin_engine_stage() or
  *         skin_engine_load_staged_assets() returned.
  */
@@ -122,6 +143,7 @@ esp_err_t dash_app_boot_prepare(dash_app_t *app, const dash_app_boot_opts_t *opt
  * LVGL must be up and the caller must hold its lock. Builds the skin phase 1
  * loaded, and shows the error screen whenever nothing ended up loaded. A later
  * SET_SKIN / RELOAD_SKIN can still recover from that screen. Logs the outcome.
+ * A locked dash (#163) only shows the lock text, and only a reboot leaves it.
  */
 void dash_app_boot_finish(dash_app_t *app);
 
@@ -137,6 +159,9 @@ void dash_app_boot_finish(dash_app_t *app);
  * host is out of sync with the opcode table, so it is warned about and
  * dropped. Unknown opcodes are dropped too — a newer exporter may know
  * commands this build does not.
+ *
+ * While locked (#163) only NOP, GET_INFO, GET_CERT, ENTER_UPDATE and REBOOT run;
+ * every other opcode is warned about and dropped.
  */
 void dash_app_dispatch(dash_app_t *app, const telemetry_command_t *cmd);
 

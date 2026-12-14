@@ -7,4 +7,15 @@ menu "Device licence"
             Compiles in deltasim-web's test public key. Its private half is public, so anyone
             can sign a certificate that this key accepts. Bench builds only: with Secure Boot
             on (the secure profile, #158) this option cannot be set.
+
+    config LICENSE_REQUIRED
+        bool "Lock the dash without a valid licence"
+        default n
+        help
+            With this on, a dash whose stored device certificate is missing or not valid for
+            this chip shows the activation screen (the portal's address, the MAC and the
+            reason) instead of its skin, and runs only GET_INFO, GET_CERT, ENTER_UPDATE and
+            REBOOT, so a certificate or a firmware can still be installed over the link (#163).
+            Off in the bench profile (sdkconfig.defaults); the secure profile (#158) turns it
+            on. The simulation never locks.
 endmenu
