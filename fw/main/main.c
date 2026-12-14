@@ -365,6 +365,13 @@ static void log_ota_boot(void) {
 #endif
 #define FW_LAYOUT TELEM_DEVINFO_LAYOUT_AB_OTA_KEYS
 
+/* #163: lock the dash when the licence is not valid. Off in the bench profile. */
+#ifdef CONFIG_LICENSE_REQUIRED
+#define FW_LICENSE_REQUIRED true
+#else
+#define FW_LICENSE_REQUIRED false
+#endif
+
 /* Read by the hosts out of fw.bin, never by the firmware: fw/main/CMakeLists.txt
  * keeps it in the link. */
 const __attribute__((section(".rodata_custom_desc"))) telemetry_image_desc_t fw_image_desc = {
@@ -534,7 +541,7 @@ void app_main(void) {
 #endif
 
 	/* The licence check (#164): ~0.2 s of ECDSA on core 1 while this task
-	 * brings up I2C and reads the SD card; joined before the panel starts. */
+	 * brings up I2C and reads the SD card; joined before the skin is chosen (#163). */
 	const bool have_cert = fw.cert_status == CERT_STORE_OK;
 	license_port_boot_start(have_cert ? fw.cert : NULL, have_cert ? CERT_STORE_SIZE : 0);
 
@@ -591,14 +598,27 @@ void app_main(void) {
 	};
 	dash_app_init(&fw.app, &skin, &render, CONFIG_SKIN_ENGINE_ROOT, &hooks);
 
-	const dash_app_boot_opts_t boot = {.storage_ok = sd_ok, .default_skin = CONFIG_SKIN_ENGINE_DEFAULT_SKIN};
+	/* The licence (#163) before the skin: a locked dash reads no skin. Joining here
+	 * rather than after the skin load costs at most what is left of the check (the
+	 * "waited" line). Still before the panel streams. */
+	const int64_t wait_start_us = esp_timer_get_time();
+	device_identity_init(&fw, license_port_boot_wait());
+	ESP_LOGI(TAG, "license: waited %lld ms for the boot check, %s by this build",
+			 (long long)((esp_timer_get_time() - wait_start_us) / 1000),
+			 FW_LICENSE_REQUIRED ? "required" : "not required");
+
+	dash_app_boot_opts_t boot = {
+		.storage_ok = sd_ok,
+		.default_skin = CONFIG_SKIN_ENGINE_DEFAULT_SKIN,
+		.license = {.required = FW_LICENSE_REQUIRED, .state = fw.device_info.license_state},
+	};
+	memcpy(boot.license.mac, fw.device_info.mac, sizeof(boot.license.mac));
 	dash_app_boot_prepare(&fw.app, &boot);
 
 	/* Still before the panel streams: reading otadata and the partition table
 	 * suspends the cache. */
 	fw.selftest_pending = selftest_armed();
 	update_mode_init(&fw.cert_store);
-	device_identity_init(&fw, license_port_boot_wait());
 
 	// 4. Start display and turn off backlight
 	ESP_LOGI(TAG, "Initializing RGB LCD...");
