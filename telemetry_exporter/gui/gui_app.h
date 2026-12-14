@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <memory>
 #include <string>
 
 #include <vector>
@@ -23,13 +24,17 @@
 #include "app/platform/devices.h"
 #include "rate_meter.h"
 #include "app/session/session_runner.h"
+#include "app/update/firmware_updater.h"
 
 struct ImFont;
 
 class GuiApp {
  public:
-    /** @brief Load the settings (their warnings go to the log). No ImGui yet. */
-    GuiApp();
+    /**
+     * @brief Load the settings (their warnings go to the log) and start the firmware check. No ImGui yet.
+     * @param args the command line without argv[0]: --update-url <base> (#128).
+     */
+    explicit GuiApp(const std::vector<std::string>& args = {});
     GuiApp(const GuiApp&) = delete;
     GuiApp& operator=(const GuiApp&) = delete;
 
@@ -61,6 +66,7 @@ class GuiApp {
     void DrawStatusBar();
     void DrawConnection();
     void DrawCommands();
+    void DrawFirmwareLine();  // the firmware offer, at the top of the Dash panel
     void ApplySkin();
     void DrawBindings();
     void DrawTelemetry();
@@ -71,6 +77,8 @@ class GuiApp {
     void StartCapture(CaptureTarget target);
     void CancelCapture();
     void BindingsChanged();
+    /** Hand a finished download to the session, if it can still take it. */
+    void TakeVerifiedFirmware();
     void DrawBindingRow(const char* label, const std::string& value, CaptureTarget target);
     std::string JoystickLabel(int joystick) const;
 
@@ -87,7 +95,9 @@ class GuiApp {
     SavedConfig m_config;
 
     LogBuffer m_log;         // before m_runner: the runner's sink writes into it
-    SessionRunner m_runner;  // destroyed first, which stops its worker
+    SessionRunner m_runner;  // destroyed before m_log; that stops its worker
+    /* After m_log: its thread logs into it. Null when the check is off. */
+    std::unique_ptr<FirmwareUpdater> m_updater;
 
     SessionStatus m_status;  // this frame's copy
     RateMeter m_rate;
