@@ -460,7 +460,6 @@ nothing has to close the COM port first.
   that the dash keeps its firmware.
 - **`XFER_ERR_FLASH` with 0x1506** to ENTER_UPDATE is reported as the self-test still to
   pass, not as a flash error. The last install's verdict is still awaited.
-- **The GUI** has no update button yet (#128).
 
 ## Simulation
 
