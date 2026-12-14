@@ -373,6 +373,24 @@ void ExporterSession::PollDash() {
 }
 
 bool ExporterSession::UpdateFirmware(const std::string& path) {
+    if (!CanStartFirmwareUpdate()) {
+        return false;
+    }
+
+    std::vector<uint8_t> image;
+    std::string error;
+    if (!ReadFirmwareFile(path, &image, &error)) {
+        LogError("update-fw: " + error);
+        return false;
+    }
+    return StartFirmwareTransfer(std::move(image), path);
+}
+
+bool ExporterSession::UpdateFirmwareImage(std::vector<uint8_t> image, const std::string& label) {
+    return CanStartFirmwareUpdate() && StartFirmwareTransfer(std::move(image), label);
+}
+
+bool ExporterSession::CanStartFirmwareUpdate() {
     if (!Running()) {
         LogError("update-fw: the exporter is not running.");
         return false;
@@ -389,13 +407,10 @@ bool ExporterSession::UpdateFirmware(const std::string& path) {
         LogError("update-fw: " + m_port + " is lost; try again once it is back.");
         return false;
     }
+    return true;
+}
 
-    std::vector<uint8_t> image;
-    std::string error;
-    if (!ReadFirmwareFile(path, &image, &error)) {
-        LogError("update-fw: " + error);
-        return false;
-    }
+bool ExporterSession::StartFirmwareTransfer(std::vector<uint8_t> image, const std::string& label) {
     const size_t size = image.size();
 
     /* The sender needs the dash's partition layout. Every firmware that takes an update
@@ -414,7 +429,7 @@ bool ExporterSession::UpdateFirmware(const std::string& path) {
     /* The session's seq, like Send(): the dash's dedupe must not take a second
      * attempt's ENTER_UPDATE for a repeat of the first. */
     if (!m_firmware->Start(std::move(image), m_command_seq++, dash->layout)) {
-        LogError("update-fw: " + path + ": " + m_firmware->result()->reason);
+        LogError("update-fw: " + label + ": " + m_firmware->result()->reason);
         m_firmware.reset();
         m_xfer_link.reset();
         CheckSerial();  // a write that failed closed the port
@@ -422,7 +437,7 @@ bool ExporterSession::UpdateFirmware(const std::string& path) {
     }
     m_firmware_progress_step = 0;
     const FirmwareImageCheck& check = m_firmware->image();
-    Log("update-fw: " + path + ": " + (check.project.empty() ? "" : check.project + " ") + check.version + ", " +
+    Log("update-fw: " + label + ": " + (check.project.empty() ? "" : check.project + " ") + check.version + ", " +
         std::to_string(size) + " bytes. Telemetry paused; entering update mode at " +
         std::to_string(kXferDefaultBaud) + " baud.");
     return true;
@@ -559,6 +574,14 @@ SessionStatus ExporterSession::Status() const {
     status.port = m_port;
     status.recording = m_recorder != nullptr;
     status.dash = m_dash_info.Status();
+    status.dash_info = m_dash_info.Info();
+    if (m_firmware) {
+        status.updating_firmware = true;
+        const FirmwareUpdateProgress progress = m_firmware->progress();
+        status.firmware_acked = progress.acked;
+        status.firmware_total = progress.total;
+    }
+    status.awaiting_install_verdict = m_install.Active();
     status.latest = m_telemetry->Latest();
     return status;
 }
