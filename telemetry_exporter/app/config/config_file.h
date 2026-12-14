@@ -49,6 +49,7 @@ struct SavedConfig {
     std::vector<std::string> recent_skins;  // newest first, at most kMaxRecentSkins
     bool record_enabled = false;  // exporter.record_path is kept while off, so it is there to switch back on
     bool autostart_streaming = false;
+    bool check_updates = true;  // the GUI's firmware check (#128)
     WindowPlacement window;
 };
 

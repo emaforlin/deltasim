@@ -231,6 +231,7 @@ std::string ConfigToJson(const SavedConfig& config) {
 
     cJSON_AddBoolToObject(root.get(), "record_enabled", config.record_enabled);
     cJSON_AddBoolToObject(root.get(), "autostart_streaming", config.autostart_streaming);
+    cJSON_AddBoolToObject(root.get(), "check_updates", config.check_updates);
 
     cJSON* window = cJSON_AddObjectToObject(root.get(), "window");
     if (config.window.has_position) {
@@ -287,6 +288,8 @@ ConfigLoad ConfigFromJson(std::string_view json) {
              warnings);
     ReadBool(cJSON_GetObjectItemCaseSensitive(object, "autostart_streaming"), "autostart_streaming",
              &config.autostart_streaming, warnings);
+    ReadBool(cJSON_GetObjectItemCaseSensitive(object, "check_updates"), "check_updates", &config.check_updates,
+             warnings);
     ReadWindow(cJSON_GetObjectItemCaseSensitive(object, "window"), &config.window, warnings);
     return load;
 }
