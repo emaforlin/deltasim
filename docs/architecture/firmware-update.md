@@ -418,11 +418,14 @@ nothing has to close the COM port first.
 | `CheckFirmwareImage()` | `io/xfer/firmware_image.h` | Before a byte goes out: `0xE9` at byte 0, chip id 9 (ESP32-S3) in the image header, `esp_app_desc_t` (magic `0xABCD5432`) at byte 32, at most 4 MB. Each failure has its own message. The version for BEGIN and the log comes from `esp_app_desc_t`. |
 | `CheckFirmwareLayout()` | `io/xfer/firmware_image.h` | The image's [partition layout](#partition-layout) is the dash's. `FirmwareSender::Start()` refuses the image otherwise. |
 | `FirmwareSender` | `io/xfer/firmware_sender.h` | ENTER_UPDATE → READY → baud switch → BEGIN → DATA with a two-block window → END → RESULT, one `Tick()` at a time, over an `XferLink` and an injected clock. Portable. |
-| `ExporterSession::UpdateFirmware()` | `app/session/` | Reads the file, starts the sender and drives it from `Tick()` instead of the telemetry pump. |
+| `ExporterSession::UpdateFirmware()` / `UpdateFirmwareImage()` | `app/session/` | Reads the file (or takes the GUI's verified download), starts the sender and drives it from `Tick()` instead of the telemetry pump. |
 | `Serial::setBaud()` | `io/serial/` | `SetCommState()` with the new rate; RTS and DTR stay low. |
 
 - **The checks run before ENTER_UPDATE**, so a wrong file never darkens the dash. The dash
   still checks the header and the signature at END.
+- **The GUI offers the published firmware** and checks the download against
+  `firmware/stable.json` (size, sha256, version) before calling `UpdateFirmwareImage()`
+  (#128; [the exporter's README](../../telemetry_exporter/README.md#firmware-updates-from-the-gui)).
 - **The dash's layout** comes from the last DEVICE_INFO since the port opened. Without one,
   `update-fw` sends GET_INFO, says so and does not start.
 - **ENTER_UPDATE** goes out 3 times with the session's next command seq, so the dash's

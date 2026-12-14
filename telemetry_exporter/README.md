@@ -105,6 +105,47 @@ update-fw C:\Users\me\Downloads\fw.bin
   prints as `dash: fw <version>, protocol 1.1`). A dash without update mode does
   not take it: flash it once with `idf.py flash`.
 
+### Firmware updates from the GUI
+
+Once per start the GUI checks which firmware is published. When it is newer than
+the connected dash's, the top of the **Dash** panel says so. The command-line
+exporter does not check.
+
+What the line shows, with `<L>` the published version and `<D>` the dash's:
+
+| When | The line |
+|---|---|
+| A newer version the dash can take | `Firmware <L> is available; the dash runs <D>.` and **Update dash to <L>** |
+| Nothing newer | `Firmware <D> is up to date.` |
+| The dash never said what it runs | `Firmware <L> is available, but this dash does not say which firmware it runs: update it by cable.` |
+| The dash runs a protocol the exporter cannot update (1.0, or another major) | `Firmware <L> is available, but this dash runs protocol <M>.<m>, which cannot be updated from the exporter: update it by cable.` |
+| It is built for another partition layout | `Firmware <L> is available, but it is built for partition layout <n> and this dash has layout <n>: update it by cable.` |
+| It speaks a newer protocol major than this exporter | `Firmware <L> needs a newer exporter: it speaks protocol <M>, this exporter <M>.<m>.` |
+| While updating | `Downloading firmware <L>...`, then `Updating dash: <pct>%`, then `Waiting for the dash's self-test...` |
+
+Nothing is shown while stopped, with the port closed, before the dash has
+answered, or when the check failed.
+
+- **One click** downloads the image into memory, checks its size, its sha256 and
+  its version against what is published, and then runs `update-fw` (above). A
+  download that fails a check is dropped, the reason shows under the button, and
+  nothing is sent to the dash.
+- **The button is disabled while telemetry is live**: stop driving first. If
+  telemetry starts again during the download, nothing is installed.
+- **Update by cable** means `idf.py flash`, as in
+  [Updating the dash's firmware](#updating-the-dashs-firmware).
+- **What the check sends:** one GET of
+  `https://delta.e22labs.com/api/updates/firmware/stable.json` per start, with
+  User-Agent `DeltaSimExporter`, no cookies and nothing about you or the dash.
+  The download is a GET of `<base>firmware/<version>/fw.bin`.
+- **To turn it off**, close the GUI and set `"check_updates": false` in
+  `exporter.json` (see [Settings file](#settings-file)). Nothing is requested
+  then.
+- **For a test server**, start the GUI with `--update-url <base>`, where `<base>`
+  serves `firmware/stable.json` and the images. It does not override the opt-out.
+- **Known limit:** the published images are private for now (#182), so the
+  download only works against a test server.
+
 ### Page switching from a key or a wheel button
 
 The next / previous dash page can be bound to a keyboard key or to a button
@@ -174,8 +215,10 @@ first to the front.
   - the game, with frames per second, or "waiting" when the sim isn't
     publishing;
   - whether it is recording.
-- **Dash:** one button for every command the console has, except `update-fw`
-  (console only for now).
+- **Dash:** one button for every command the console has. `update-fw` with a
+  file of your own stays in the console; the published firmware is offered at
+  the top of the panel
+  ([Firmware updates from the GUI](#firmware-updates-from-the-gui)).
   - **< Prev** / **Next >**, and a page number with **Go**.
   - A skin name with **Apply**, the skins used before in its drop-down, and
     **Reload skin**.
@@ -219,6 +262,7 @@ as you change it:
 - the car → skin map (`car_skins`);
 - recent skins;
 - autostart;
+- whether to check for firmware (`check_updates`);
 - where the window was.
 
 A field it can't use falls back to its default, and the rest of the file still
@@ -240,7 +284,7 @@ common/         NormalizedTelemetry, ExporterConfig, LogSink — shared by every
 providers/      one directory per game  (common/ holds IGameProvider, then acc/, iracing/)
 pipeline/       TelemetryPump — poll → normalize → pack → send
 io/             serial/, recorder/, packer/, xfer/ — everything a packet leaves through
-app/            session/, config/, console/, input/, platform/
+app/            session/, config/, console/, input/, platform/, update/
 gui/            telemetry_exporter_gui, plus the portable log_buffer
 ```
 
