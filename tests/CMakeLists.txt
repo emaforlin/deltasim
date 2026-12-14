@@ -252,3 +252,4 @@ add_host_test(test_rate_meter exporter/test_rate_meter.cpp log_buffer)
 # telemetry_exporter: the firmware offer (#128) — version order and policy, the
 # manifest, the download's checks and the background check over a fake HTTP client.
 add_host_test(test_firmware_policy exporter/test_firmware_policy.cpp updater)
+add_host_test(test_firmware_manifest exporter/test_firmware_manifest.cpp updater)
