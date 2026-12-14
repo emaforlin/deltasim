@@ -3,7 +3,8 @@
 `libs/license` says whether a 108-byte device certificate is genuine and was issued for
 this chip. It exists so later work (#161 storage, #163 lock screen, #164 report) can tell
 a copied flash from the real board. The firmware runs it once at boot (#164, "At boot and
-on the link" below), and it burns no eFuse.
+on the link" below), the result decides the [lock screen](#lock-screen-163), and it burns no
+eFuse.
 
 ## Format
 
@@ -98,7 +99,8 @@ adds about 0.2 s of CPU on one core, and it must run off `app_main`'s 3584-byte 
 `app_main` runs the check once, after it has loaded the certificate from NVS.
 `license_port_boot_start()` puts it in a worker task with an 8 KB stack on core 1, so the
 ECDSA verification overlaps the I2C, LCD reset and SD card work. `license_port_boot_wait()`
-joins it before the RGB panel starts, with a 2 s limit. With no stored certificate no worker
+joins it before the skin is chosen (#163), and so before the RGB panel starts, with a 2 s
+limit. With no stored certificate no worker
 starts. The result and the factory MAC go into the DEVICE_INFO built at boot, which the boot
 announcement and every GET_INFO send; code that needs the licence state reads it there.
 
@@ -106,6 +108,8 @@ Log lines:
 
 - `LICENSE: boot check: <result> in <n> us, stack free <n>`, only with a stored certificate.
 - `MAIN: license: <state>, mac xx:xx:xx:xx:xx:xx`, once per boot, before the LCD starts.
+- `MAIN: license: waited <n> ms for the boot check, <required|not required> by this build`,
+  right after it: the time the join added to the boot (#163).
 - `MAIN: DEVICE_CERT sent: <parts> part(s), <bytes> bytes`, on each GET_CERT.
 
 The certificate bytes are never logged.
@@ -132,6 +136,60 @@ stored certificate goes in two frames (62 and 46 bytes), whatever its licence st
 usable certificate the answer is one frame with `part` 0, `parts` 0 and no data. It is sent
 from the copy read at boot: NVS is never read while the panel streams.
 `tools/dash_query.py` asks both questions from a bench PC.
+
+## Lock screen (#163)
+
+With `CONFIG_LICENSE_REQUIRED=y` (menu "Device licence", default `n`), a dash without a
+valid licence shows how to activate it instead of its skin. The bench profile leaves the
+option off; the secure profile (#158) is the one that turns it on. The simulation never
+locks.
+
+`app_main` decides once per boot, before the skin is chosen, from the `license_state` of
+DEVICE_INFO: any state other than `valid` locks, `verify_error` (which includes the 2 s
+timeout) and `storage_error` too. It reaches `dash_app` in `dash_app_boot_opts_t.license`.
+A locked boot reads nothing from the SD card and shows this text on the built-in error
+screen, with or without a card:
+
+```
+This dash is not activated.
+
+Activate it at delta.e22labs.com
+MAC xx:xx:xx:xx:xx:xx
+Reason: <state>
+```
+
+While locked, `dash_app_dispatch()` runs only an allow-list:
+
+| Opcode | Locked | Why |
+|---|---|---|
+| `NOP` 0x00 | runs (does nothing) | harmless |
+| `GET_INFO` 0x07 | runs | the host must learn the MAC and the reason to activate |
+| `GET_CERT` 0x09 | runs | lets support see which certificate is stored; it is not secret |
+| `ENTER_UPDATE` 0x08 | runs | the only way to install a certificate or a firmware; on a hardened dash, blocking it would brick the dash |
+| `REBOOT` 0x7F | runs | runs the check again |
+| `SET_SCREEN` 0x01, `CYCLE_SCREEN` 0x02, `SET_SKIN` 0x03, `RELOAD_SKIN` 0x04, `DEBUG_OVERLAY` 0x06 | refused | no skin may run |
+| `SET_BACKLIGHT` 0x05 | refused | the lock screen must stay readable |
+| any other opcode | refused | a new opcode stays refused until it is added to the list on purpose |
+
+There is no unlock at runtime: a certificate installed over XFER reboots the dash, and the
+next boot decides again. The self-test of a new OTA image does not change, so a locked
+image passes it and is not rolled back.
+
+Log lines:
+
+- `DASH_APP: locked: licence <state>, no skin loaded`
+- `DASH_APP: boot: lock screen shown (licence <state>)`
+- `DASH_APP: system cmd 0x<op> (seq <n>) refused: dash locked (licence <state>)`
+
+To build a locking image for a bench test, give it its own directory and its own
+`SDKCONFIG`; without `-D SDKCONFIG=…` the build reads and writes `fw/sdkconfig`:
+
+```
+cd fw
+printf 'CONFIG_LICENSE_REQUIRED=y\n' > /tmp/license-required.defaults
+idf.py -B build-lock -D SDKCONFIG=build-lock/sdkconfig \
+  -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;/tmp/license-required.defaults" build
+```
 
 ## Installing one over the link (#165)
 

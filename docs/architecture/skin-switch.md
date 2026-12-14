@@ -95,6 +95,9 @@ sequenceDiagram
      (`skin_engine_build_ui()`) and shows the error screen whenever nothing ended up
      loaded.
 
+  When `opts->license` locks the dash, `prepare` reads nothing, `skin_dir` stays empty and
+  `finish` shows the [lock screen](device-certificate.md#lock-screen-163).
+
   The skin is `--skin <dir>` if given (`explicit_dir`), else `skin_catalog_select_boot()`:
   `.active`, then the default name, then the first directory in alphabetical order that
   holds a `skin.json`. `skin_dir` is seeded even when `skin.json`, the assets or the build fail, so
