@@ -248,3 +248,7 @@ add_host_test(test_car_skin_map exporter/test_car_skin_map.cpp config console)
 # frames-per-second meter, are plain C++.
 add_host_test(test_log_buffer exporter/test_log_buffer.cpp log_buffer)
 add_host_test(test_rate_meter exporter/test_rate_meter.cpp log_buffer)
+
+# telemetry_exporter: the firmware offer (#128) — version order and policy, the
+# manifest, the download's checks and the background check over a fake HTTP client.
+add_host_test(test_firmware_policy exporter/test_firmware_policy.cpp updater)

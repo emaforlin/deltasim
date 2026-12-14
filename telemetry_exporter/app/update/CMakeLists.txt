@@ -1,0 +1,9 @@
+# updater: the firmware offer (#128). Manifest, version order, policy, the
+# download's checks and the background check. Portable: no <windows.h>.
+add_library(updater
+    semver.h semver.cpp
+    firmware_policy.h firmware_policy.cpp
+)
+target_include_directories(updater PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(updater PUBLIC common dash_info SimRacing::Protocol)
+simracing_set_cxx20(updater)
