@@ -132,3 +132,10 @@ stored certificate goes in two frames (62 and 46 bytes), whatever its licence st
 usable certificate the answer is one frame with `part` 0, `parts` 0 and no data. It is sent
 from the copy read at boot: NVS is never read while the panel streams.
 `tools/dash_query.py` asks both questions from a bench PC.
+
+## Installing one over the link (#165)
+
+A host can send a certificate to a running dash over the XFER bulk transfer. The dash
+runs the check above, stores the certificate only if it is `valid`, and reboots. The
+sequence and the failure codes are in
+[Firmware update, "Certificate install"](firmware-update.md#certificate-install-kind-2).

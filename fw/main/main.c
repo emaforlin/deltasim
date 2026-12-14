@@ -597,7 +597,7 @@ void app_main(void) {
 	/* Still before the panel streams: reading otadata and the partition table
 	 * suspends the cache. */
 	fw.selftest_pending = selftest_armed();
-	update_mode_init();
+	update_mode_init(&fw.cert_store);
 	device_identity_init(&fw, license_port_boot_wait());
 
 	// 4. Start display and turn off backlight

@@ -283,7 +283,9 @@ typedef struct __attribute__((packed)) {
  * most TELEM_XFER_WINDOW_BLOCKS blocks unacknowledged. Sequence, states and
  * the ACK rules: docs/architecture/firmware-update.md.                     */
 
-#define TELEM_XFER_KIND_FIRMWARE 1 /* other kinds reserved (skin bundle) */
+#define TELEM_XFER_KIND_FIRMWARE 1    /* a signed app image into the inactive OTA slot */
+#define TELEM_XFER_KIND_CERTIFICATE 2 /* the device certificate into NVS (#165); other kinds reserved (skin bundle) */
+#define TELEM_XFER_CERT_SIZE 108      /* a kind-2 object: the 108-byte certificate v1 (#146) */
 #define TELEM_XFER_BLOCK_SIZE 4096 /* bytes per write and per ACK */
 #define TELEM_XFER_WINDOW_BLOCKS 2 /* blocks the host may send unacknowledged */
 #define TELEM_XFER_TIMEOUT_MS 3000 /* the dash aborts after this long without an XFER frame */
@@ -318,13 +320,14 @@ typedef enum {
 	XFER_ERR_ABORTED = 6,	/**< The host sent ABORT */
 	XFER_ERR_TIMEOUT = 7,	/**< TELEM_XFER_TIMEOUT_MS without an XFER frame */
 	XFER_ERR_FLASH = 8,		/**< Opening, writing or activating the object failed; err says why */
-	XFER_ERR_IMAGE = 9,		/**< The receiver rejected the object (header, signature); err says why */
+	XFER_ERR_IMAGE = 9,		/**< The receiver rejected the object (header, signature; for a certificate the licence check); err says why */
 	XFER_ERR_PROTOCOL = 10, /**< A malformed request: unknown kind, size 0, short payload, data past size, bad baud */
 } xfer_status_t;
 
 typedef struct __attribute__((packed)) {
 	uint8_t status; /**< xfer_status_t */
-	int32_t err;	/**< esp_err_t behind XFER_ERR_FLASH / XFER_ERR_IMAGE, else 0 */
+	int32_t err;	/**< esp_err_t behind XFER_ERR_FLASH / XFER_ERR_IMAGE, else 0. For TELEM_XFER_KIND_CERTIFICATE,
+						 *   XFER_ERR_IMAGE's err is the TELEM_LICENSE_* reason (3..8), never 0 */
 } telemetry_xfer_result_t;
 
 #ifdef __cplusplus
