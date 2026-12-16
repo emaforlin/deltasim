@@ -71,6 +71,7 @@ dist/
 venv/
 .venv/
 env/
+.claude/worktrees
 
 # Editor and language servers. VS Code settings shared by everyone live in
 # simracing-dash.code-workspace; machine paths go in User settings.
