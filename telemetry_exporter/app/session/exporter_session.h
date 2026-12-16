@@ -17,6 +17,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "app/console/console_commands.h"
 #include "app/dash/dash_info.h"
@@ -55,6 +56,11 @@ struct SessionStatus {
     /* "dash: fw <version>, protocol <major>.<minor>" or kDashUnknownText; empty
      * without a port and while the answer to GET_INFO is awaited (#122). */
     std::string dash;
+    std::optional<DashDeviceInfo> dash_info;  // DashInfoTracker::Info(): the last DEVICE_INFO since the port opened
+    bool updating_firmware = false;           // a transfer runs (UpdatingFirmware())
+    uint32_t firmware_acked = 0;              // FirmwareSender::progress() while it runs
+    uint32_t firmware_total = 0;
+    bool awaiting_install_verdict = false;  // InstallWatch active: RESULT OK, self-test pending
     NormalizedTelemetry latest{};
 };
 
@@ -115,6 +121,9 @@ class ExporterSession {
      */
     bool UpdateFirmware(const std::string& path);
 
+    /** @brief update-fw with an image already in memory (the GUI's verified download, #128). `label` names it in the log. */
+    bool UpdateFirmwareImage(std::vector<uint8_t> image, const std::string& label);
+
     bool UpdatingFirmware() const { return m_firmware != nullptr; }
 
     /**
@@ -133,6 +142,9 @@ class ExporterSession {
     void LogError(const std::string& message) const { m_log(LogLevel::kError, message); }
 
     std::unique_ptr<IGameProvider> SelectProvider(GameChoice game);
+    /* update-fw's preconditions, then the transfer of an image in memory; each logs why not. */
+    bool CanStartFirmwareUpdate();
+    bool StartFirmwareTransfer(std::vector<uint8_t> image, const std::string& label);
 
     /** A failed write closes the Serial; notice that once and start retrying. */
     void CheckSerial();

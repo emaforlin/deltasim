@@ -66,6 +66,7 @@ add_subdirectory(app/console)
 add_subdirectory(app/dash)
 add_subdirectory(app/input)
 add_subdirectory(app/config)
+add_subdirectory(app/update)
 add_subdirectory(gui)
 
 if(NOT EXPORTER_BUILD_APPS)

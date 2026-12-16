@@ -20,6 +20,8 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include "exporter_session.h"
 #include "app/input/input_bindings.h"
@@ -45,6 +47,10 @@ class SessionRunner {
     /** @brief Send `command` on the worker's next tick. Dropped when stopped. */
     void Enqueue(PendingCommand command, std::string source);
 
+    /** @brief Start update-fw with `image` on the worker's next tick, before the queued commands. Dropped when stopped;
+     *         replaces one not yet started. */
+    void EnqueueFirmwareUpdate(std::vector<uint8_t> image, std::string label);
+
     /** @brief Replace the screen bindings on the worker's next tick. */
     void SetBindings(const ScreenBindings& bindings);
 
@@ -59,6 +65,7 @@ class SessionRunner {
     mutable std::mutex m_mutex;  // guards everything below
     std::deque<TriggeredCommand> m_commands;
     std::optional<ScreenBindings> m_bindings;
+    std::optional<std::pair<std::vector<uint8_t>, std::string>> m_firmware_update;  // image and label
     SessionStatus m_status;
 
     std::jthread m_worker;  // last, so it stops before the members it uses go away
