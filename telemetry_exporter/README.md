@@ -102,7 +102,7 @@ update-fw C:\Users\me\Downloads\fw.bin
 - **The dash only takes an image signed with the key of the firmware it runs**,
   so not the `fw.bin` of a CI artifact, which is signed with a throwaway key. It
   also needs firmware with update mode itself (protocol 1.1, which the exporter
-  prints as `dash: fw <version>, protocol 1.1`). A dash without update mode does
+  prints as `dash: fw <version>, protocol 1.1, licence unknown`). A dash without update mode does
   not take it: flash it once with `idf.py flash`.
 
 ### Firmware updates from the GUI

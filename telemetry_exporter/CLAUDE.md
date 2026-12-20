@@ -61,7 +61,7 @@ telemetry_exporter/
     session/        ExporterSession, SessionRunner   (Windows)
     config/         SavedConfig (the GUI's settings file)
     console/        the stdin command parser
-    dash/           dash_info: DEVICE_INFO, the "dash: fw ..." status, update-fw's verdict
+    dash/           dash_info: DEVICE_INFO, the "dash: fw ..." status, update-fw's verdict; dash_cert: GET_CERT's answer (#181)
     input/          input_names (portable) + input_bindings (Windows)
     platform/       COM port / joystick enumeration, http_client_win  (Windows)
     update/         the firmware offer: manifest, policy, download checks, FirmwareUpdater (#128)
@@ -81,7 +81,7 @@ Game (shared memory)
 Dash (UART0: ESP_LOG text + DEVICE_INFO frames)
   └─▶ Serial::read()                — non-blocking, once per ExporterSession::Tick()
         └─▶ DashStreamReader        — CRC-checked frames and log lines
-              ├─▶ DashInfoTracker   — "dash: fw <v>, protocol <M>.<m>" / "dash: unknown (pre-1.0)"
+              ├─▶ DashInfoTracker   — "dash: fw <v>, protocol <M>.<m>, licence <state>" / "dash: unknown (pre-1.0)"
               └─▶ LogSink (kDash)   — "dash: <line>"; the CLI prints it, the GUI drops it
 
 update-fw <file> (console)
@@ -131,14 +131,22 @@ stuck port can't freeze the tick.
 
 The port is read too (#122). Every open and reopen sends `GET_INFO` through
 `Send()` (so it is recorded like any command) and the dash answers with
-`DEVICE_INFO`. The session prints `dash: fw <version>, protocol <major>.<minor>`
+`DEVICE_INFO`. The session prints `dash: fw <version>, protocol <major>.<minor>, licence <state>`
 once per change, or `dash: unknown (pre-1.0)` when nothing arrives within ~2 s
 (`kDashInfoTimeoutTicks`); telemetry keeps flowing either way, and
 `SessionStatus::dash` carries the same text to the GUI's status bar. The dash's
 own ESP_LOG lines arrive on the same port: `DashStreamReader`
 (`io/serial/dash_stream_reader.h`) splits them from the frames, and the session
 logs each one as `LogLevel::kDash` prefixed `dash:`, which the CLI prints and
-`LogBuffer` (the GUI's pane) drops. Nothing read from the dash is recorded.
+`LogBuffer` (the GUI's pane) drops. A line that is not text (control characters or
+invalid UTF-8, as when a lost byte lets the rest of a frame pass for a line) is logged as
+its length by `DashLineForLog()`, in both places that print dash lines. Nothing read from
+the dash is recorded. After a DEVICE_INFO that is news from a dash at protocol 1.2 or later
+the session sends `GET_CERT` through `Send()` (#181); `DashCertTracker`
+(`app/dash/dash_cert.h`) joins the `DEVICE_CERT` parts, accepts them in order and only as
+108 bytes, and gives one error line per bad or missing answer (no retry, ~2 s timeout).
+`SessionStatus::dash_certificate` carries it. Its bytes never go in a log message, the
+recorder or `exporter.json`; nothing branches on the licence state.
 `DashStreamReader` and `DashInfoTracker` (`app/dash/dash_info.h`) are tested in
 `tests/exporter/test_dash_stream_reader.cpp` and `test_dash_info.cpp`.
 

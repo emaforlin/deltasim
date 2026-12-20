@@ -135,7 +135,10 @@ The certificate bytes are never logged.
 stored certificate goes in two frames (62 and 46 bytes), whatever its licence state. With no
 usable certificate the answer is one frame with `part` 0, `parts` 0 and no data. It is sent
 from the copy read at boot: NVS is never read while the panel streams.
-`tools/dash_query.py` asks both questions from a bench PC.
+`tools/dash_query.py` asks both questions from a bench PC. The exporter asks GET_CERT after
+each DEVICE_INFO that is news from a dash at protocol 1.2 or later, joins the parts with
+`DashCertTracker` (`telemetry_exporter/app/dash/dash_cert.h`), discards anything that is not
+108 bytes in order, and never logs, records or saves the bytes.
 
 ## Lock screen (#163)
 
