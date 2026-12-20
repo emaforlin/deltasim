@@ -454,7 +454,7 @@ std::vector<DashFrame> FirmwareSender::ReadFrames() {
         }
         for (DashStreamEvent& event : m_reader.Feed(buf, n)) {
             if (auto* line = std::get_if<DashLogLine>(&event)) {
-                if (m_log) m_log(LogLevel::kDash, "dash: " + line->text);
+                if (m_log) m_log(LogLevel::kDash, "dash: " + DashLineForLog(line->text));
             } else {
                 frames.push_back(std::move(std::get<DashFrame>(event)));
             }

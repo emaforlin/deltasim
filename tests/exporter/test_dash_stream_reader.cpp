@@ -200,6 +200,61 @@ void test_reset_drops_a_partial_frame_and_line(void) {
     TEST_ASSERT_EQUAL_STRING("ne", AsLine(after[0]).text.c_str());
 }
 
+// ── DashLineForLog (#181) ────────────────────────────────────────────────
+
+void test_text_lines_are_logged_as_they_are(void) {
+    const char* const lines[] = {"I (123) main: ready", "I (1) main: skin \xE2\x80\x94 dark",
+                                 "\x1b[0;32mI (5) x: ok\x1b[0m", "a\tb", "caf\xC3\xA9 \xF0\x9F\x98\x80"};
+    for (const char* line : lines) {
+        TEST_ASSERT_EQUAL_STRING(line, DashLineForLog(line).c_str());
+    }
+}
+
+void test_binary_lines_are_not_logged(void) {
+    TEST_ASSERT_EQUAL_STRING("<5 bytes that are not text>", DashLineForLog(std::string("ab\0cd", 5)).c_str());
+    TEST_ASSERT_EQUAL_STRING("<3 bytes that are not text>", DashLineForLog("a\xAA" "b").c_str());
+    TEST_ASSERT_EQUAL_STRING("<3 bytes that are not text>", DashLineForLog("ab\x7F").c_str());
+    /* A UTF-8 sequence cut short, at the end and before an ASCII byte. */
+    TEST_ASSERT_EQUAL_STRING("<2 bytes that are not text>", DashLineForLog("a\xE2").c_str());
+    TEST_ASSERT_EQUAL_STRING("<3 bytes that are not text>", DashLineForLog("\xE2\x80z").c_str());
+    TEST_ASSERT_EQUAL_STRING("<2 bytes that are not text>", DashLineForLog("\xC0\x80").c_str());
+}
+
+/* One byte lost on the wire can make the rest of a DEVICE_CERT frame look like a log line. */
+void test_a_lost_byte_never_logs_certificate_bytes(void) {
+    Bytes cert(TELEM_XFER_CERT_SIZE);
+    for (size_t i = 0; i < cert.size(); i++) cert[i] = static_cast<uint8_t>(i * 37 + 1);
+    Bytes first{0, 2}, second{1, 2};
+    first.insert(first.end(), cert.begin(), cert.begin() + 62);
+    second.insert(second.end(), cert.begin() + 62, cert.end());
+    const Bytes wire = Concat({Frame(TELEM_PKT_DEVICE_CERT, first), Frame(TELEM_PKT_DEVICE_CERT, second)});
+
+    auto has_cert_run = [&](const std::string& text) {
+        for (size_t i = 0; i + 4 <= text.size(); i++) {
+            for (size_t c = 0; c + 4 <= cert.size(); c++) {
+                if (std::memcmp(text.data() + i, cert.data() + c, 4) == 0) return true;
+            }
+        }
+        return false;
+    };
+
+    int raw_leaks = 0;
+    for (size_t drop = 0; drop < wire.size(); drop++) {
+        Bytes damaged = wire;
+        damaged.erase(damaged.begin() + static_cast<long>(drop));
+        const Bytes tail = Text("I (9) main: next\n");
+        damaged.insert(damaged.end(), tail.begin(), tail.end());
+        DashStreamReader reader;
+        for (const DashStreamEvent& e : FeedAll(reader, damaged)) {
+            if (const auto* line = std::get_if<DashLogLine>(&e)) {
+                if (has_cert_run(line->text)) raw_leaks++;
+                TEST_ASSERT_FALSE_MESSAGE(has_cert_run(DashLineForLog(line->text)), "certificate bytes in the log");
+            }
+        }
+    }
+    TEST_ASSERT_GREATER_THAN_INT_MESSAGE(0, raw_leaks, "the filter must be needed");
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_frame_between_log_lines);
@@ -214,5 +269,8 @@ int main(void) {
     RUN_TEST(test_lone_start_byte_is_text);
     RUN_TEST(test_back_to_back_frames);
     RUN_TEST(test_reset_drops_a_partial_frame_and_line);
+    RUN_TEST(test_text_lines_are_logged_as_they_are);
+    RUN_TEST(test_binary_lines_are_not_logged);
+    RUN_TEST(test_a_lost_byte_never_logs_certificate_bytes);
     return UNITY_END();
 }

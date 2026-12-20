@@ -65,4 +65,12 @@ class DashStreamReader {
     uint32_t m_crc_errors = 0;
 };
 
+/**
+ * @brief The text to log for a line: the line, or "<n bytes that are not text>" when it has a
+ *        control character or invalid UTF-8. A byte lost on the wire can make the rest of a
+ *        frame look like a line, and a DEVICE_CERT's bytes must never reach the log (#181).
+ *        Tab, CR and ESC (the log's colours) are not control characters here.
+ */
+std::string DashLineForLog(const std::string& line);
+
 #endif /* DASH_STREAM_READER_H */

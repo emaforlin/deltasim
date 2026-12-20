@@ -112,3 +112,37 @@ void DashStreamReader::EndLine(std::vector<DashStreamEvent>& out) {
     }
     m_line.clear();
 }
+
+std::string DashLineForLog(const std::string& line) {
+    bool text = true;
+    for (size_t i = 0; i < line.size() && text; i++) {
+        const uint8_t b = static_cast<uint8_t>(line[i]);
+        if (b < 0x20) {
+            text = b == '\t' || b == '\r' || b == 0x1B;
+        } else if (b == 0x7F) {
+            text = false;
+        } else if (b >= 0x80) {
+            size_t follow = 0;
+            if (b >= 0xC2 && b <= 0xDF) {
+                follow = 1;
+            } else if (b >= 0xE0 && b <= 0xEF) {
+                follow = 2;
+            } else if (b >= 0xF0 && b <= 0xF4) {
+                follow = 3;
+            } else {
+                text = false;
+            }
+            if (text && i + follow >= line.size()) {
+                text = false;
+            }
+            for (size_t k = 1; text && k <= follow; k++) {
+                text = (static_cast<uint8_t>(line[i + k]) & 0xC0) == 0x80;
+            }
+            i += follow;
+        }
+    }
+    if (text) {
+        return line;
+    }
+    return "<" + std::to_string(line.size()) + " bytes that are not text>";
+}
