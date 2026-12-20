@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "dash_cert.h"
 #include "dash_info.h"
 #include "telemetry_protocol.h"
 
@@ -253,6 +254,204 @@ void test_device_info_outside_an_update_is_no_report(void) {
     TEST_ASSERT_FALSE(watch.Tick(kOkAt + kInstallVerdictTimeout).has_value());
 }
 
+// ── DashCertTracker ──────────────────────────────────────────────────────
+
+namespace {
+
+uint8_t CertByte(size_t i) { return static_cast<uint8_t>(i * 37 + 1); }
+
+/* A DEVICE_CERT payload: part, parts, then certificate bytes [from, from + n). */
+std::vector<uint8_t> CertPart(uint8_t part, uint8_t parts, size_t from, size_t n) {
+    std::vector<uint8_t> payload{part, parts};
+    for (size_t i = from; i < from + n; i++) {
+        payload.push_back(CertByte(i));
+    }
+    return payload;
+}
+
+std::optional<std::string> Feed(DashCertTracker& t, const std::vector<uint8_t>& payload) {
+    return t.OnDeviceCert(payload.data(), payload.size());
+}
+
+DashCertTracker Asked() {
+    DashCertTracker t;
+    TEST_ASSERT_TRUE(t.OnDashAnnounced(Parsed("1.4.0", 2)));
+    return t;
+}
+
+void CheckWholeCertificate(const DashCertTracker& t) {
+    TEST_ASSERT_TRUE(t.Certificate().has_value());
+    for (size_t i = 0; i < TELEM_XFER_CERT_SIZE; i++) {
+        TEST_ASSERT_EQUAL_UINT8(CertByte(i), (*t.Certificate())[i]);
+    }
+}
+
+/* The error was the only line: the rest of that answer and the timeout say nothing more. */
+void CheckSilentAfterwards(DashCertTracker& t) {
+    TEST_ASSERT_FALSE(t.Certificate().has_value());
+    TEST_ASSERT_FALSE(Feed(t, CertPart(0, 2, 0, 62)).has_value());
+    TEST_ASSERT_FALSE(Feed(t, CertPart(1, 2, 62, 46)).has_value());
+    for (int i = 0; i < 2 * kDashCertTimeoutTicks; i++) {
+        TEST_ASSERT_FALSE(t.Tick().has_value());
+    }
+    TEST_ASSERT_FALSE(t.Certificate().has_value());
+}
+
+void CheckLine(const char* expected, const std::optional<std::string>& line) {
+    TEST_ASSERT_TRUE(line.has_value());
+    TEST_ASSERT_EQUAL_STRING(expected, line->c_str());
+}
+
+}  // namespace
+
+void test_get_cert_needs_protocol_1_2(void) {
+    const uint8_t versions[][2] = {{0, 9}, {1, 0}, {1, 1}, {2, 0}, {2, 5}, {1, 2}, {1, 3}};
+    const bool asked[] = {false, false, false, false, false, true, true};
+    for (size_t i = 0; i < sizeof(asked); i++) {
+        DashDeviceInfo info = Parsed("1.4.0", 2);
+        info.proto_major = versions[i][0];
+        info.proto_minor = versions[i][1];
+        DashCertTracker t;
+        TEST_ASSERT_EQUAL_MESSAGE(asked[i], t.OnDashAnnounced(info), "version rule");
+        /* A dash that was not asked is never waited for. */
+        if (!asked[i]) {
+            for (int k = 0; k < 2 * kDashCertTimeoutTicks; k++) TEST_ASSERT_FALSE(t.Tick().has_value());
+        }
+    }
+}
+
+void test_certificate_in_two_parts(void) {
+    DashCertTracker t = Asked();
+    TEST_ASSERT_FALSE(Feed(t, CertPart(0, 2, 0, 62)).has_value());
+    TEST_ASSERT_FALSE(t.Certificate().has_value());
+    TEST_ASSERT_FALSE(Feed(t, CertPart(1, 2, 62, 46)).has_value());
+    CheckWholeCertificate(t);
+    for (int i = 0; i < 2 * kDashCertTimeoutTicks; i++) {
+        TEST_ASSERT_FALSE(t.Tick().has_value());
+    }
+    CheckWholeCertificate(t);
+}
+
+void test_no_certificate_is_not_an_error(void) {
+    DashCertTracker t = Asked();
+    TEST_ASSERT_FALSE(Feed(t, {0, 0}).has_value());
+    TEST_ASSERT_FALSE(t.Certificate().has_value());
+    for (int i = 0; i < 2 * kDashCertTimeoutTicks; i++) {
+        TEST_ASSERT_FALSE(t.Tick().has_value());
+    }
+}
+
+void test_a_skipped_part_is_discarded(void) {
+    DashCertTracker t = Asked();
+    CheckLine("dash: certificate discarded: part 0 missing", Feed(t, CertPart(1, 2, 62, 46)));
+    CheckSilentAfterwards(t);
+}
+
+void test_a_last_part_that_never_came_is_discarded(void) {
+    DashCertTracker t = Asked();
+    TEST_ASSERT_FALSE(Feed(t, CertPart(0, 2, 0, 62)).has_value());
+    for (int i = 0; i < kDashCertTimeoutTicks - 1; i++) {
+        TEST_ASSERT_FALSE(t.Tick().has_value());
+    }
+    CheckLine("dash: certificate discarded: part 1 missing", t.Tick());
+    CheckSilentAfterwards(t);
+}
+
+void test_a_repeated_part_is_discarded(void) {
+    DashCertTracker t = Asked();
+    TEST_ASSERT_FALSE(Feed(t, CertPart(0, 2, 0, 62)).has_value());
+    CheckLine("dash: certificate discarded: part 0 repeated", Feed(t, CertPart(0, 2, 0, 62)));
+    CheckSilentAfterwards(t);
+}
+
+void test_a_short_total_is_discarded(void) {
+    DashCertTracker t = Asked();
+    TEST_ASSERT_FALSE(Feed(t, CertPart(0, 2, 0, 62)).has_value());
+    CheckLine("dash: certificate discarded: 100 bytes, not 108", Feed(t, CertPart(1, 2, 62, 38)));
+    CheckSilentAfterwards(t);
+}
+
+void test_a_long_total_is_discarded(void) {
+    DashCertTracker t = Asked();
+    TEST_ASSERT_FALSE(Feed(t, CertPart(0, 2, 0, 62)).has_value());
+    CheckLine("dash: certificate discarded: longer than 108 bytes", Feed(t, CertPart(1, 2, 62, 47)));
+    CheckSilentAfterwards(t);
+}
+
+void test_a_changed_part_count_is_discarded(void) {
+    DashCertTracker t = Asked();
+    TEST_ASSERT_FALSE(Feed(t, CertPart(0, 2, 0, 62)).has_value());
+    CheckLine("dash: certificate discarded: the part count changed from 2 to 3", Feed(t, CertPart(1, 3, 62, 46)));
+    CheckSilentAfterwards(t);
+}
+
+void test_a_part_past_the_count_is_discarded(void) {
+    DashCertTracker t = Asked();
+    CheckLine("dash: certificate discarded: part 2 of 2", Feed(t, CertPart(2, 2, 0, 62)));
+    CheckSilentAfterwards(t);
+}
+
+void test_an_empty_answer_with_data_is_discarded(void) {
+    DashCertTracker t = Asked();
+    CheckLine("dash: certificate discarded: part 0 of 0", Feed(t, CertPart(0, 0, 0, 5)));
+    CheckSilentAfterwards(t);
+}
+
+void test_a_payload_under_2_bytes_is_discarded(void) {
+    DashCertTracker t = Asked();
+    const uint8_t one[] = {0};
+    CheckLine("dash: certificate discarded: DEVICE_CERT too short (1 bytes)", t.OnDeviceCert(one, 1));
+    CheckSilentAfterwards(t);
+    DashCertTracker n = Asked();
+    CheckLine("dash: certificate discarded: DEVICE_CERT too short (0 bytes)", n.OnDeviceCert(nullptr, 0));
+    CheckSilentAfterwards(n);
+}
+
+void test_no_frame_at_all_is_one_line_at_the_timeout(void) {
+    DashCertTracker t = Asked();
+    for (int i = 0; i < kDashCertTimeoutTicks - 1; i++) {
+        TEST_ASSERT_FALSE(t.Tick().has_value());
+    }
+    CheckLine("dash: no answer to GET_CERT; certificate unknown", t.Tick());
+    CheckSilentAfterwards(t);
+}
+
+void test_a_repeat_after_the_whole_certificate_is_ignored(void) {
+    DashCertTracker t = Asked();
+    TEST_ASSERT_FALSE(Feed(t, CertPart(0, 2, 0, 62)).has_value());
+    TEST_ASSERT_FALSE(Feed(t, CertPart(1, 2, 62, 46)).has_value());
+    TEST_ASSERT_FALSE(Feed(t, CertPart(1, 2, 62, 46)).has_value());
+    CheckWholeCertificate(t);
+}
+
+void test_unasked_certificate_is_ignored(void) {
+    DashCertTracker t;
+    TEST_ASSERT_FALSE(Feed(t, CertPart(0, 2, 0, 62)).has_value());
+    TEST_ASSERT_FALSE(Feed(t, CertPart(1, 2, 62, 46)).has_value());
+    TEST_ASSERT_FALSE(Feed(t, {5}).has_value());
+    TEST_ASSERT_FALSE(t.Certificate().has_value());
+    DashDeviceInfo old = Parsed("1.4.0", 1);  // not asked: 1.1
+    TEST_ASSERT_FALSE(t.OnDashAnnounced(old));
+    TEST_ASSERT_FALSE(Feed(t, CertPart(0, 2, 0, 62)).has_value());
+    TEST_ASSERT_FALSE(t.Certificate().has_value());
+}
+
+void test_news_of_the_dash_forgets_the_certificate(void) {
+    DashCertTracker t = Asked();
+    Feed(t, CertPart(0, 2, 0, 62));
+    Feed(t, CertPart(1, 2, 62, 46));
+    CheckWholeCertificate(t);
+    TEST_ASSERT_FALSE(t.OnDashAnnounced(Parsed("1.4.0", 1)));
+    TEST_ASSERT_FALSE(t.Certificate().has_value());
+
+    DashCertTracker r = Asked();
+    Feed(r, CertPart(0, 2, 0, 62));
+    Feed(r, CertPart(1, 2, 62, 46));
+    CheckWholeCertificate(r);
+    r.Reset();
+    TEST_ASSERT_FALSE(r.Certificate().has_value());
+}
+
 // ── DashInfoTracker ──────────────────────────────────────────────────────
 
 void test_nothing_before_the_port_opens(void) {
@@ -362,5 +561,21 @@ int main(void) {
     RUN_TEST(test_changed_info_is_announced_again);
     RUN_TEST(test_reopen_waits_and_announces_again);
     RUN_TEST(test_info_is_the_last_device_info_since_the_port_opened);
+    RUN_TEST(test_get_cert_needs_protocol_1_2);
+    RUN_TEST(test_certificate_in_two_parts);
+    RUN_TEST(test_no_certificate_is_not_an_error);
+    RUN_TEST(test_a_skipped_part_is_discarded);
+    RUN_TEST(test_a_last_part_that_never_came_is_discarded);
+    RUN_TEST(test_a_repeated_part_is_discarded);
+    RUN_TEST(test_a_short_total_is_discarded);
+    RUN_TEST(test_a_long_total_is_discarded);
+    RUN_TEST(test_a_changed_part_count_is_discarded);
+    RUN_TEST(test_a_part_past_the_count_is_discarded);
+    RUN_TEST(test_an_empty_answer_with_data_is_discarded);
+    RUN_TEST(test_a_payload_under_2_bytes_is_discarded);
+    RUN_TEST(test_no_frame_at_all_is_one_line_at_the_timeout);
+    RUN_TEST(test_a_repeat_after_the_whole_certificate_is_ignored);
+    RUN_TEST(test_unasked_certificate_is_ignored);
+    RUN_TEST(test_news_of_the_dash_forgets_the_certificate);
     return UNITY_END();
 }

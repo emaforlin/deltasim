@@ -3,6 +3,8 @@
 add_library(dash_info
     dash_info.h
     dash_info.cpp
+    dash_cert.h
+    dash_cert.cpp
 )
 target_include_directories(dash_info PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(dash_info PUBLIC SimRacing::Protocol)
