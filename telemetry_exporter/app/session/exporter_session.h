@@ -53,7 +53,7 @@ struct SessionStatus {
     SerialState serial = SerialState::kOff;
     std::string port;  // device path while open, e.g. \\.\COM3
     bool recording = false;
-    /* "dash: fw <version>, protocol <major>.<minor>" or kDashUnknownText; empty
+    /* "dash: fw <version>, protocol <major>.<minor>, licence <state>" or kDashUnknownText; empty
      * without a port and while the answer to GET_INFO is awaited (#122). */
     std::string dash;
     std::optional<DashDeviceInfo> dash_info;  // DashInfoTracker::Info(): the last DEVICE_INFO since the port opened

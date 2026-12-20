@@ -5,7 +5,7 @@
  * The dash answers GET_INFO, and announces itself at boot, with DEVICE_INFO:
  * firmware version, protocol version, skin schema, OTA slot. ParseDeviceInfo()
  * reads that payload; DashInfoTracker decides what the session prints and shows:
- * "dash: fw <version>, protocol <major>.<minor>" once per change, or
+ * "dash: fw <version>, protocol <major>.<minor>, licence <state>" once per change, or
  * "dash: unknown (pre-1.0)" when nothing came back within ~2 s of the port
  * opening — a dash built before the protocol had a version.
  *
@@ -54,7 +54,11 @@ struct DashDeviceInfo {
  */
 std::optional<DashDeviceInfo> ParseDeviceInfo(const uint8_t* payload, size_t len);
 
-/** @brief "dash: fw <version>, protocol <major>.<minor>". */
+/** @brief "valid", "missing", ... for a TELEM_LICENSE_* value, as the firmware names them
+ *         (docs/architecture/device-certificate.md); "unknown" for 0 and any other value. */
+const char* DashLicenseName(uint8_t license_state);
+
+/** @brief "dash: fw <version>, protocol <major>.<minor>, licence <state>". */
 std::string FormatDashInfo(const DashDeviceInfo& info);
 
 /* From RESULT OK to a verdict: the dash reboots, judges the new image 10 s after

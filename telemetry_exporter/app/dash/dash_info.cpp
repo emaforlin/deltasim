@@ -27,9 +27,34 @@ std::optional<DashDeviceInfo> ParseDeviceInfo(const uint8_t* payload, size_t len
     return info;
 }
 
+const char* DashLicenseName(uint8_t license_state) {
+    switch (license_state) {
+        case TELEM_LICENSE_VALID:
+            return "valid";
+        case TELEM_LICENSE_MISSING:
+            return "missing";
+        case TELEM_LICENSE_BAD_LENGTH:
+            return "bad_length";
+        case TELEM_LICENSE_UNKNOWN_VERSION:
+            return "unknown_version";
+        case TELEM_LICENSE_UNKNOWN_KEY:
+            return "unknown_key";
+        case TELEM_LICENSE_BAD_SIGNATURE:
+            return "bad_signature";
+        case TELEM_LICENSE_WRONG_DEVICE:
+            return "wrong_device";
+        case TELEM_LICENSE_VERIFY_ERROR:
+            return "verify_error";
+        case TELEM_LICENSE_STORAGE_ERROR:
+            return "storage_error";
+        default:
+            return "unknown";
+    }
+}
+
 std::string FormatDashInfo(const DashDeviceInfo& info) {
     return "dash: fw " + info.fw_version + ", protocol " + std::to_string(info.proto_major) + "." +
-           std::to_string(info.proto_minor);
+           std::to_string(info.proto_minor) + ", licence " + DashLicenseName(info.license_state);
 }
 
 void InstallWatch::Start(Ms now) {

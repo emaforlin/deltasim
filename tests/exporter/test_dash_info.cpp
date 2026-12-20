@@ -130,8 +130,25 @@ void test_parse_version_without_terminator_stops_at_32_bytes(void) {
 // ── Text ─────────────────────────────────────────────────────────────────
 
 void test_format(void) {
-    TEST_ASSERT_EQUAL_STRING("dash: fw 1.4.0, protocol 1.2", FormatDashInfo(Parsed("1.4.0", 2)).c_str());
+    TEST_ASSERT_EQUAL_STRING("dash: fw 1.4.0, protocol 1.2, licence valid", FormatDashInfo(Parsed("1.4.0", 2)).c_str());
     TEST_ASSERT_EQUAL_STRING("dash: unknown (pre-1.0)", kDashUnknownText);
+}
+
+void test_license_names(void) {
+    const char* const names[] = {"unknown",       "valid",        "missing",       "bad_length",    "unknown_version",
+                                 "unknown_key",   "bad_signature", "wrong_device", "verify_error", "storage_error"};
+    for (uint8_t i = 0; i < 10; i++) {
+        TEST_ASSERT_EQUAL_STRING(names[i], DashLicenseName(i));
+    }
+    TEST_ASSERT_EQUAL_STRING("unknown", DashLicenseName(10));
+    TEST_ASSERT_EQUAL_STRING("unknown", DashLicenseName(255));
+}
+
+void test_format_before_1_2_shows_the_licence_as_unknown(void) {
+    const auto bytes = Bytes(Info("1.4.0", 1));
+    const auto parsed = ParseDeviceInfo(bytes.data(), TELEM_DEVINFO_MIN_PAYLOAD);
+    TEST_ASSERT_TRUE(parsed.has_value());
+    TEST_ASSERT_EQUAL_STRING("dash: fw 1.4.0, protocol 1.1, licence unknown", FormatDashInfo(*parsed).c_str());
 }
 
 // ── InstallWatch (#125) ──────────────────────────────────────────────────
@@ -250,11 +267,11 @@ void test_reply_is_announced_once(void) {
     TickN(tracker, 10);
     const auto first = tracker.OnDeviceInfo(Parsed("1.4.0"));
     TEST_ASSERT_TRUE(first.has_value());
-    TEST_ASSERT_EQUAL_STRING("dash: fw 1.4.0, protocol 1.0", first->c_str());
+    TEST_ASSERT_EQUAL_STRING("dash: fw 1.4.0, protocol 1.0, licence valid", first->c_str());
     // The boot DEVICE_INFO and the GET_INFO reply: the same, announced once.
     TEST_ASSERT_FALSE(tracker.OnDeviceInfo(Parsed("1.4.0")).has_value());
     TickN(tracker, kDashInfoTimeoutTicks * 2);  // answered: no timeout later
-    TEST_ASSERT_EQUAL_STRING("dash: fw 1.4.0, protocol 1.0", tracker.Status().c_str());
+    TEST_ASSERT_EQUAL_STRING("dash: fw 1.4.0, protocol 1.0, licence valid", tracker.Status().c_str());
 }
 
 void test_no_reply_within_2_s_is_unknown_once(void) {
@@ -280,7 +297,7 @@ void test_late_reply_after_unknown_is_announced(void) {
     TEST_ASSERT_TRUE(tracker.Tick().has_value());
     const auto late = tracker.OnDeviceInfo(Parsed("1.4.0"));
     TEST_ASSERT_TRUE(late.has_value());
-    TEST_ASSERT_EQUAL_STRING("dash: fw 1.4.0, protocol 1.0", late->c_str());
+    TEST_ASSERT_EQUAL_STRING("dash: fw 1.4.0, protocol 1.0, licence valid", late->c_str());
 }
 
 void test_changed_info_is_announced_again(void) {
@@ -289,7 +306,7 @@ void test_changed_info_is_announced_again(void) {
     TEST_ASSERT_TRUE(tracker.OnDeviceInfo(Parsed("1.4.0")).has_value());
     const auto updated = tracker.OnDeviceInfo(Parsed("1.5.0"));  // the dash rebooted into an update
     TEST_ASSERT_TRUE(updated.has_value());
-    TEST_ASSERT_EQUAL_STRING("dash: fw 1.5.0, protocol 1.0", updated->c_str());
+    TEST_ASSERT_EQUAL_STRING("dash: fw 1.5.0, protocol 1.0, licence valid", updated->c_str());
 }
 
 void test_reopen_waits_and_announces_again(void) {
@@ -329,6 +346,8 @@ int main(void) {
     RUN_TEST(test_parse_rejects_a_short_payload);
     RUN_TEST(test_parse_version_without_terminator_stops_at_32_bytes);
     RUN_TEST(test_format);
+    RUN_TEST(test_license_names);
+    RUN_TEST(test_format_before_1_2_shows_the_licence_as_unknown);
     RUN_TEST(test_install_is_reported_only_after_the_self_test);
     RUN_TEST(test_pending_verify_is_no_verdict_even_with_the_rollback_flag);
     RUN_TEST(test_a_failed_self_test_is_reported_as_a_rollback);
