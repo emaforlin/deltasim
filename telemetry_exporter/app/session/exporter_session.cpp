@@ -223,6 +223,7 @@ void ExporterSession::Stop() {
     m_port.clear();
     m_dash_reader.Reset();
     m_dash_info = DashInfoTracker{};
+    m_dash_cert.Reset();
 }
 
 void ExporterSession::SetBindings(const ScreenBindings& bindings) {
@@ -329,6 +330,7 @@ void ExporterSession::RetrySerial() {
 void ExporterSession::AskDashInfo() {
     m_dash_reader.Reset();  // a partial line or frame from before is gone
     m_dash_info.OnPortOpened();
+    m_dash_cert.Reset();
     Send(MakeGetInfo(), "dash info");
 }
 
@@ -345,10 +347,16 @@ void ExporterSession::PollDash() {
         }
         for (const DashStreamEvent& event : m_dash_reader.Feed(buf, n)) {
             if (const auto* line = std::get_if<DashLogLine>(&event)) {
-                m_log(LogLevel::kDash, "dash: " + line->text);
+                m_log(LogLevel::kDash, "dash: " + DashLineForLog(line->text));
                 continue;
             }
             const DashFrame& frame = std::get<DashFrame>(event);
+            if (frame.type == TELEM_PKT_DEVICE_CERT) {
+                if (const auto error = m_dash_cert.OnDeviceCert(frame.payload.data(), frame.payload.size())) {
+                    LogError(*error);
+                }
+                continue;
+            }
             if (frame.type != TELEM_PKT_DEVICE_INFO) {
                 continue;  // a type from a newer dash; nothing to do with it here
             }
@@ -359,6 +367,9 @@ void ExporterSession::PollDash() {
             }
             if (const auto message = m_dash_info.OnDeviceInfo(*info)) {
                 Log(*message);
+                if (m_dash_cert.OnDashAnnounced(*info)) {
+                    Send(MakeGetCert(), "dash info");
+                }
             }
             if (const auto report = m_install.OnDeviceInfo(*info)) {
                 ReportInstall(*report);
@@ -369,6 +380,9 @@ void ExporterSession::PollDash() {
 
     if (const auto message = m_dash_info.Tick()) {
         Log(*message);
+    }
+    if (const auto error = m_dash_cert.Tick()) {
+        LogError(*error);
     }
 }
 
@@ -575,6 +589,7 @@ SessionStatus ExporterSession::Status() const {
     status.recording = m_recorder != nullptr;
     status.dash = m_dash_info.Status();
     status.dash_info = m_dash_info.Info();
+    status.dash_certificate = m_dash_cert.Certificate();
     if (m_firmware) {
         status.updating_firmware = true;
         const FirmwareUpdateProgress progress = m_firmware->progress();

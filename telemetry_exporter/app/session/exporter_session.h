@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "app/console/console_commands.h"
+#include "app/dash/dash_cert.h"
 #include "app/dash/dash_info.h"
 #include "common/exporter_config.h"
 #include "common/log_sink.h"
@@ -57,6 +58,7 @@ struct SessionStatus {
      * without a port and while the answer to GET_INFO is awaited (#122). */
     std::string dash;
     std::optional<DashDeviceInfo> dash_info;  // DashInfoTracker::Info(): the last DEVICE_INFO since the port opened
+    std::optional<DashCertificate> dash_certificate;  // whole, or empty; never log, record or save it (#181)
     bool updating_firmware = false;           // a transfer runs (UpdatingFirmware())
     uint32_t firmware_acked = 0;              // FirmwareSender::progress() while it runs
     uint32_t firmware_total = 0;
@@ -153,7 +155,8 @@ class ExporterSession {
     /** The port just opened or reopened: ask the dash who it is (GET_INFO). */
     void AskDashInfo();
     /** Drain what the dash sent: log lines to the sink (LogLevel::kDash), DEVICE_INFO
-     *  to m_dash_info. Never recorded. */
+     *  to m_dash_info, DEVICE_CERT to m_dash_cert (GET_CERT goes out after a DEVICE_INFO
+     *  that is news). Never recorded. */
     void PollDash();
     /** One step of update-fw's transfer; ends it once the sender has a result. */
     void TickFirmwareUpdate();
@@ -182,6 +185,7 @@ class ExporterSession {
 
     DashStreamReader m_dash_reader;
     DashInfoTracker m_dash_info;
+    DashCertTracker m_dash_cert;
 
     /* update-fw (#125). The link wraps m_serial, so both go before it does. */
     std::unique_ptr<XferLink> m_xfer_link;
