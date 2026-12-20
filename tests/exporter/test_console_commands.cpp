@@ -306,6 +306,15 @@ void test_get_info_round_trips(void) {
     TEST_ASSERT_EQUAL_UINT8(0, out.arg_len);
 }
 
+void test_get_cert_round_trips(void) {
+    const PendingCommand cmd = MakeGetCert();
+    TEST_ASSERT_EQUAL(SYS_CMD_GET_CERT, cmd.cmd);
+    TEST_ASSERT_EQUAL_STRING("GET_CERT", DescribeCommand(cmd).c_str());
+    telemetry_command_t out = send_to_dash(cmd, 24);
+    TEST_ASSERT_EQUAL_UINT8(SYS_CMD_GET_CERT, out.command);
+    TEST_ASSERT_EQUAL_UINT8(0, out.arg_len);
+}
+
 /* Scenario S7 from the host side: "skin dark" then "page 1" typed back to
  * back get consecutive seqs and reach the dash in order. */
 void test_skin_then_page_arrive_in_order(void) {
@@ -387,6 +396,7 @@ int main(void) {
     RUN_TEST(test_reboot_round_trips);
     RUN_TEST(test_skin_then_page_arrive_in_order);
     RUN_TEST(test_get_info_round_trips);
+    RUN_TEST(test_get_cert_round_trips);
     RUN_TEST(test_update_fw_takes_the_image_path);
     RUN_TEST(test_update_fw_keeps_a_path_with_spaces);
     RUN_TEST(test_update_fw_without_a_path_is_an_error);

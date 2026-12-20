@@ -69,6 +69,7 @@ PendingCommand MakeDebugOverlay(OverlayMode mode) {
 
 PendingCommand MakeReboot() { return Make(SYS_CMD_REBOOT); }
 PendingCommand MakeGetInfo() { return Make(SYS_CMD_GET_INFO); }
+PendingCommand MakeGetCert() { return Make(SYS_CMD_GET_CERT); }
 
 ConsoleLine ParseConsoleLine(std::string_view line) {
     line = Trim(line);
@@ -197,6 +198,8 @@ std::string DescribeCommand(const PendingCommand& command) {
             return "REBOOT";
         case SYS_CMD_GET_INFO:
             return "GET_INFO";
+        case SYS_CMD_GET_CERT:
+            return "GET_CERT";
         default:
             return "command " + std::to_string(static_cast<int>(command.cmd));
     }

@@ -58,6 +58,7 @@ PendingCommand MakeSetBacklight(uint8_t percent);  // 0..100; the dash only does
 PendingCommand MakeDebugOverlay(OverlayMode mode);
 PendingCommand MakeReboot();
 PendingCommand MakeGetInfo();  // the dash answers with DEVICE_INFO (#122); sent by the session on every port open
+PendingCommand MakeGetCert();  // the dash answers with DEVICE_CERT (#181); sent by the session
 
 enum class ConsoleLineKind {
     kEmpty,           // blank line, nothing to do
