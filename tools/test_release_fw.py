@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Tests for tools/release_fw.py (#126): no network, no AWS, no ESP-IDF.
+"""Tests for tools/release_fw.py (#126, #213): no network, no GitHub, no ESP-IDF.
 
     python3 -m unittest discover -s tools -p 'test_*.py' -v
 
-git, idf.py, espsecure.py and the bucket are fakes; the repository is a
+git, idf.py, espsecure.py, GitHub's releases and the anonymous downloads are fakes; the repository is a
 temporary directory with the real telemetry_protocol.h.
 """
 
@@ -39,28 +39,57 @@ def make_image(version, layout=2, size=8192):
     return bytes(img)
 
 
-class FakeBucket:
-    def __init__(self, name="deltasim-production-releases-123456789012"):
-        self.name = name
-        self.objects = {}
-        self.puts = []  # keys, in upload order
-        self.mangle = None  # a key whose stored bytes differ from what was sent
+class FakeReleases:
+    """GitHub's releases of the repo, and what an anonymous GET of their files answers."""
 
-    def get(self, key):
-        return self.objects.get(key)
+    def __init__(self):
+        self.repo = rf.GITHUB_REPO
+        self.private = False
+        self.releases = {}  # tag -> {"isDraft", "isPrerelease", "files": {name: bytes}}
+        self.latest = None  # the tag latest points at
+        self.created = []  # (tag, [file names], prerelease), in order
+        self.mangle = None  # a file name whose stored bytes differ from what was sent
 
-    def exists(self, key):
-        return key in self.objects
+    def is_private(self):
+        return self.private
 
-    def put(self, key, path, content_type, create_only=False):
-        if create_only and key in self.objects:
-            raise rf.ReleaseError(f"{key} already exists")
-        data = Path(path).read_bytes()
-        self.objects[key] = data + b"x" if key == self.mangle else data
-        self.puts.append(key)
+    def release(self, tag):
+        r = self.releases.get(tag)
+        return None if r is None else {"tagName": tag, "isDraft": r["isDraft"], "isPrerelease": r["isPrerelease"]}
 
-    def anonymous_url(self, key):
-        return f"https://{self.name}.s3.us-east-1.amazonaws.com/{key}"
+    def latest_tag(self):
+        return self.latest
+
+    def create(self, tag, files, prerelease):
+        stored = {}
+        for f in files:
+            data = Path(f).read_bytes()
+            stored[Path(f).name] = data + b"x" if Path(f).name == self.mangle else data
+        self.releases[tag] = {"isDraft": False, "isPrerelease": prerelease, "files": stored}
+        if not prerelease:
+            self.latest = tag
+        self.created.append((tag, [Path(f).name for f in files], prerelease))
+
+    def add(self, version, prerelease=False, draft=False):
+        tag = rf.release_tag_of(version)
+        self.releases[tag] = {"isDraft": draft, "isPrerelease": prerelease, "files": {"fw.bin": make_image(version)}}
+        if not prerelease and not draft:
+            self.latest = tag
+
+    def anonymous_get(self, url):
+        if self.private:
+            return 404, b""
+        base = rf.RELEASES_URL
+        if url.startswith(base + "latest/download/"):
+            if self.latest is None:
+                return 404, b""
+            tag, name = self.latest, url[len(base + "latest/download/") :]
+        elif url.startswith(base + "download/"):
+            tag, name = url[len(base + "download/") :].split("/", 1)
+        else:
+            return 404, b""
+        files = self.releases.get(tag, {}).get("files", {})
+        return (200, files[name]) if name in files else (404, b"")
 
 
 class FakeEnv(rf.Env):
@@ -77,9 +106,9 @@ class FakeEnv(rf.Env):
         self.asked = False
         self.shown = None
         self.vars = {}
-        self.tools = {"idf.py", "espsecure.py"}
-        self.buckets = {False: FakeBucket(), True: FakeBucket("deltasim-preview-releases-123456789012")}
-        self.anon_status = 403
+        self.tools = {"idf.py", "espsecure.py", "gh"}
+        self.gh = FakeReleases()
+        self.gets = []  # anonymous GETs, in order
         self.output = []
 
     def run(self, cmd, stream=False):
@@ -127,11 +156,12 @@ class FakeEnv(rf.Env):
     def now(self):
         return RELEASED
 
-    def bucket(self, preview, profile, name):
-        return self.buckets[preview]
+    def releases(self):
+        return self.gh
 
-    def anonymous_status(self, url):
-        return self.anon_status
+    def anonymous_get(self, url):
+        self.gets.append(url)
+        return self.gh.anonymous_get(url)
 
     # ── what the tests look at ──
     def ran(self, *prefix):
@@ -203,10 +233,19 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(m["version"], "1.4.0")
         self.assertEqual(m["protocol"], {"major": 1, "minor": 1})
         self.assertEqual(m["layout"], 2)
-        self.assertEqual(m["path"], "firmware/1.4.0/fw.bin")
+        self.assertEqual(m["path"], "fw-v1.4.0/fw.bin")
         self.assertEqual(m["sha256"], hashlib.sha256(data).hexdigest())
         self.assertEqual(m["size"], 716864)
         self.assertEqual(m["released"], "2026-12-06T12:00:00Z")
+
+    def test_urls_are_the_exporters(self):
+        # telemetry_exporter/app/update/firmware_manifest.h: kDefaultUpdateBaseUrl, ManifestUrl(), FirmwareUrl().
+        self.assertEqual(rf.RELEASES_URL, "https://github.com/emaforlin/simracing_dash/releases/")
+        self.assertEqual(rf.manifest_url(), "https://github.com/emaforlin/simracing_dash/releases/latest/download/stable.json")
+        self.assertEqual(
+            rf.download_url(rf.firmware_key("1.4.0")),
+            "https://github.com/emaforlin/simracing_dash/releases/download/fw-v1.4.0/fw.bin",
+        )
 
     def test_released_is_utc(self):
         local = datetime.datetime(2026, 12, 6, 9, 0, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=-3)))
@@ -326,75 +365,109 @@ class PublishTests(RepoTestCase):
         self.build()
         self.env.commands.clear()
         self.env.output.clear()
-        self.prod = self.env.buckets[False]
+        self.gh = self.env.gh
 
     def publish(self, **kw):
         return rf.publish(self.env, **kw)
 
-    def publish_manifest(self, bucket, version):
-        bucket.objects[rf.MANIFEST_KEY] = json.dumps({"product": "firmware", "version": version}).encode()
-        bucket.objects[rf.firmware_key(version)] = make_image(version)
-
-    def assertNothingUploaded(self):
-        self.assertEqual(self.prod.puts, [])
-        self.assertEqual(self.env.buckets[True].puts, [])
+    def assertNothingPublished(self):
+        self.assertEqual(self.gh.created, [])
         self.assertFalse(self.env.ran("git", "push"))
 
-    def test_uploads_fw_bin_before_stable_json(self):
-        self.publish_manifest(self.prod, "1.3.2")
+    def test_creates_a_release_with_fw_bin_and_stable_json(self):
+        self.gh.add("1.3.2")
         self.publish()
-        self.assertEqual(self.prod.puts, ["firmware/1.4.0/fw.bin", "firmware/stable.json"])
-        self.assertEqual(self.prod.objects["firmware/1.4.0/fw.bin"], self.p.fw_bin.read_bytes())
-        self.assertEqual(self.prod.objects["firmware/stable.json"], self.p.manifest.read_bytes())
+        self.assertEqual(self.gh.created, [("fw-v1.4.0", ["fw.bin", "stable.json"], False)])
+        files = self.gh.releases["fw-v1.4.0"]["files"]
+        self.assertEqual(files["fw.bin"], self.p.fw_bin.read_bytes())
+        self.assertEqual(files["stable.json"], self.p.manifest.read_bytes())
+        self.assertEqual(self.gh.latest, "fw-v1.4.0")
 
-    def test_pushes_the_tag_before_uploading(self):
+    def test_the_manifest_names_the_releases_own_fw_bin(self):
+        self.publish()
+        m = json.loads(self.gh.releases["fw-v1.4.0"]["files"]["stable.json"])
+        self.assertEqual(m["path"], "fw-v1.4.0/fw.bin")
+
+    def test_pushes_the_tag_before_creating_the_release(self):
         pushed_before = []
-        put = self.prod.put
+        create = self.gh.create
 
-        def put_and_note(*a, **kw):
+        def create_and_note(*a, **kw):
             pushed_before.append(bool(self.env.ran("git", "push")))
-            put(*a, **kw)
+            create(*a, **kw)
 
-        self.prod.put = put_and_note
+        self.gh.create = create_and_note
         self.publish()
         self.assertEqual(self.env.ran("git", "push"), [["git", "push", "origin", "refs/tags/fw-v1.4.0"]])
-        self.assertEqual(pushed_before, [True, True])
+        self.assertEqual(pushed_before, [True])
+
+    def test_reads_both_files_back_where_the_exporter_does(self):
+        self.publish()
+        self.assertEqual(
+            self.env.gets,
+            [
+                rf.RELEASES_URL + "download/fw-v1.4.0/fw.bin",
+                rf.RELEASES_URL + "download/fw-v1.4.0/stable.json",
+                rf.RELEASES_URL + "latest/download/stable.json",
+            ],
+        )
 
     def test_first_release_has_nothing_published(self):
         self.publish()
-        self.assertIn("published  none", self.env.shown)
+        self.assertIn("latest     none", self.env.shown)
 
     def test_shows_both_versions_before_asking(self):
-        self.publish_manifest(self.prod, "1.3.2")
+        self.gh.add("1.3.2")
         self.publish()
-        self.assertIn("published  1.3.2", self.env.shown)
+        self.assertIn("latest     1.3.2", self.env.shown)
         self.assertIn("new        1.4.0", self.env.shown)
+        self.assertIn("becomes latest", self.env.shown)
 
-    def test_uploads_nothing_without_a_typed_yes(self):
+    def test_publishes_nothing_without_a_typed_yes(self):
         for answer in ("", "y", "YES", "no", "yes please"):
             self.env.answer = answer
-            self.assertRefused(self.publish, "nothing uploaded")
-            self.assertNothingUploaded()
+            self.assertRefused(self.publish, "nothing published")
+            self.assertNothingPublished()
 
-    def test_refuses_an_already_published_version(self):
-        self.publish_manifest(self.prod, "1.4.0")
-        self.assertRefused(self.publish, "1.4.0 is already published")
+    def test_refuses_a_private_repo(self):
+        self.gh.private = True
+        self.assertRefused(self.publish, "is private", "Make it public first")
         self.assertFalse(self.env.asked)
-        self.assertNothingUploaded()
+        self.assertNothingPublished()
 
-    def test_refuses_a_version_not_higher_than_the_published_one(self):
-        for published in ("1.4.1", "1.10.0", "2.0.0"):
-            self.publish_manifest(self.prod, published)
-            self.assertRefused(self.publish, f"not higher than the published {published}")
+    def test_refuses_an_already_released_version(self):
+        for kw, kind in (({}, "a release"), ({"prerelease": True}, "a pre-release"), ({"draft": True}, "a draft")):
+            self.gh.releases.clear()
+            self.gh.latest = None
+            self.gh.add("1.4.0", **kw)
+            self.assertRefused(self.publish, f"fw-v1.4.0 is already {kind}", "never replaced")
             self.assertFalse(self.env.asked)
-            self.assertNothingUploaded()
+            self.assertNothingPublished()
+
+    def test_refuses_a_version_not_higher_than_the_latest_release(self):
+        for latest in ("1.4.1", "1.10.0", "2.0.0"):
+            self.gh.add(latest)
+            self.assertRefused(self.publish, f"not higher than the latest release {latest}")
+            self.assertFalse(self.env.asked)
+            self.assertNothingPublished()
+
+    def test_a_higher_pre_release_does_not_block_a_release(self):
+        self.gh.add("1.3.2")
+        self.gh.add("1.5.0", prerelease=True)
+        self.publish()
+        self.assertEqual(self.gh.latest, "fw-v1.4.0")
+
+    def test_refuses_a_latest_release_that_is_not_firmware(self):
+        self.gh.latest = "companion-v0.1.0"
+        self.assertRefused(self.publish, "not a firmware release")
+        self.assertNothingPublished()
 
     def test_refuses_a_fw_bin_that_does_not_match_stable_json(self):
         data = bytearray(self.p.fw_bin.read_bytes())
         data[-1] ^= 0xFF
         self.p.fw_bin.write_bytes(bytes(data))
         self.assertRefused(self.publish, "does not match stable.json", "sha256")
-        self.assertNothingUploaded()
+        self.assertNothingPublished()
 
     def test_refuses_a_fw_bin_of_another_size_or_version(self):
         self.p.fw_bin.write_bytes(make_image("1.4.0", size=4096))
@@ -404,51 +477,56 @@ class PublishTests(RepoTestCase):
         m.update(sha256=hashlib.sha256(self.p.fw_bin.read_bytes()).hexdigest())
         self.p.manifest.write_text(json.dumps(m))
         self.assertRefused(self.publish, "does not match stable.json", "version 1.4.1")
-        self.assertNothingUploaded()
+        self.assertNothingPublished()
+
+    def test_refuses_a_manifest_with_the_old_bucket_path(self):
+        m = json.loads(self.p.manifest.read_text())
+        m["path"] = "firmware/1.4.0/fw.bin"
+        self.p.manifest.write_text(json.dumps(m))
+        self.assertRefused(self.publish, "'firmware/1.4.0/fw.bin'", "'fw-v1.4.0/fw.bin'")
+        self.assertNothingPublished()
 
     def test_checks_the_signature_again(self):
         self.env.signed = False
         self.assertRefused(self.publish, "not signed with the release key")
-        self.assertNothingUploaded()
+        self.assertNothingPublished()
 
     def test_refuses_without_a_build(self):
         self.p.manifest.unlink()
         self.assertRefused(self.publish, "run tools/release_fw.py build first")
-        self.assertNothingUploaded()
+        self.assertNothingPublished()
 
     def test_refuses_without_the_local_tag(self):
         self.env.local_tags = set()
         self.assertRefused(self.publish, "no local tag fw-v1.4.0")
-        self.assertNothingUploaded()
+        self.assertNothingPublished()
 
-    def test_fw_bin_is_never_overwritten(self):
-        # A fw.bin with other bytes at this version, named by no manifest.
-        self.prod.objects["firmware/1.4.0/fw.bin"] = make_image("1.4.0", size=4096)
-        self.assertRefused(self.publish, "already exists with other bytes")
-        self.assertNothingUploaded()
-
-    def test_finishes_a_publish_that_stopped_before_stable_json(self):
-        self.publish_manifest(self.prod, "1.3.2")
-        self.prod.objects["firmware/1.4.0/fw.bin"] = self.p.fw_bin.read_bytes()
-        self.publish()
-        self.assertEqual(self.prod.puts, ["firmware/stable.json"])
-        self.assertIn("only stable.json goes up", self.env.shown)
+    def test_refuses_without_gh(self):
+        self.env.tools = {"idf.py", "espsecure.py"}
+        self.assertRefused(self.publish, "gh not found", "gh auth login")
+        self.assertNothingPublished()
 
     def test_fails_when_a_file_reads_back_different(self):
-        for key in ("firmware/1.4.0/fw.bin", "firmware/stable.json"):
-            self.prod.objects.clear()
-            self.prod.mangle = key
-            self.assertRefused(self.publish, key, "differs from the local file")
+        for name in ("fw.bin", "stable.json"):
+            self.gh.releases.clear()
+            self.gh.latest = None
+            self.gh.mangle = name
+            self.assertRefused(self.publish, f"fw-v1.4.0/{name}", "differs from the local file")
 
-    def test_fails_when_the_bucket_serves_fw_bin_to_anyone(self):
-        self.env.anon_status = 200
-        self.assertRefused(self.publish, "got 200, not 403")
+    def test_fails_when_a_file_is_not_served_to_anyone(self):
+        get = self.gh.anonymous_get
+        self.gh.anonymous_get = lambda url: (404, b"") if url.endswith("fw.bin") else get(url)
+        self.assertRefused(self.publish, "download/fw-v1.4.0/fw.bin", "got 404, not 200")
 
-    def test_preview_uploads_to_the_preview_bucket_and_pushes_no_tag(self):
+    def test_preview_is_a_pre_release_that_latest_never_points_at(self):
+        self.gh.add("1.3.2")
         self.publish(preview=True)
-        self.assertEqual(self.env.buckets[True].puts, ["firmware/1.4.0/fw.bin", "firmware/stable.json"])
-        self.assertEqual(self.prod.puts, [])
-        self.assertFalse(self.env.ran("git", "push"))
+        self.assertEqual(self.gh.created, [("fw-v1.4.0", ["fw.bin", "stable.json"], True)])
+        self.assertEqual(self.gh.latest, "fw-v1.3.2")
+        self.assertIn("a pre-release: latest stays at 1.3.2", self.env.shown)
+        self.assertNotIn(rf.manifest_url(), self.env.gets)
+        # A pre-release needs its tag on GitHub too.
+        self.assertEqual(self.env.ran("git", "push"), [["git", "push", "origin", "refs/tags/fw-v1.4.0"]])
 
     def test_main_exits_1_on_a_refusal(self):
         self.env.answer = "no"
@@ -458,55 +536,83 @@ class PublishTests(RepoTestCase):
         self.env.answer = "yes"
         self.assertEqual(rf.main(["publish"], env=self.env), 0)
 
+    def test_main_has_no_aws_options(self):
+        for argv in (["publish", "--bucket", "b"], ["publish", "--profile", "p"]):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                rf.main(argv, env=self.env)
 
-# ── The AWS CLI ────────────────────────────────────────────────────────────
+
+# ── GitHub's CLI ───────────────────────────────────────────────────────────
 
 
-class S3BucketTests(unittest.TestCase):
-    def bucket(self, rc=0, stderr="", body=b""):
+class GitHubReleasesTests(unittest.TestCase):
+    def releases(self, rc=0, stdout="", stderr=""):
         self.calls = []
 
         def run(cmd, stream=False):
             self.calls.append(cmd)
-            if cmd[2] == "get-object" and rc == 0:
-                Path(cmd[cmd.index("--key") + 2]).write_bytes(body)
-            return subprocess.CompletedProcess(cmd, rc, "", stderr)
+            return subprocess.CompletedProcess(cmd, rc, stdout, stderr)
 
-        return rf.S3Bucket("deltasim-production-releases-1", "deltasim", run)
+        return rf.GitHubReleases("emaforlin/simracing_dash", run)
 
-    def test_every_call_names_the_profile_and_region(self):
-        b = self.bucket(body=b"{}")
-        b.get("firmware/stable.json")
-        b.exists("firmware/stable.json")
-        b.put("firmware/stable.json", "stable.json", "application/json")
-        for cmd in self.calls:
-            self.assertEqual(cmd[:2], ["aws", "s3api"])
-            self.assertEqual(cmd[-4:], ["--profile", "deltasim", "--region", "us-east-1"])
-            self.assertIn("deltasim-production-releases-1", cmd)
+    def create(self, prerelease):
+        self.releases().create("fw-v1.4.0", ["fw/build-release/fw.bin", "fw/build-release/stable.json"], prerelease)
+        (cmd,) = self.calls
+        return cmd
 
-    def test_get(self):
-        self.assertEqual(self.bucket(body=b"abc").get("k"), b"abc")
-        self.assertIsNone(self.bucket(255, "An error occurred (NoSuchKey) when calling the GetObject operation").get("k"))
-        with self.assertRaises(rf.ReleaseError):
-            self.bucket(255, "An error occurred (AccessDenied) when calling the GetObject operation").get("k")
+    def test_create_attaches_both_files_to_the_pushed_tag(self):
+        cmd = self.create(prerelease=False)
+        self.assertEqual(
+            cmd[:6], ["gh", "release", "create", "fw-v1.4.0", "fw/build-release/fw.bin", "fw/build-release/stable.json"]
+        )
+        self.assertEqual(cmd[cmd.index("--repo") + 1], "emaforlin/simracing_dash")
+        self.assertIn("--verify-tag", cmd)  # gh never makes the tag from the default branch
+        self.assertEqual(cmd[cmd.index("--title") + 1], "Firmware 1.4.0")
+        self.assertIn("--notes", cmd)
 
-    def test_exists(self):
-        self.assertTrue(self.bucket().exists("k"))
-        self.assertFalse(self.bucket(255, "An error occurred (404) when calling the HeadObject operation: Not Found").exists("k"))
-        with self.assertRaises(rf.ReleaseError):
-            self.bucket(255, "An error occurred (403) when calling the HeadObject operation: Forbidden").exists("k")
+    def test_create_a_release_without_prerelease(self):
+        cmd = self.create(prerelease=False)
+        self.assertNotIn("--prerelease", cmd)
+        self.assertIn("--latest", cmd)
 
-    def test_fw_bin_is_a_conditional_write(self):
-        b = self.bucket()
-        b.put("firmware/1.4.0/fw.bin", "fw.bin", "application/octet-stream", create_only=True)
-        self.assertEqual(self.calls[0][self.calls[0].index("--if-none-match") + 1], "*")
-        b.put("firmware/stable.json", "stable.json", "application/json")
-        self.assertNotIn("--if-none-match", self.calls[1])
+    def test_create_a_preview_with_prerelease(self):
+        cmd = self.create(prerelease=True)
+        self.assertIn("--prerelease", cmd)
+        self.assertNotIn("--latest", cmd)
+        self.assertEqual(cmd[cmd.index("--title") + 1], "Firmware 1.4.0 (preview)")
+
+    def test_a_failed_create_is_a_refusal(self):
+        b = self.releases(1, stderr="HTTP 422: Validation Failed")
         with self.assertRaises(rf.ReleaseError) as cm:
-            self.bucket(255, "An error occurred (PreconditionFailed) when calling the PutObject operation").put(
-                "k", "f", "application/octet-stream", create_only=True
-            )
-        self.assertIn("never overwritten", str(cm.exception))
+            b.create("fw-v1.4.0", ["fw.bin"], False)
+        self.assertIn("422", str(cm.exception))
+        self.assertIn("draft", str(cm.exception))
+
+    def test_private(self):
+        self.assertTrue(self.releases(stdout="true\n").is_private())
+        self.assertFalse(self.releases(stdout="false\n").is_private())
+        self.assertEqual(self.calls[0], ["gh", "api", "repos/emaforlin/simracing_dash", "--jq", ".private"])
+        with self.assertRaises(rf.ReleaseError):
+            self.releases(1, stderr="gh: Not Found (HTTP 404)").is_private()
+
+    def test_release(self):
+        found = self.releases(stdout='{"tagName": "fw-v1.4.0", "isDraft": false, "isPrerelease": true}')
+        self.assertEqual(found.release("fw-v1.4.0")["isPrerelease"], True)
+        self.assertIsNone(self.releases(1, stderr="release not found").release("fw-v1.4.0"))
+        with self.assertRaises(rf.ReleaseError):
+            self.releases(1, stderr="HTTP 401: Bad credentials").release("fw-v1.4.0")
+
+    def test_latest_tag(self):
+        self.assertEqual(self.releases(stdout="fw-v1.3.2\n").latest_tag(), "fw-v1.3.2")
+        self.assertEqual(self.calls[0][:3], ["gh", "api", "repos/emaforlin/simracing_dash/releases/latest"])
+        self.assertIsNone(self.releases(1, stderr="gh: Not Found (HTTP 404)").latest_tag())
+        with self.assertRaises(rf.ReleaseError):
+            self.releases(1, stderr="HTTP 401: Bad credentials").latest_tag()
+
+    def test_no_aws(self):
+        text = (rf.REPO / "tools" / "release_fw.py").read_text()
+        self.assertNotIn('"aws"', text)
+        self.assertNotIn("s3api", text)
 
 
 if __name__ == "__main__":

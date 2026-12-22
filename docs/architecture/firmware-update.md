@@ -424,7 +424,7 @@ nothing has to close the COM port first.
 - **The checks run before ENTER_UPDATE**, so a wrong file never darkens the dash. The dash
   still checks the header and the signature at END.
 - **The GUI offers the published firmware** and checks the download against
-  `firmware/stable.json` (size, sha256, version) before calling `UpdateFirmwareImage()`
+  `stable.json` (size, sha256, version) before calling `UpdateFirmwareImage()`
   (#128; [the exporter's README](../../telemetry_exporter/README.md#firmware-updates-from-the-gui)).
 - **The dash's layout** comes from the last DEVICE_INFO since the port opened. Without one,
   `update-fw` sends GET_INFO, says so and does not start.

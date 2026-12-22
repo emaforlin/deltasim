@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Build, sign and publish a firmware release from this machine (#126).
+"""Build, sign and publish a firmware release from this machine (#126, #213).
 
     git tag fw-v1.4.0
     tools/release_fw.py build --key <release key>     # fw/build-release/fw.bin and stable.json
     tools/xfer_send.py --port /dev/ttyUSB0 fw/build-release/fw.bin   # try it on your dash
-    tools/release_fw.py publish [--preview]           # uploads those two files
+    tools/release_fw.py publish [--preview]           # a GitHub Release with those two files
 
 Run it with ESP-IDF's export.sh sourced. Building and publishing are separate
 steps, so the bytes tried on a dash are the bytes users get. How to set up the
-release key and the AWS profile, and what to do about a bad release:
+release key and GitHub's CLI, and what to do about a bad release:
 docs/guides/publishing-firmware.md.
 
 build refuses a dirty tree, a HEAD without a fw-v<major>.<minor>.<patch> tag and
@@ -18,13 +18,15 @@ checks the image's version against the tag and its signature against
 fw/release_key.pub.pem, and writes the manifest next to it.
 
 publish rebuilds nothing. It checks fw.bin against stable.json and the release
-key again, refuses a version that is already uploaded or not higher than the
-published one, and asks for a typed `yes`. Then it pushes the tag, uploads
-fw.bin and, last, stable.json, so the manifest never names a missing file, and
-reads both back. --preview uploads to the preview bucket and pushes no tag.
+key again, refuses a private repo, a version that is already released and one
+not higher than the latest release, and asks for a typed `yes`. Then it pushes
+the tag, creates the GitHub Release fw-v<version> of emaforlin/simracing_dash
+with fw.bin and stable.json attached (gh release create), and downloads both
+back with no login, from the addresses the exporter uses. --preview makes it a
+pre-release, which `latest` never points at.
 
-Python standard library only. tools/test_release_fw.py tests it without the
-network, AWS or ESP-IDF.
+Python standard library and GitHub's CLI (gh), signed in. tools/test_release_fw.py
+tests it without the network, GitHub or ESP-IDF.
 """
 
 import argparse
@@ -37,7 +39,6 @@ import shutil
 import struct
 import subprocess
 import sys
-import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -55,10 +56,12 @@ APP_DESC_VERSION_OFFSET = APP_DESC_OFFSET + 16
 IMAGE_DESC_OFFSET = 288  # libs/protocol/telemetry_protocol.h TELEM_IMAGE_DESC_OFFSET
 IMAGE_DESC_MAGIC = 0x48534144  # TELEM_IMAGE_DESC_MAGIC
 
-# ── The bucket (e22labs/deltasim-web infra/modules/environment/data.tf) ──
-REGION = "us-east-1"
-DEFAULT_PROFILE = "deltasim"  # deltasim-web infra/README.md, "First setup"
-MANIFEST_KEY = "firmware/stable.json"
+# ── Where releases go: what the exporter reads (telemetry_exporter/app/update/firmware_manifest.h) ──
+GITHUB_REPO = "emaforlin/simracing_dash"
+RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/"
+MANIFEST_NAME = "stable.json"
+FW_NAME = "fw.bin"
+GH = "gh"
 
 KEY_ENV = "DELTASIM_RELEASE_KEY"
 ESPSECURE = "espsecure.py"
@@ -130,12 +133,26 @@ def read_protocol(header_text):
     return tuple(values)
 
 
+def release_tag_of(version):
+    return f"fw-v{version}"
+
+
 def firmware_key(version):
-    return f"firmware/{version}/fw.bin"
+    """The image's path in stable.json, under <releases>/download/."""
+    return f"{release_tag_of(version)}/{FW_NAME}"
+
+
+def manifest_url(base=RELEASES_URL):
+    """The latest release's manifest, as the exporter asks for it."""
+    return f"{base}latest/download/{MANIFEST_NAME}"
+
+
+def download_url(path, base=RELEASES_URL):
+    return f"{base}download/{path}"
 
 
 def make_manifest(data, version, protocol, layout, released):
-    """firmware/stable.json, in the field order of the issue."""
+    """stable.json, in the field order of #126."""
     return {
         "product": "firmware",
         "version": version,
@@ -178,50 +195,60 @@ def check_manifest_matches(manifest, data):
 # ── What the steps touch outside Python ────────────────────────────────────
 
 
-class S3Bucket:
-    """The releases bucket, through the AWS CLI and the owner's own profile."""
+class GitHubReleases:
+    """The repo's releases, through GitHub's CLI and the owner's own login."""
 
-    def __init__(self, name, profile, run):
-        self.name = name
-        self.profile = profile
+    def __init__(self, repo, run):
+        self.repo = repo
         self.run = run
 
-    def _s3api(self, op, *args):
-        cmd = ["aws", "s3api", op, "--bucket", self.name, *args, "--profile", self.profile, "--region", REGION]
-        return self.run(cmd)
+    def _gh(self, *args):
+        return self.run([GH, *args])
 
-    def get(self, key):
-        """The object's bytes, or None if there is none."""
-        with tempfile.TemporaryDirectory() as tmp:
-            dest = Path(tmp) / "object"
-            r = self._s3api("get-object", "--key", key, str(dest))
-            if r.returncode != 0:
-                if "NoSuchKey" in r.stderr:
-                    return None
-                raise ReleaseError(f"cannot read s3://{self.name}/{key}: {r.stderr.strip()}")
-            return dest.read_bytes()
-
-    def exists(self, key):
-        r = self._s3api("head-object", "--key", key)
-        if r.returncode == 0:
-            return True
-        if "(404)" in r.stderr or "Not Found" in r.stderr:
-            return False
-        raise ReleaseError(f"cannot check s3://{self.name}/{key}: {r.stderr.strip()}")
-
-    def put(self, key, path, content_type, create_only=False):
-        """create_only: S3 refuses the write if the key exists (a conditional write)."""
-        args = ["--key", key, "--body", str(path), "--content-type", content_type]
-        if create_only:
-            args += ["--if-none-match", "*"]
-        r = self._s3api("put-object", *args)
+    def is_private(self):
+        r = self._gh("api", f"repos/{self.repo}", "--jq", ".private")
         if r.returncode != 0:
-            if "PreconditionFailed" in r.stderr:
-                raise ReleaseError(f"s3://{self.name}/{key} already exists: published files are never overwritten")
-            raise ReleaseError(f"cannot upload s3://{self.name}/{key}: {r.stderr.strip()}")
+            raise ReleaseError(f"cannot read {self.repo} with gh (run gh auth login): {r.stderr.strip()}")
+        return r.stdout.strip() != "false"
 
-    def anonymous_url(self, key):
-        return f"https://{self.name}.s3.{REGION}.amazonaws.com/{key}"
+    def release(self, tag):
+        """{'isDraft': …, 'isPrerelease': …} for the release with this tag, or None if there is none."""
+        r = self._gh("release", "view", tag, "--repo", self.repo, "--json", "tagName,isDraft,isPrerelease")
+        if r.returncode != 0:
+            if "release not found" in r.stderr:
+                return None
+            raise ReleaseError(f"cannot read the release {tag} of {self.repo}: {r.stderr.strip()}")
+        try:
+            return json.loads(r.stdout)
+        except ValueError:
+            raise ReleaseError(f"gh release view {tag} did not answer JSON: {r.stdout.strip()!r}") from None
+
+    def latest_tag(self):
+        """The tag of the release that `latest` points at, or None if there is none."""
+        r = self._gh("api", f"repos/{self.repo}/releases/latest", "--jq", ".tag_name")
+        if r.returncode != 0:
+            if "Not Found" in r.stderr or "(HTTP 404)" in r.stderr:
+                return None
+            raise ReleaseError(f"cannot read the latest release of {self.repo}: {r.stderr.strip()}")
+        return r.stdout.strip() or None
+
+    def create(self, tag, files, prerelease):
+        """The release, from the tag already pushed (--verify-tag): gh never makes a tag of its own."""
+        version = tag_version(tag)
+        cmd = [
+            "release", "create", tag, *(str(f) for f in files),
+            "--repo", self.repo,
+            "--verify-tag",
+            "--title", f"Firmware {version}{' (preview)' if prerelease else ''}",
+            "--notes", f"Firmware {version}, published with tools/release_fw.py.",
+        ]
+        cmd += ["--prerelease"] if prerelease else ["--latest"]
+        r = self._gh(*cmd)
+        if r.returncode != 0:
+            raise ReleaseError(
+                f"gh release create {tag} failed: {r.stderr.strip()}. If it left a draft release, delete it on "
+                f"GitHub and publish again"
+            )
 
 
 class Env:
@@ -254,21 +281,16 @@ class Env:
     def now(self):
         return datetime.datetime.now(datetime.timezone.utc)
 
-    def bucket(self, preview, profile, name):
-        if name is None:
-            r = self.run(["aws", "sts", "get-caller-identity", "--query", "Account", "--output", "text", "--profile", profile])
-            if r.returncode != 0:
-                raise ReleaseError(f"AWS profile {profile!r} has no session: {r.stderr.strip()}")
-            name = f"deltasim-{'preview' if preview else 'production'}-releases-{r.stdout.strip()}"
-        return S3Bucket(name, profile, self.run)
+    def releases(self):
+        return GitHubReleases(GITHUB_REPO, self.run)
 
-    def anonymous_status(self, url):
-        """The HTTP status of a GET with no credentials."""
+    def anonymous_get(self, url):
+        """(status, body) of a GET with no credentials, following GitHub's redirect to its asset host."""
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, method="GET"), timeout=15) as resp:
-                return resp.status
+            with urllib.request.urlopen(urllib.request.Request(url, method="GET"), timeout=60) as resp:
+                return resp.status, resp.read()
         except urllib.error.HTTPError as e:
-            return e.code
+            return e.code, b""
         except urllib.error.URLError as e:
             raise ReleaseError(f"cannot reach {url}: {e.reason}") from None
 
@@ -381,7 +403,7 @@ def build(env, key=None):
 # ── publish ────────────────────────────────────────────────────────────────
 
 
-def publish(env, preview=False, profile=DEFAULT_PROFILE, bucket_name=None):
+def publish(env, preview=False):
     p = env.paths
     if not p.fw_bin.is_file() or not p.manifest.is_file():
         raise ReleaseError(f"no {p.out.relative_to(p.repo)}/fw.bin and stable.json: run tools/release_fw.py build first")
@@ -394,60 +416,55 @@ def publish(env, preview=False, profile=DEFAULT_PROFILE, bucket_name=None):
     version = check_manifest_matches(manifest, data)
     require_idf(env)
     verify_signature(env, p.fw_bin)
-    tag = f"fw-v{version}"
+    tag = release_tag_of(version)
     if env.run(["git", "rev-parse", "--quiet", "--verify", f"refs/tags/{tag}"]).returncode != 0:
         raise ReleaseError(f"no local tag {tag}: build and publish from the same clone")
+    if not env.which(GH):
+        raise ReleaseError(f"{GH} not found: install GitHub's CLI and run gh auth login")
 
-    bucket = env.bucket(preview, profile, bucket_name)
-    fw_key = firmware_key(version)
-    published_raw = bucket.get(MANIFEST_KEY)
-    published = None
-    if published_raw is not None:
-        try:
-            published = json.loads(published_raw)["version"]
-        except (ValueError, KeyError, TypeError):
-            raise ReleaseError(f"s3://{bucket.name}/{MANIFEST_KEY} has no version: fix it by hand first") from None
-        if parse_version(published) is None:
-            raise ReleaseError(f"s3://{bucket.name}/{MANIFEST_KEY} has version {published!r}: fix it by hand first")
-    if published == version:
-        raise ReleaseError(f"{version} is already published in s3://{bucket.name}: tag and build a higher version")
-    if published is not None and not is_newer(version, published):
-        raise ReleaseError(f"{version} is not higher than the published {published}")
-    # A fw.bin that no manifest names yet is left by a publish that stopped before
-    # stable.json. The same bytes finish that publish; other bytes are refused, since
-    # published files are never overwritten.
-    resume = bucket.exists(fw_key)
-    if resume and bucket.get(fw_key) != data:
+    releases = env.releases()
+    # The exporter downloads with no login, and a private repo's release files need one.
+    if releases.is_private():
+        raise ReleaseError(f"{releases.repo} is private: exporters could not download the release. Make it public first")
+    existing = releases.release(tag)
+    if existing is not None:
+        kind = "a draft" if existing.get("isDraft") else "a pre-release" if existing.get("isPrerelease") else "a release"
         raise ReleaseError(
-            f"s3://{bucket.name}/{fw_key} already exists with other bytes: tag and build a higher version"
+            f"{tag} is already {kind} of {releases.repo}: published releases are never replaced. "
+            "Tag and build a higher version" + (", or delete the draft on GitHub" if existing.get("isDraft") else "")
         )
+    latest_tag = releases.latest_tag()
+    latest = tag_version(latest_tag) if latest_tag else None
+    if latest_tag and latest is None:
+        raise ReleaseError(f"the latest release of {releases.repo} is {latest_tag!r}, not a firmware release: fix it by hand first")
+    if latest is not None and not is_newer(version, latest):
+        raise ReleaseError(f"{version} is not higher than the latest release {latest}")
 
     summary = [
-        f"bucket     s3://{bucket.name}{' (preview)' if preview else ''}",
-        f"published  {published or 'none'}",
+        f"repo       {releases.repo}",
+        f"latest     {latest or 'none'}",
         f"new        {version}, {manifest['size']} bytes, sha256 {manifest['sha256']}",
-        "tag        not pushed (preview)" if preview else f"tag        {tag} is pushed to origin",
+        f"release    {tag}, " + ("a pre-release: latest stays at " + (latest or "none") if preview else "becomes latest"),
+        f"tag        {tag} is pushed to origin",
     ]
-    if resume:
-        summary.append("fw.bin     already uploaded by a publish that stopped before stable.json; only stable.json goes up")
     env.say("\n".join(summary))
     if env.ask("Type yes to publish: ").strip() != "yes":
-        raise ReleaseError("not confirmed: nothing uploaded")
+        raise ReleaseError("not confirmed: nothing published")
 
+    git(env, "push", "origin", f"refs/tags/{tag}")
+    releases.create(tag, [p.fw_bin, p.manifest], prerelease=preview)
+
+    reads = [(download_url(firmware_key(version)), data), (download_url(f"{tag}/{MANIFEST_NAME}"), manifest_raw)]
     if not preview:
-        git(env, "push", "origin", f"refs/tags/{tag}")
-    if not resume:
-        bucket.put(fw_key, p.fw_bin, "application/octet-stream", create_only=True)
-    bucket.put(MANIFEST_KEY, p.manifest, "application/json")
-
-    for key, local in ((fw_key, data), (MANIFEST_KEY, manifest_raw)):
-        remote = bucket.get(key)
+        reads.append((manifest_url(), manifest_raw))
+    for url, local in reads:
+        status, remote = env.anonymous_get(url)
+        if status != 200:
+            raise ReleaseError(f"an anonymous GET of {url} got {status}, not 200: exporters cannot read it")
         if remote != local:
-            raise ReleaseError(f"s3://{bucket.name}/{key} differs from the local file after the upload")
-    status = env.anonymous_status(bucket.anonymous_url(fw_key))
-    if status != 403:
-        raise ReleaseError(f"an anonymous GET of {fw_key} got {status}, not 403: the bucket is not private")
-    env.say(f"published {version} to s3://{bucket.name}; both files read back equal, anonymous access is refused")
+            raise ReleaseError(f"{url} differs from the local file after the upload")
+    where = "as a pre-release" if preview else "as the latest release"
+    env.say(f"published {version} {where} of {releases.repo}; both files read back equal with no login")
 
 
 # ── Command line ───────────────────────────────────────────────────────────
@@ -458,21 +475,15 @@ def main(argv=None, env=None):
     sub = parser.add_subparsers(dest="command", required=True)
     b = sub.add_parser("build", help="build and sign fw/build-release/fw.bin and write stable.json")
     b.add_argument("--key", help=f"the release signing key (default: ${KEY_ENV})")
-    pub = sub.add_parser("publish", help="upload fw.bin and stable.json to the releases bucket")
-    pub.add_argument("--preview", action="store_true", help="upload to the preview bucket and push no tag")
-    pub.add_argument(
-        "--profile",
-        default=os.environ.get("AWS_PROFILE") or DEFAULT_PROFILE,
-        help=f"AWS CLI profile (default: $AWS_PROFILE, else {DEFAULT_PROFILE})",
-    )
-    pub.add_argument("--bucket", help="bucket name, instead of deltasim-<env>-releases-<account>")
+    pub = sub.add_parser("publish", help="create the GitHub Release fw-v<version> with fw.bin and stable.json")
+    pub.add_argument("--preview", action="store_true", help="a pre-release, which latest never points at")
     args = parser.parse_args(argv)
     env = env or Env()
     try:
         if args.command == "build":
             build(env, key=args.key)
         else:
-            publish(env, preview=args.preview, profile=args.profile, bucket_name=args.bucket)
+            publish(env, preview=args.preview)
     except ReleaseError as e:
         print(f"release_fw.py {args.command}: {e}", file=sys.stderr)
         return 1

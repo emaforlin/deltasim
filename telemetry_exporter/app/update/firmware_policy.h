@@ -22,13 +22,13 @@ struct ProtocolVersion {
 
 inline constexpr ProtocolVersion kExporterProtocol{TELEM_PROTOCOL_MAJOR, TELEM_PROTOCOL_MINOR};
 
-/** @brief The published firmware, as firmware/stable.json describes it. */
+/** @brief The published firmware, as stable.json describes it. */
 struct FirmwareManifest {
     std::string version;  // release X.Y.Z
     uint8_t proto_major = 0;
     uint8_t proto_minor = 0;
     uint8_t layout = 0;
-    std::string path;    // "firmware/<version>/fw.bin"
+    std::string path;    // "fw-v<version>/fw.bin"
     std::string sha256;  // 64 lower-case hex digits
     uint32_t size = 0;
 };
