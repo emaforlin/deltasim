@@ -18,8 +18,6 @@ void tearDown(void) {}
 
 namespace {
 
-constexpr uint8_t kMac[TELEM_DEVINFO_MAC_LEN] = {0xdc, 0xb4, 0xd9, 0x26, 0x90, 0x78};
-
 telemetry_device_info_t Info(const char* version, uint8_t minor = 0) {
     telemetry_device_info_t info{};
     info.proto_major = 1;
@@ -29,8 +27,6 @@ telemetry_device_info_t Info(const char* version, uint8_t minor = 0) {
     info.running_slot = 1;
     info.flags = TELEM_DEVINFO_FLAG_ROLLED_BACK;
     std::strncpy(info.fw_version, version, sizeof(info.fw_version) - 1);
-    info.license_state = TELEM_LICENSE_VALID;
-    std::memcpy(info.mac, kMac, sizeof(info.mac));
     return info;
 }
 
@@ -65,42 +61,15 @@ void test_parse_reads_every_field(void) {
     TEST_ASSERT_EQUAL_UINT8(1, info.running_slot);
     TEST_ASSERT_EQUAL_HEX8(TELEM_DEVINFO_FLAG_ROLLED_BACK, info.flags);
     TEST_ASSERT_EQUAL_STRING("1.4.0", info.fw_version.c_str());
-    TEST_ASSERT_EQUAL_UINT8(TELEM_LICENSE_VALID, info.license_state);
-    TEST_ASSERT_EQUAL_HEX8_ARRAY(kMac, info.mac.data(), info.mac.size());
 }
 
-// The first `len` bytes of a full payload: every old field read, no identity.
-static void CheckNoIdentity(size_t len) {
+void test_parse_a_38_byte_payload(void) {
     const auto bytes = Bytes(Info("1.4.0", 1));
-    const auto parsed = ParseDeviceInfo(bytes.data(), len);
+    TEST_ASSERT_EQUAL_size_t(38, bytes.size());
+    const auto parsed = ParseDeviceInfo(bytes.data(), bytes.size());
     TEST_ASSERT_TRUE(parsed.has_value());
-    TEST_ASSERT_EQUAL_UINT8(1, parsed->proto_major);
     TEST_ASSERT_EQUAL_UINT8(1, parsed->proto_minor);
-    TEST_ASSERT_EQUAL_UINT8(1, parsed->skin_schema);
-    TEST_ASSERT_EQUAL_UINT8(TELEM_DEVINFO_LAYOUT_AB_OTA, parsed->layout);
-    TEST_ASSERT_EQUAL_UINT8(1, parsed->running_slot);
-    TEST_ASSERT_EQUAL_HEX8(TELEM_DEVINFO_FLAG_ROLLED_BACK, parsed->flags);
     TEST_ASSERT_EQUAL_STRING("1.4.0", parsed->fw_version.c_str());
-    TEST_ASSERT_EQUAL_UINT8(TELEM_LICENSE_UNKNOWN, parsed->license_state);
-    const uint8_t no_mac[TELEM_DEVINFO_MAC_LEN] = {0};
-    TEST_ASSERT_EQUAL_HEX8_ARRAY(no_mac, parsed->mac.data(), parsed->mac.size());
-}
-
-void test_parse_a_pre_1_2_payload_reads_the_licence_as_unknown(void) { CheckNoIdentity(TELEM_DEVINFO_MIN_PAYLOAD); }
-
-void test_parse_a_payload_between_layouts_reads_no_identity(void) { CheckNoIdentity(sizeof(telemetry_device_info_t) - 1); }
-
-// What an exporter built before 1.2 reads of a 1.2 payload.
-void test_old_fields_are_the_first_38_bytes(void) {
-    const auto bytes = Bytes(Info("1.4.0", 2));
-    const auto full = ParseDeviceInfo(bytes.data(), bytes.size());
-    const auto prefix = ParseDeviceInfo(bytes.data(), TELEM_DEVINFO_MIN_PAYLOAD);
-    TEST_ASSERT_TRUE(full.has_value());
-    TEST_ASSERT_TRUE(prefix.has_value());
-    DashDeviceInfo old_fields = *full;
-    old_fields.license_state = TELEM_LICENSE_UNKNOWN;
-    old_fields.mac = {};
-    TEST_ASSERT_TRUE(old_fields == *prefix);
 }
 
 void test_parse_ignores_what_a_newer_minor_appends(void) {
@@ -114,7 +83,7 @@ void test_parse_ignores_what_a_newer_minor_appends(void) {
 
 void test_parse_rejects_a_short_payload(void) {
     const auto bytes = Bytes(Info("1.0.0"));
-    TEST_ASSERT_FALSE(ParseDeviceInfo(bytes.data(), TELEM_DEVINFO_MIN_PAYLOAD - 1).has_value());
+    TEST_ASSERT_FALSE(ParseDeviceInfo(bytes.data(), bytes.size() - 1).has_value());
     TEST_ASSERT_FALSE(ParseDeviceInfo(nullptr, 0).has_value());
 }
 
@@ -322,9 +291,7 @@ void test_info_is_the_last_device_info_since_the_port_opened(void) {
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_parse_reads_every_field);
-    RUN_TEST(test_parse_a_pre_1_2_payload_reads_the_licence_as_unknown);
-    RUN_TEST(test_parse_a_payload_between_layouts_reads_no_identity);
-    RUN_TEST(test_old_fields_are_the_first_38_bytes);
+    RUN_TEST(test_parse_a_38_byte_payload);
     RUN_TEST(test_parse_ignores_what_a_newer_minor_appends);
     RUN_TEST(test_parse_rejects_a_short_payload);
     RUN_TEST(test_parse_version_without_terminator_stops_at_32_bytes);

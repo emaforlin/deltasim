@@ -6,9 +6,9 @@
  *
  * Nothing here knows what the object is or where it goes. BEGIN names a kind;
  * fw_update looks it up in the sinks it was given and drives that sink's ops.
- * The firmware registers two sinks: the firmware image over esp_ota_*
- * (fw/main/), and the device certificate (fw_update_cert_sink.h) into NVS. A
- * skin bundle later is a third sink, not a second state machine.
+ * The firmware registers one sink today, kind TELEM_XFER_KIND_FIRMWARE over
+ * esp_ota_* (fw/main/), so a skin bundle later is a second sink, not a second
+ * state machine.
  *
  *   IDLE --start--> PREPARE --BEGIN--> RECEIVING --END--> VERIFYING --> DONE
  *                      \__________________\___________________\-------> ABORT

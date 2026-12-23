@@ -13,9 +13,9 @@ void setUp(void) {}
 void tearDown(void) {}
 
 void test_device_info_size_in_cpp(void) {
-    static_assert(sizeof(telemetry_device_info_t) == 45);
+    static_assert(sizeof(telemetry_device_info_t) == 38);
     TEST_ASSERT_EQUAL_INT(1, TELEM_PROTOCOL_MAJOR);
-    TEST_ASSERT_EQUAL_INT(2, TELEM_PROTOCOL_MINOR);
+    TEST_ASSERT_EQUAL_INT(1, TELEM_PROTOCOL_MINOR);
 }
 
 void test_frame_build_in_cpp(void) {

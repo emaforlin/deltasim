@@ -1,6 +1,3 @@
-#include "cert_store.h"
-#include "cert_store_nvs.h"
-#include "cert_store_test.h"
 #include "dash_app.h"
 #include "driver/uart.h"
 #include "esp_heap_caps.h"
@@ -14,9 +11,7 @@
 #include "host_link.h"
 #include "i2c.h"
 #include "io_extension.h"
-#include "license_port.h"
 #include "lvgl_port.h"
-#include "nvs_flash.h"
 #include "render_debug.h"
 #include "render_engine.h"
 #include "render_formatters.h"
@@ -27,7 +22,6 @@
 #include "telemetry_protocol.h"
 #include "update_mode.h"
 #include <dirent.h>
-#include <inttypes.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,11 +30,6 @@
 /* Test-only (#121), set by fw/main/CMakeLists.txt from -DFW_SELFTEST_FORCE_FAIL=ON. */
 #ifdef FW_SELFTEST_FORCE_FAIL
 #warning "self-test forced to fail: test image"
-#endif
-
-/* Bench-only (#162), set by fw/main/CMakeLists.txt from -DFW_LICENSE_SELFTEST=ON. */
-#ifdef FW_LICENSE_SELFTEST
-#warning "licence self-test: bench image"
 #endif
 
 static const char *TAG = "MAIN";
@@ -207,16 +196,9 @@ typedef struct {
 	dash_app_t app;
 	bool resync_pending;   /* a switch touched the display; resync after unlock */
 	bool selftest_pending; /* this image is still to be judged (selftest_armed()) */
-	/* What GET_INFO answers. device_info_init() builds it and
-	 * device_identity_init() sets license_state and mac, once, both before the
-	 * panel streams; afterwards only the self-test changes flags, on the render
-	 * task. */
+	/* What GET_INFO answers. Built once by device_info_init(), before the panel
+	 * streams; only the self-test changes it afterwards, on the render task. */
 	telemetry_device_info_t device_info;
-	/* The device certificate (#161). cert_boot_load() fills these once at boot,
-	 * before the panel streams; #163, #164 and #165 read them. */
-	cert_store_t cert_store;
-	cert_store_status_t cert_status;
-	uint8_t cert[CERT_STORE_SIZE]; /* all zeros unless cert_status == CERT_STORE_OK */
 	size_t psram_before;   /* heap at before_commit, for the switch log */
 	size_t internal_before;
 	bool update_pending;  /* ENTER_UPDATE accepted; the render loop runs it after the unlock */
@@ -248,24 +230,6 @@ static void hook_send_device_info(void *user) {
 	if (err != ESP_OK) {
 		ESP_LOGW(TAG, "DEVICE_INFO not sent: %s", esp_err_to_name(err));
 	}
-}
-
-/* GET_CERT (#164). Sends the copy cert_boot_load() read at boot: reading NVS
- * here would suspend the cache under the streaming panel. */
-static void hook_send_device_cert(void *user) {
-	fw_dash_t *fw = user;
-	const size_t len = fw->cert_status == CERT_STORE_OK ? CERT_STORE_SIZE : 0;
-	const uint8_t frames = dash_app_device_cert_frames(len);
-	for (uint8_t part = 0; part < frames; part++) {
-		telemetry_device_cert_t payload;
-		const size_t n = dash_app_fill_device_cert(&payload, fw->cert, len, part);
-		esp_err_t err = host_link_send_frame(TELEM_PKT_DEVICE_CERT, &payload, (uint8_t)n);
-		if (err != ESP_OK) {
-			ESP_LOGW(TAG, "DEVICE_CERT part %u not sent: %s", (unsigned)part, esp_err_to_name(err));
-			return;
-		}
-	}
-	ESP_LOGI(TAG, "DEVICE_CERT sent: %u part(s), %u bytes", (unsigned)(len ? frames : 0), (unsigned)len);
 }
 
 /* ENTER_UPDATE (#124). Runs inside dash_app_dispatch(), under the LVGL lock, so
@@ -365,13 +329,6 @@ static void log_ota_boot(void) {
 #endif
 #define FW_LAYOUT TELEM_DEVINFO_LAYOUT_AB_OTA_KEYS
 
-/* #163: lock the dash when the licence is not valid. Off in the bench profile. */
-#ifdef CONFIG_LICENSE_REQUIRED
-#define FW_LICENSE_REQUIRED true
-#else
-#define FW_LICENSE_REQUIRED false
-#endif
-
 /* Read by the hosts out of fw.bin, never by the firmware: fw/main/CMakeLists.txt
  * keeps it in the link. */
 const __attribute__((section(".rodata_custom_desc"))) telemetry_image_desc_t fw_image_desc = {
@@ -402,22 +359,6 @@ static void device_info_init(fw_dash_t *fw) {
 	ESP_LOGI(TAG, "device info: fw %s, protocol %d.%d, skin schema %u, layout %u, slot %u, flags 0x%02X",
 			 fw->device_info.fw_version, TELEM_PROTOCOL_MAJOR, TELEM_PROTOCOL_MINOR, fw->device_info.skin_schema,
 			 fw->device_info.layout, slot, flags);
-}
-
-/* DEVICE_INFO's identity: the licence state (#164) from the boot load and the
- * boot check, and the factory MAC. */
-static void device_identity_init(fw_dash_t *fw, license_result_t check) {
-	uint8_t mac[LICENSE_MAC_SIZE] = {0};
-	esp_err_t err = license_port_device_mac(mac);
-	if (err != ESP_OK) {
-		ESP_LOGE(TAG, "license: factory MAC unreadable (%s), reporting zeros", esp_err_to_name(err));
-		memset(mac, 0, sizeof(mac));
-	}
-	fw->device_info.license_state = dash_app_license_state(fw->cert_status, check);
-	memcpy(fw->device_info.mac, mac, TELEM_DEVINFO_MAC_LEN);
-	ESP_LOGI(TAG, "license: %s, mac %02x:%02x:%02x:%02x:%02x:%02x",
-			 dash_app_license_state_name(fw->device_info.license_state), mac[0], mac[1], mac[2], mac[3], mac[4],
-			 mac[5]);
 }
 
 /* ── Self-test of a new OTA image ──
@@ -463,35 +404,6 @@ static bool selftest_armed(void) {
  * flash is written the cache is off and the RGB panel loses sync, so the
  * backlight goes off first and the render loop's settle-and-resync brings the
  * panel back, as after a skin switch. Runs outside the LVGL lock. */
-/* Brings NVS up and loads the device certificate once. Reading flash suspends the
- * cache, so app_main calls this before the RGB panel streams from PSRAM, like
- * device_info_init(). If NVS does not come up, the boot goes on with no
- * certificate. Never use the ESP-IDF example that erases NVS when the init
- * returns NO_FREE_PAGES: that would delete the licence, and on a hardened dash
- * an erase of nvs_keys is permanent. */
-static void cert_boot_load(fw_dash_t *fw) {
-	esp_err_t err = nvs_flash_init();
-	if (err != ESP_OK) {
-		ESP_LOGE(TAG, "nvs: init failed (%s), continuing with no certificate; the partition is left as it is",
-		         esp_err_to_name(err));
-	}
-	cert_store_init(&fw->cert_store, cert_store_nvs_ops(), err);
-	esp_err_t why = ESP_OK;
-	fw->cert_status = cert_store_load(&fw->cert_store, fw->cert, &why);
-	switch (fw->cert_status) {
-	case CERT_STORE_OK:
-		ESP_LOGI(TAG, "cert: ok, %u bytes, crc32 %08" PRIx32, (unsigned)CERT_STORE_SIZE,
-		         telemetry_crc32(fw->cert, CERT_STORE_SIZE));
-		break;
-	case CERT_STORE_EMPTY:
-		ESP_LOGI(TAG, "cert: empty");
-		break;
-	default:
-		ESP_LOGW(TAG, "cert: %s (%s)", cert_store_status_name(fw->cert_status), esp_err_to_name(why));
-		break;
-	}
-}
-
 static void selftest_run(fw_dash_t *fw) {
 #ifdef FW_SELFTEST_FORCE_FAIL
 	const char *fail = "forced by FW_SELFTEST_FORCE_FAIL";
@@ -530,20 +442,6 @@ void app_main(void) {
 	 * task get it as their argument. */
 	static fw_dash_t fw;
 	device_info_init(&fw);
-	cert_boot_load(&fw);
-#ifdef FW_CERT_STORE_TEST
-	cert_store_test_run(&fw.cert_store, fw.cert_status, fw.cert);
-#endif
-
-#ifdef FW_LICENSE_SELFTEST
-	/* Bench image only (#162). CPU work, before the panel streams from PSRAM. */
-	license_selftest_run();
-#endif
-
-	/* The licence check (#164): ~0.2 s of ECDSA on core 1 while this task
-	 * brings up I2C and reads the SD card; joined before the skin is chosen (#163). */
-	const bool have_cert = fw.cert_status == CERT_STORE_OK;
-	license_port_boot_start(have_cert ? fw.cert : NULL, have_cert ? CERT_STORE_SIZE : 0);
 
 	// 0. Telemetry parser state + ctx mutex. Must run before any task or the
 	//    render loop touches the consumer API.
@@ -590,7 +488,6 @@ void app_main(void) {
 		.set_backlight = hook_set_backlight,
 		.reboot = hook_reboot,
 		.send_device_info = hook_send_device_info,
-		.send_device_cert = hook_send_device_cert,
 		.enter_update = hook_enter_update,
 		.before_commit = hook_before_commit,
 		.after_commit = hook_after_commit,
@@ -598,27 +495,13 @@ void app_main(void) {
 	};
 	dash_app_init(&fw.app, &skin, &render, CONFIG_SKIN_ENGINE_ROOT, &hooks);
 
-	/* The licence (#163) before the skin: a locked dash reads no skin. Joining here
-	 * rather than after the skin load costs at most what is left of the check (the
-	 * "waited" line). Still before the panel streams. */
-	const int64_t wait_start_us = esp_timer_get_time();
-	device_identity_init(&fw, license_port_boot_wait());
-	ESP_LOGI(TAG, "license: waited %lld ms for the boot check, %s by this build",
-			 (long long)((esp_timer_get_time() - wait_start_us) / 1000),
-			 FW_LICENSE_REQUIRED ? "required" : "not required");
-
-	dash_app_boot_opts_t boot = {
-		.storage_ok = sd_ok,
-		.default_skin = CONFIG_SKIN_ENGINE_DEFAULT_SKIN,
-		.license = {.required = FW_LICENSE_REQUIRED, .state = fw.device_info.license_state},
-	};
-	memcpy(boot.license.mac, fw.device_info.mac, sizeof(boot.license.mac));
+	const dash_app_boot_opts_t boot = {.storage_ok = sd_ok, .default_skin = CONFIG_SKIN_ENGINE_DEFAULT_SKIN};
 	dash_app_boot_prepare(&fw.app, &boot);
 
 	/* Still before the panel streams: reading otadata and the partition table
 	 * suspends the cache. */
 	fw.selftest_pending = selftest_armed();
-	update_mode_init(&fw.cert_store);
+	update_mode_init();
 
 	// 4. Start display and turn off backlight
 	ESP_LOGI(TAG, "Initializing RGB LCD...");

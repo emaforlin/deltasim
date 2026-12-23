@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for tools/dash_query.py: the DEVICE_INFO parse, the certificate
-assembly and the query (#164).
+"""Tests for tools/dash_query.py: the DEVICE_INFO parse and the query (#122).
 
     python3 -m unittest discover -s tools -p 'test_*.py' -v
 
@@ -12,7 +11,6 @@ import struct
 import sys
 import types
 import unittest
-import zlib
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
@@ -27,71 +25,23 @@ except ImportError:  # the tool only needs the module and its exception here
 import dash_query as dq  # noqa: E402
 import xfer_send as xs  # noqa: E402
 
-MAC = bytes.fromhex("dcb4d9269078")
-CERT = bytes(range(108))
-
-
-def info_payload(size):
-    full = struct.pack("<6B32sB6s", 1, 2, 1, 2, 1, 0x01, b"1.4.0", 2, MAC)
-    return full[:size]
-
-
-def cert_payload(part, parts, data=b""):
-    return bytes([part, parts]) + data
+def info_payload():
+    return struct.pack("<6B32s", 1, 1, 1, 2, 1, 0x01, b"1.4.0")
 
 
 class ParseDeviceInfoTest(unittest.TestCase):
-    def test_reads_a_1_2_payload(self):
-        info = dq.parse_device_info(info_payload(45))
-        self.assertEqual((info["version"], info["major"], info["minor"], info["layout"], info["slot"], info["flags"]),
-                         ("1.4.0", 1, 2, 2, 1, 1))
-        self.assertEqual((info["license"], info["mac"]), (2, MAC))
-        self.assertIn("license missing, mac dc:b4:d9:26:90:78", dq.format_info(info))
+    def test_reads_a_38_byte_payload(self):
+        payload = info_payload()
+        self.assertEqual(len(payload), 38)
+        self.assertEqual(dq.format_info(dq.parse_device_info(payload)),
+                         "fw 1.4.0, protocol 1.1, layout 2, slot 1, flags 0x01")
 
-    def test_a_shorter_payload_has_no_identity(self):
-        for size in (38, 44):
-            info = dq.parse_device_info(info_payload(size))
-            self.assertEqual((info["version"], info["license"], info["mac"]), ("1.4.0", 0, None))
-            self.assertIn("license unknown, mac none", dq.format_info(info))
+    def test_appended_bytes_are_ignored(self):
+        self.assertEqual(dq.parse_device_info(info_payload() + bytes(range(1, 8))),
+                         dq.parse_device_info(info_payload()))
 
     def test_under_38_bytes_is_rejected(self):
-        self.assertIsNone(dq.parse_device_info(info_payload(37)))
-
-    def test_license_names(self):
-        self.assertEqual([dq.license_name(v) for v in (0, 1, 4, 9, 10, 255)],
-                         ["unknown", "valid", "unknown_version", "storage_error", "unknown", "unknown"])
-
-
-class CertAssemblerTest(unittest.TestCase):
-    def test_two_parts_in_order(self):
-        assembler = dq.CertAssembler()
-        self.assertIsNone(assembler.feed(cert_payload(0, 2, CERT[:62])))
-        self.assertEqual(assembler.feed(cert_payload(1, 2, CERT[62:])), CERT)
-
-    def test_the_empty_answer(self):
-        self.assertEqual(dq.CertAssembler().feed(cert_payload(0, 0)), b"")
-
-    def test_a_repeated_part(self):
-        assembler = dq.CertAssembler()
-        assembler.feed(cert_payload(0, 2, CERT[:62]))
-        with self.assertRaisesRegex(ValueError, "repeated"):
-            assembler.feed(cert_payload(0, 2, CERT[:62]))
-
-    def test_a_part_out_of_range(self):
-        for payload in (cert_payload(2, 2, b"x"), cert_payload(1, 0)):
-            with self.assertRaises(ValueError):
-                dq.CertAssembler().feed(payload)
-
-    def test_parts_changing(self):
-        for parts in (3, 0):
-            assembler = dq.CertAssembler()
-            assembler.feed(cert_payload(0, 2, CERT[:62]))
-            with self.assertRaisesRegex(ValueError, "changed"):
-                assembler.feed(cert_payload(0, parts))
-
-    def test_a_short_part_that_is_not_the_last(self):
-        with self.assertRaisesRegex(ValueError, "short"):
-            dq.CertAssembler().feed(cert_payload(0, 2, CERT[:61]))
+        self.assertIsNone(dq.parse_device_info(info_payload()[:37]))
 
 
 class FakeClock:
@@ -129,36 +79,24 @@ class FakeDash:
 
 
 class QueryTest(unittest.TestCase):
-    INFO = xs.frame(dq.PKT_DEVICE_INFO, info_payload(45))
-    CERT_FRAMES = (xs.frame(dq.PKT_DEVICE_CERT, cert_payload(0, 2, CERT[:62])) + b"I (1) MAIN: a log line\n"
-                   + xs.frame(dq.PKT_DEVICE_CERT, cert_payload(1, 2, CERT[62:])))
-
-    def run_query(self, answers, show_hex=False):
+    def run_query(self, answers):
         clock, out, err = FakeClock(), io.StringIO(), io.StringIO()
         with mock.patch.object(dq.time, "monotonic", clock.monotonic), \
                 mock.patch.object(dq.time, "sleep", clock.sleep), redirect_stdout(out), redirect_stderr(err):
-            code = dq.query(FakeDash(answers), show_hex)
+            code = dq.query(FakeDash(answers))
         return code, out.getvalue(), err.getvalue()
 
-    def test_both_answers(self):
-        code, out, _ = self.run_query({xs.SYS_CMD_GET_INFO: self.INFO, dq.SYS_CMD_GET_CERT: self.CERT_FRAMES}, True)
+    def test_an_answer_after_a_log_line(self):
+        answer = b"I (1) MAIN: a log line\n" + xs.frame(dq.PKT_DEVICE_INFO, info_payload())
+        code, out, _ = self.run_query({xs.SYS_CMD_GET_INFO: answer})
         self.assertEqual(code, 0)
-        self.assertIn(f"certificate: 108 bytes, crc32 {zlib.crc32(CERT):08x}\n{CERT.hex()}\n", out)
+        self.assertEqual(out, "fw 1.4.0, protocol 1.1, layout 2, slot 1, flags 0x01\n")
 
-    def test_no_certificate(self):
-        empty = xs.frame(dq.PKT_DEVICE_CERT, cert_payload(0, 0))
-        code, out, _ = self.run_query({xs.SYS_CMD_GET_INFO: self.INFO, dq.SYS_CMD_GET_CERT: empty})
-        self.assertEqual(code, 0)
-        self.assertIn("certificate: none", out)
-
-    def test_a_missing_answer_fails_and_is_named(self):
-        code, _, err = self.run_query({xs.SYS_CMD_GET_INFO: self.INFO})
+    def test_no_answer_fails(self):
+        code, out, err = self.run_query({})
         self.assertEqual(code, 1)
-        self.assertIn("DEVICE_CERT", err)
-        code, out, err = self.run_query({dq.SYS_CMD_GET_CERT: self.CERT_FRAMES})
-        self.assertEqual(code, 1)
-        self.assertIn("no DEVICE_INFO", err)
-        self.assertIn("certificate: 108 bytes", out)
+        self.assertEqual(out, "")
+        self.assertIn("no DEVICE_INFO within 2 s", err)
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@
 if(DEFINED IDF_PATH)
     idf_component_register(SRCS "dash_app.c"
         INCLUDE_DIRS "include"
-        REQUIRES skin_engine render_engine protocol license cert_store
+        REQUIRES skin_engine render_engine protocol
         PRIV_REQUIRES esp_timer
     )
 else()
@@ -18,8 +18,7 @@ else()
     function(dash_app_add_library name)
         add_library(${name} "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/dash_app.c")
         target_include_directories(${name} PUBLIC "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/include")
-        target_link_libraries(${name} PUBLIC SimRacing::SkinEngineCore SimRacing::Protocol SimRacing::LicenseCore
-            SimRacing::CertStoreCore)
+        target_link_libraries(${name} PUBLIC SimRacing::SkinEngineCore SimRacing::Protocol)
         set_target_properties(${name} PROPERTIES C_STANDARD 99)
     endfunction()
 

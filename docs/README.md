@@ -15,9 +15,7 @@ whatever stays true about the design moves here, and the issue keeps the history
 ## Index
 
 - [architecture/data-flow.html](architecture/data-flow.html): the telemetry path from game to LCD (open in a browser).
-- [architecture/device-certificate.md](architecture/device-certificate.md): the check of the 108-byte device certificate (`libs/license`): its order and results, the compiled-in keys, the factory MAC, the golden vectors and the board self-test image.
 - [architecture/firmware-update.md](architecture/firmware-update.md): the XFER bulk transfer and update mode that write a signed image into the inactive OTA slot, and the exporter's `update-fw` that sends it.
-- [architecture/nvs-storage.md](architecture/nvs-storage.md): the NVS partition, the device certificate kept in it (`libs/cert_store`), why the firmware never erases it, the boot log and the power-cut test image.
 - [architecture/preflight-image.md](architecture/preflight-image.md): the diagnostic image a customer flashes to know whether the board is the supported one: its checks, its serial line, its flash layout and the guard that keeps it from touching an eFuse.
 - [architecture/skin-switch.md](architecture/skin-switch.md): runtime skin switching, boot skin, rollback and error screen.
 - [architecture/skin-widgets.md](architecture/skin-widgets.md): every widget's keys and behaviour in `skin.json`, the colors, the binding keys and the `electronics.flags` bits.
