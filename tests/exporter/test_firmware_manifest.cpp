@@ -1,4 +1,4 @@
-// firmware/stable.json as the exporter reads it (#128): what tools/release_fw.py
+// stable.json as the exporter reads it (#128, #213): what tools/release_fw.py
 // writes parses, and each missing or unusable field is refused with its own line.
 // Also the URLs built from it and the GUI's --update-url.
 
@@ -25,7 +25,7 @@ std::map<std::string, std::string> Fields() {
         {"version", "\"1.4.0\""},
         {"protocol", "{\"major\": 1, \"minor\": 2}"},
         {"layout", "2"},
-        {"path", "\"firmware/1.4.0/fw.bin\""},
+        {"path", "\"fw-v1.4.0/fw.bin\""},
         {"sha256", "\"" + kSha + "\""},
         {"size", "1234567"},
     };
@@ -65,7 +65,7 @@ void test_what_release_fw_writes_parses(void) {
         "    \"minor\": 3\n"
         "  },\n"
         "  \"layout\": 2,\n"
-        "  \"path\": \"firmware/1.4.0/fw.bin\",\n"
+        "  \"path\": \"fw-v1.4.0/fw.bin\",\n"
         "  \"sha256\": \"" +
         std::string(64, 'A') +
         "\",\n"
@@ -80,7 +80,7 @@ void test_what_release_fw_writes_parses(void) {
     TEST_ASSERT_EQUAL_UINT8(1, m.proto_major);
     TEST_ASSERT_EQUAL_UINT8(3, m.proto_minor);
     TEST_ASSERT_EQUAL_UINT8(2, m.layout);
-    TEST_ASSERT_EQUAL_STRING("firmware/1.4.0/fw.bin", m.path.c_str());
+    TEST_ASSERT_EQUAL_STRING("fw-v1.4.0/fw.bin", m.path.c_str());
     TEST_ASSERT_EQUAL_STRING(kSha.c_str(), m.sha256.c_str());  // stored in lower case
     TEST_ASSERT_EQUAL_UINT32(4194304, m.size);
 }
@@ -116,10 +116,16 @@ void test_the_version_must_be_a_release(void) {
 }
 
 void test_the_path_must_be_the_versions_own(void) {
-    Refused(With("path", "\"firmware/1.3.0/fw.bin\""),
-            "\"path\" is \"firmware/1.3.0/fw.bin\", not \"firmware/1.4.0/fw.bin\"");
+    Refused(With("path", "\"fw-v1.3.0/fw.bin\""), "\"path\" is \"fw-v1.3.0/fw.bin\", not \"fw-v1.4.0/fw.bin\"");
+    /* The layout of the AWS bucket, before #213. */
+    Refused(With("path", "\"firmware/1.4.0/fw.bin\""),
+            "\"path\" is \"firmware/1.4.0/fw.bin\", not \"fw-v1.4.0/fw.bin\"");
+    Refused(With("path", "\"fw-v1.4.0/stable.json\""),
+            "\"path\" is \"fw-v1.4.0/stable.json\", not \"fw-v1.4.0/fw.bin\"");
+    Refused(With("path", "\"../fw-v1.4.0/fw.bin\""),
+            "\"path\" is \"../fw-v1.4.0/fw.bin\", not \"fw-v1.4.0/fw.bin\"");
     Refused(With("path", "\"https://elsewhere/fw.bin\""),
-            "\"path\" is \"https://elsewhere/fw.bin\", not \"firmware/1.4.0/fw.bin\"");
+            "\"path\" is \"https://elsewhere/fw.bin\", not \"fw-v1.4.0/fw.bin\"");
 }
 
 void test_the_sha256_must_be_64_hex_digits(void) {
@@ -143,11 +149,15 @@ void test_numbers_out_of_range_are_refused(void) {
 void test_urls(void) {
     TEST_ASSERT_EQUAL_STRING("http://h/x/", NormalizeBaseUrl("http://h/x").c_str());
     TEST_ASSERT_EQUAL_STRING("http://h/x/", NormalizeBaseUrl("http://h/x/").c_str());
-    TEST_ASSERT_EQUAL_STRING("https://delta.e22labs.com/api/updates/firmware/stable.json",
+    TEST_ASSERT_EQUAL_STRING("https://github.com/emaforlin/simracing_dash/releases/", kDefaultUpdateBaseUrl);
+    TEST_ASSERT_EQUAL_STRING("https://github.com/emaforlin/simracing_dash/releases/latest/download/stable.json",
                              ManifestUrl(kDefaultUpdateBaseUrl).c_str());
+    TEST_ASSERT_EQUAL_STRING("http://h/latest/download/stable.json", ManifestUrl("http://h/").c_str());
     const ManifestParse parse = ParseFirmwareManifest(Json(Fields()));
     TEST_ASSERT_TRUE(parse.manifest.has_value());
-    TEST_ASSERT_EQUAL_STRING("http://h/firmware/1.4.0/fw.bin", FirmwareUrl("http://h/", *parse.manifest).c_str());
+    TEST_ASSERT_EQUAL_STRING("https://github.com/emaforlin/simracing_dash/releases/download/fw-v1.4.0/fw.bin",
+                             FirmwareUrl(kDefaultUpdateBaseUrl, *parse.manifest).c_str());
+    TEST_ASSERT_EQUAL_STRING("http://h/download/fw-v1.4.0/fw.bin", FirmwareUrl("http://h/", *parse.manifest).c_str());
 }
 
 void test_update_url_argument(void) {

@@ -23,6 +23,6 @@ whatever stays true about the design moves here, and the issue keeps the history
 - [guides/adding-a-widget-type.md](guides/adding-a-widget-type.md): a new widget type, from `skin.json` to render callback.
 - [guides/e2e-test-plan.md](guides/e2e-test-plan.md): test levels L0–L4, the case catalog and how to report.
 - [guides/esp-idf-rules.md](guides/esp-idf-rules.md): coding rules for `fw/` and `libs/`, imported by `CLAUDE.md`.
-- [guides/publishing-firmware.md](guides/publishing-firmware.md): building, signing and publishing a firmware version for users with `tools/release_fw.py`: the four commands, the manifest, the release key and the AWS profile, and what to do about a bad release.
+- [guides/publishing-firmware.md](guides/publishing-firmware.md): building, signing and publishing a firmware version for users with `tools/release_fw.py`: the four commands, the manifest, the release key and GitHub's CLI, and what to do about a bad release.
 - [investigations/lcd-boot-investigation.md](investigations/lcd-boot-investigation.md): RGB LCD desync from PSRAM contention, and the boot sequence that avoids it.
 - [test-reports/TEMPLATE.md](test-reports/TEMPLATE.md): the report template.

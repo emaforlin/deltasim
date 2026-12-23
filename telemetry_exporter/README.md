@@ -136,16 +136,21 @@ answered, or when the check failed.
 - **Update by cable** means `idf.py flash`, as in
   [Updating the dash's firmware](#updating-the-dashs-firmware).
 - **What the check sends:** one GET of
-  `https://delta.e22labs.com/api/updates/firmware/stable.json` per start, with
+  `https://github.com/emaforlin/simracing_dash/releases/latest/download/stable.json`
+  per start, the `stable.json` of the repo's latest GitHub Release, with
   User-Agent `DeltaSimExporter`, no cookies and nothing about you or the dash.
-  The download is a GET of `<base>firmware/<version>/fw.bin`.
+  The download is a GET of `<base>download/fw-v<version>/fw.bin`. GitHub answers
+  both with a redirect to its file host, over HTTPS. Pre-releases are never
+  offered.
 - **To turn it off**, close the GUI and set `"check_updates": false` in
   `exporter.json` (see [Settings file](#settings-file)). Nothing is requested
   then.
 - **For a test server**, start the GUI with `--update-url <base>`, where `<base>`
-  serves `firmware/stable.json` and the images. It does not override the opt-out.
-- **Known limit:** the published images are private for now (#182), so the
-  download only works against a test server.
+  serves `latest/download/stable.json` and `download/fw-v<version>/fw.bin`. It
+  does not override the opt-out.
+- **Known limit:** the repo is private for now, and a private repo's release
+  files need a login, so the offer only works against a test server until it is
+  public (#212).
 
 ### Page switching from a key or a wheel button
 
