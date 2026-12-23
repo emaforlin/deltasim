@@ -72,36 +72,6 @@ FetchContent_Declare(
     GIT_SHALLOW    TRUE
 )
 
-# mbedTLS — the signature check of libs/license on the desktop. Same version as
-# ESP-IDF v5.5.3's components/mbedtls, so the host tests and the board run the
-# same verifier. Only mbedcrypto is built.
-FetchContent_Declare(
-    mbedtls
-    GIT_REPOSITORY https://github.com/Mbed-TLS/mbedtls.git
-    GIT_TAG        v3.6.5
-    GIT_SHALLOW    TRUE
-)
-
-# A function, so these variables stay in it: mbedTLS has its own
-# option(ENABLE_TESTING), the same name as the root's, and would build its test
-# suites if it saw ours.
-function(_simracing_fetch_mbedtls)
-    if(TARGET MbedTLS::mbedcrypto)
-        return()
-    endif()
-    set(ENABLE_TESTING OFF)
-    set(ENABLE_PROGRAMS OFF)
-    set(MBEDTLS_FATAL_WARNINGS OFF)
-    set(GEN_FILES OFF)
-    set(USE_SHARED_MBEDTLS_LIBRARY OFF)
-    set(USE_STATIC_MBEDTLS_LIBRARY ON)
-    set(DISABLE_PACKAGE_CONFIG_AND_INSTALL ON)
-    set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)  # option() keeps the normal variables above
-    FetchContent_MakeAvailable(mbedtls)
-    # Only mbedcrypto is linked; the TLS and X.509 libraries stay out of `all`.
-    set_target_properties(mbedtls mbedx509 PROPERTIES EXCLUDE_FROM_ALL TRUE)
-endfunction()
-
 # FetchContent_MakeAvailable() plus the fix-ups the dependencies need. Safe to
 # call again for something already fetched (tests/ under the root does).
 # A macro, not a function: FetchContent_MakeAvailable() sets <dep>_SOURCE_DIR
@@ -109,17 +79,9 @@ endfunction()
 macro(simracing_fetch)
     set(_simracing_fetch_deps ${ARGN})
 
-    # mbedTLS has its own fetch function (see above), never a bare MakeAvailable.
-    if("mbedtls" IN_LIST _simracing_fetch_deps)
-        list(REMOVE_ITEM _simracing_fetch_deps mbedtls)
-        _simracing_fetch_mbedtls()
-    endif()
-
     # cJSON still asks for CMake 3.0, which CMake 4 refuses.
     set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
-    if(_simracing_fetch_deps)
-        FetchContent_MakeAvailable(${_simracing_fetch_deps})
-    endif()
+    FetchContent_MakeAvailable(${_simracing_fetch_deps})
     unset(CMAKE_POLICY_VERSION_MINIMUM)
 
     # cJSON's CMakeLists does not export include dirs on its target.

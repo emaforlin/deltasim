@@ -8,7 +8,7 @@
 if(DEFINED IDF_PATH)
     # ── ESP-IDF component mode ─────────────────────────────────────────────────
     idf_component_register(
-        SRCS "fw_update.c" "fw_update_cert_sink.c" "xfer_sha256.c"
+        SRCS "fw_update.c" "xfer_sha256.c"
         INCLUDE_DIRS "include"
         REQUIRES protocol
     )
@@ -24,12 +24,11 @@ else()
     target_sources(fw_update_core
         PRIVATE
             fw_update.c
-            fw_update_cert_sink.c
             xfer_sha256.c
         PUBLIC
             FILE_SET HEADERS
             BASE_DIRS include
-            FILES include/fw_update.h include/fw_update_cert_sink.h include/xfer_sha256.h
+            FILES include/fw_update.h include/xfer_sha256.h
     )
 
     target_include_directories(fw_update_core
