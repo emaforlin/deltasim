@@ -28,8 +28,11 @@ work. Read the [board guide](https://delta.e22labs.com/board) (in Spanish) befor
   `tools/xfer_send.py --port /dev/ttyUSB0 <file>` installs a `fw.bin`: your own
   (`fw/build/fw.bin`) or an official release.
 - **Official releases** are signed. None has been published yet: the
-  [downloads page](https://delta.e22labs.com/downloads) will say when there is one. A dash
+  [releases page](https://github.com/emaforlin/simracing_dash/releases) will list them. A dash
   on a release takes only the next release, until a cable flash puts your own build back.
+
+The screen also needs a skin on the SD card, and this repository has none: without one the
+dash shows an error screen. See [Skins on the SD card](#skins-on-the-sd-card).
 
 More detail: [ESP-IDF Firmware](#esp-idf-firmware). To contribute, read
 [CONTRIBUTING.md](CONTRIBUTING.md); to report a vulnerability, [SECURITY.md](SECURITY.md).
