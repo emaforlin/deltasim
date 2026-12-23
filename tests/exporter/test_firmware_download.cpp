@@ -24,8 +24,8 @@ void tearDown(void) {}
 namespace {
 
 const std::string kBase = "http://test/";
-const std::string kManifestUrl = "http://test/firmware/stable.json";
-const std::string kImageUrl = "http://test/firmware/1.4.0/fw.bin";
+const std::string kManifestUrl = "http://test/latest/download/stable.json";
+const std::string kImageUrl = "http://test/download/fw-v1.4.0/fw.bin";
 
 class FakeHttp : public HttpClient {
  public:
@@ -111,7 +111,7 @@ FirmwareManifest ManifestOf(const std::vector<uint8_t>& image) {
     m.proto_major = 1;
     m.proto_minor = 2;
     m.layout = 2;
-    m.path = "firmware/1.4.0/fw.bin";
+    m.path = "fw-v1.4.0/fw.bin";
     m.sha256 = Sha256Hex(image.data(), image.size());
     m.size = static_cast<uint32_t>(image.size());
     return m;

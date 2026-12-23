@@ -99,7 +99,7 @@ bool ReadManifest(const cJSON* root, FirmwareManifest* m, std::string* error) {
     m->layout = static_cast<uint8_t>(layout);
 
     if (!ReadString(root, "path", "path", "a string", &m->path, error)) return false;
-    const std::string expected_path = "firmware/" + m->version + "/fw.bin";
+    const std::string expected_path = "fw-v" + m->version + "/fw.bin";
     if (m->path != expected_path) {
         *error = "\"path\" is \"" + Printable(m->path) + "\", not \"" + expected_path + "\"";
         return false;
@@ -144,6 +144,6 @@ std::string NormalizeBaseUrl(std::string base) {
     return base;
 }
 
-std::string ManifestUrl(const std::string& base) { return base + "firmware/stable.json"; }
+std::string ManifestUrl(const std::string& base) { return base + "latest/download/stable.json"; }
 
-std::string FirmwareUrl(const std::string& base, const FirmwareManifest& m) { return base + m.path; }
+std::string FirmwareUrl(const std::string& base, const FirmwareManifest& m) { return base + "download/" + m.path; }

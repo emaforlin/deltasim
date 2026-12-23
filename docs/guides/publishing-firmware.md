@@ -1,9 +1,11 @@
 # Publishing a firmware version
 
 How the owner publishes a firmware version for users, by hand, from the development
-machine (#126). Nothing is published from CI: the release key never leaves this machine,
-and the firmware job builds the release profile with a throwaway key. The exporter is not
-published this way.
+machine (#126). A firmware version is a GitHub Release of `emaforlin/simracing_dash`,
+tagged `fw-v<version>`, with `fw.bin` and `stable.json` attached (#213): every GitHub
+Release of this repo is a firmware release. Nothing runs in CI: the release key never leaves this machine, and the
+firmware job's builds are signed with a throwaway key that no dash in the field
+accepts. The exporter is not published this way.
 
 ## The four commands
 
@@ -13,7 +15,7 @@ From the root of a clone on `main`, with ESP-IDF sourced (`. $HOME/esp/esp-idf/e
 git tag fw-v1.4.0
 tools/release_fw.py build        # fw/build-release/fw.bin and stable.json
 tools/xfer_send.py --port /dev/ttyUSB0 fw/build-release/fw.bin   # try it on your dash
-tools/release_fw.py publish      # uploads those two files
+tools/release_fw.py publish      # a GitHub Release with those two files
 ```
 
 Building and publishing are separate steps, so the bytes tried on a dash are the bytes
@@ -62,21 +64,18 @@ From then on it only takes updates signed with the release key, so `fw/build/fw.
 from an ordinary build no longer goes over XFER. A cable flash of an ordinary build
 moves it back. The bench board stays on an unsigned build: the agents update it over XFER.
 
-### The AWS profile
+### GitHub's CLI
 
-`publish` calls the AWS CLI with your own profile, `deltasim` by default (`--profile`
-or `AWS_PROFILE` to change it), set up as in `infra/README.md` of `deltasim-web`
-("First setup"). Sign in before publishing:
+`publish` creates the release with [GitHub's CLI](https://cli.github.com/), signed in as
+an account that can push to `emaforlin/simracing_dash`:
 
 ```bash
-aws login --profile deltasim-login
+gh auth login
 ```
 
-There are no AWS keys in the repository or in GitHub. The bucket is
-`deltasim-production-releases-<account>`, or `deltasim-preview-releases-<account>` with
-`--preview`, with the account taken from `aws sts get-caller-identity`; `--bucket <name>`
-names another. The buckets come from `deltasim-web` (`infra/modules/environment/data.tf`):
-private, versioned, and protected against deletion.
+The repository must be public: the exporter downloads with no login, and a private
+repo's release files need one, so `publish` refuses a private repo before it pushes
+anything.
 
 ## `build`
 
@@ -115,34 +114,46 @@ a build that got `installed <version> on ota_<n>`.
 ## `publish`
 
 ```bash
-tools/release_fw.py publish [--preview] [--profile <name>] [--bucket <name>]
+tools/release_fw.py publish [--preview]
 ```
 
 1. It checks that `fw.bin` is the file `stable.json` describes (sha256, size, version
    and partition layout) and that its signature is the release key's, and that the tag
    `fw-v<version>` exists in this clone.
-2. It reads `firmware/stable.json` from the bucket and refuses a version that is already
-   published, or that is not higher than the published one (numeric order: 1.10.0 is
-   higher than 1.9.0).
-3. It shows the bucket, the published version and the new one, and asks for `yes`.
-   Anything else uploads nothing.
-4. It pushes the tag to `origin`, uploads `firmware/<version>/fw.bin`, then
-   `firmware/stable.json` last, so the manifest never names a missing file. `fw.bin` is a
-   conditional write (`--if-none-match '*'`): S3 refuses it if the key already exists.
-5. It reads both files back and fails if either differs from the local one, and checks
-   that an anonymous GET of `fw.bin` gets a 403.
+2. It refuses a private repo, a draft release of that version, and a version not
+   higher than the release `latest` points at (numeric order: 1.10.0 is higher than
+   1.9.0). A version that already has a release of the same kind goes straight to
+   step 5 (below).
+3. It shows the repo, the latest version and the new one, and asks for `yes`. Anything
+   else publishes nothing.
+4. It pushes the tag to `origin`, then runs
+   `gh release create fw-v<version> fw.bin stable.json --verify-tag --latest`, so the
+   release is made from that tag and never from the tip of `main`.
+5. It downloads `download/fw-v<version>/fw.bin`, `download/fw-v<version>/stable.json`
+   and `latest/download/stable.json` back with no login, from the addresses the exporter
+   uses, and fails if any is not served or differs from the local file.
 
-If it stops between the two uploads, run it again: a `fw.bin` already in the bucket with
-the same bytes is kept, and only `stable.json` goes up. A `fw.bin` with other bytes is
-refused.
+If `gh release create` stops halfway it may leave a draft release: delete it on GitHub
+and run `publish` again. The pushed tag stays.
 
-**`--preview`** uploads to the preview bucket and pushes no tag, to rehearse. The
-preview bucket has its own `stable.json`, so a version rehearsed there can still be
-published to production.
+If step 5 fails, the release is already live: the message says so. Check the release on
+GitHub and run `publish` again. For a version that is already released the same way
+(both release or both `--preview`), it publishes nothing and repeats only the read-back.
+A release whose files differ from `fw/build-release` is refused: publish a higher
+version instead.
+
+**`--preview`** makes the release a pre-release (`--prerelease`), which `latest` never
+points at, so no exporter offers it. Try it with the GUI's `--update-url` against a test
+server. A pre-release uses its version: publish the fix as the next one. To release a
+preview that was good, delete its local tag (`git tag -d fw-v1.4.0`; the pre-release and
+its tag on GitHub stay), tag the same commit with the next version (`git tag fw-v1.4.1`)
+and run `build` and `publish` again: `build` refuses a commit with two release tags.
 
 ## The manifest
 
-`firmware/stable.json`, next to `firmware/<version>/fw.bin`:
+`stable.json`, attached to the release next to `fw.bin`. The exporter reads
+`https://github.com/emaforlin/simracing_dash/releases/latest/download/stable.json` and
+downloads `releases/download/` + `path`:
 
 ```json
 {
@@ -150,7 +161,7 @@ published to production.
   "version": "1.4.0",
   "protocol": { "major": 1, "minor": 1 },
   "layout": 2,
-  "path": "firmware/1.4.0/fw.bin",
+  "path": "fw-v1.4.0/fw.bin",
   "sha256": "<hex>",
   "size": 716864,
   "released": "2026-12-06T12:00:00Z"
@@ -162,7 +173,7 @@ published to production.
 | `version` | the tag, checked against the image's `esp_app_desc_t` |
 | `protocol` | `TELEM_PROTOCOL_MAJOR` and `TELEM_PROTOCOL_MINOR` in `libs/protocol/telemetry_protocol.h` |
 | `layout` | the image's `telemetry_image_desc_t`: the partition layout it boots on, the one DEVICE_INFO reports |
-| `path` | where `fw.bin` is in the bucket |
+| `path` | `fw-v<version>/fw.bin`: the release and the file, under `releases/download/` |
 | `sha256`, `size` | `fw.bin`, signature included |
 | `released` | the time of `build`, in UTC |
 
@@ -171,9 +182,9 @@ RSA signature itself, so a tampered manifest cannot install foreign code.
 
 ## A bad release
 
-Publish a higher version with the fix (`fw-v1.4.1`). Never delete or overwrite a
-published file: `publish` refuses a version that exists, and the bucket keeps every
-version of an object. A dash that installed the bad one takes the next like any other
+Publish a higher version with the fix (`fw-v1.4.1`). Never delete or replace a
+published release or its files: `publish` refuses a version that has a release, and
+`latest` moves to the fix. A dash that installed the bad one takes the next like any other
 update. An image that fails its self-test rolls back on its own, and never becomes the
 version a dash reports.
 
@@ -184,6 +195,6 @@ python3 -m unittest discover -s tools -p 'test_*.py' -v
 ```
 
 `tools/test_release_fw.py` covers the version order, the manifest's fields, the refusals
-of `build` and `publish` and the upload order, with fakes for git, `idf.py`,
-`espsecure.py` and the bucket: no network, no AWS and no ESP-IDF.
+of `build` and `publish`, the `gh release create` call and the read-back, with fakes for
+git, `idf.py`, `espsecure.py` and GitHub: no network, no GitHub and no ESP-IDF.
 `tools/test_xfer_send.py` covers the sender's wait for the self-test.
