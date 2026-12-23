@@ -63,6 +63,15 @@ void test_parse_reads_every_field(void) {
     TEST_ASSERT_EQUAL_STRING("1.4.0", info.fw_version.c_str());
 }
 
+void test_parse_a_38_byte_payload(void) {
+    const auto bytes = Bytes(Info("1.4.0", 1));
+    TEST_ASSERT_EQUAL_size_t(38, bytes.size());
+    const auto parsed = ParseDeviceInfo(bytes.data(), bytes.size());
+    TEST_ASSERT_TRUE(parsed.has_value());
+    TEST_ASSERT_EQUAL_UINT8(1, parsed->proto_minor);
+    TEST_ASSERT_EQUAL_STRING("1.4.0", parsed->fw_version.c_str());
+}
+
 void test_parse_ignores_what_a_newer_minor_appends(void) {
     auto bytes = Bytes(Info("2.0.0", 3));
     bytes.push_back(0x99);
@@ -282,6 +291,7 @@ void test_info_is_the_last_device_info_since_the_port_opened(void) {
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_parse_reads_every_field);
+    RUN_TEST(test_parse_a_38_byte_payload);
     RUN_TEST(test_parse_ignores_what_a_newer_minor_appends);
     RUN_TEST(test_parse_rejects_a_short_payload);
     RUN_TEST(test_parse_version_without_terminator_stops_at_32_bytes);
