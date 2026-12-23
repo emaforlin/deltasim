@@ -2,7 +2,38 @@
 
 [![CI](https://github.com/emaforlin/simracing_dash/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/emaforlin/simracing_dash/actions/workflows/ci.yaml)
 
-Monorepo for a physical sim-racing dashboard: ESP32-S3 firmware, a desktop simulation that shares the same UI and telemetry code, and the Windows telemetry exporter that bridges game data to the hardware over serial.
+The firmware and tools of **Delta D0**, a sim-racing dashboard: a board with a 7-inch
+1024x600 screen that shows live telemetry (gear, RPM, speed, lap times, fuel, tyres). A
+Windows program reads it from Assetto Corsa Competizione or iRacing and sends it over USB.
+What the screen shows is a *skin*, a folder on the SD card that you can change.
+
+**It runs on one board:** the Waveshare **ESP32-S3-Touch-LCD-7B**, or the ESP32-S3-LCD-7B,
+the same board without touch. The similar 800x480 boards, with no B in the name, do not
+work. Read the [board guide](https://delta.e22labs.com/board) (in Spanish) before you buy one.
+
+## Put it on your board
+
+- **The first time, by cable, with a build of your own.** Install ESP-IDF v5.5.3, connect
+  the board and run the commands below. This erases the board's flash; the SD card is not
+  touched.
+
+  ```bash
+  cd fw/
+  idf.py build
+  idf.py -p /dev/ttyUSB0 erase-flash flash
+  ```
+
+- **After that, over the same cable, without boot mode.** The exporter's
+  [`update-fw <file>`](telemetry_exporter/README.md#updating-the-dashs-firmware) or
+  `tools/xfer_send.py --port /dev/ttyUSB0 <file>` installs a `fw.bin`: your own
+  (`fw/build/fw.bin`) or an official release.
+- **Official releases** are signed. None has been published yet: the
+  [downloads page](https://delta.e22labs.com/downloads) will say when there is one. A dash
+  on a release takes only the next release, until a cable flash puts your own build back.
+
+More detail: [ESP-IDF Firmware](#esp-idf-firmware). To contribute, read
+[CONTRIBUTING.md](CONTRIBUTING.md); to report a vulnerability, [SECURITY.md](SECURITY.md).
+Third-party code and its licences are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Project Structure
 
@@ -103,7 +134,7 @@ the current skin from disk after you edit its `skin.json`.
 
 #### ESP-IDF Prerequisites
 
-1. Install ESP-IDF following the [official guide](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/get-started/)
+1. Install ESP-IDF following the [official guide](https://docs.espressif.com/projects/esp-idf/en/v5.5.3/esp32s3/get-started/) (v5.5.3)
 2. Source the environment: `. $HOME/esp/esp-idf/export.sh`
 
 The build needs no signing key, and a board running it takes any image over USB. A board on
@@ -246,10 +277,11 @@ paths the PR changes and runs only the jobs whose inputs they touch; the last
 column below lists them. A change under `.github/workflows/` or
 `.github/scripts/` runs every job, and so does any path no list names, or a
 diff that fails. Docs, `.claude/`, the issue templates, `README.md`,
-`CLAUDE.md`, the `Makefile` and the editor and format config files run none.
-A job skipped this way reports _skipped_, which GitHub counts as passing, so
-the required checks still clear. Pushes to `main` and manual runs always run
-every job.
+`CLAUDE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`,
+`THIRD_PARTY_NOTICES.md`, the `Makefile` and the editor and format config files
+run none. The secret scan always runs. A job skipped this way reports
+_skipped_, which GitHub counts as passing, so the required checks still clear.
+Pushes to `main` and manual runs always run every job.
 
 | Job        | Runner                 | What it covers                                                                                                                                                                                                              | Runs on a PR that changes                                                                           |
 | :--------- | :--------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------- |
@@ -257,6 +289,7 @@ every job.
 | Simulation | `ubuntu-latest`        | Workflow presets `sim-test` and `sim-test-asan`: builds `simulation_main`, runs `test_skin_switch` headless against real LVGL and the host tests, once plain and once with ASan                                             | The host tests' paths, plus `simulation/`                                                           |
 | Firmware   | `espressif/idf:v5.5.3` | `idf.py build` in `fw/`, and the preflight image in `fw/preflight/` (`fw/preflight/test/ci.sh`: its build, the security-option guard, no eFuse writer linked, QEMU), with the IDF version from `fw/dependencies.lock`. It builds the default profile, unsigned, then the release profile with a throwaway key. Uploads nothing | `fw/`, `libs/`                                                                                      |
 | Exporter   | `windows-latest`       | Builds the CLI and the GUI with MinGW GCC 15.2 and static SDL2 from vcpkg. Uploads both `.exe` files as the `exporter-<sha>` artifact                                                                                       | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `telemetry_exporter/`                     |
+| Secrets    | `ubuntu-latest`        | gitleaks over every commit of every branch and tag, at the version pinned in the workflow. Fails on a finding, and never prints the secret                                                                                  | Every PR                                                                                            |
 
 The firmware job keeps IDF's ccache between runs (capped at 500 MB, restored
 from the newest run, so a PR starts from `main`'s) and prints its hit rate
