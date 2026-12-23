@@ -1,8 +1,7 @@
 /**
  * @file update_mode.h
  * @brief The board's side of a firmware update over XFER (#124): the esp_ota_*
- *        sink and the certificate sink (#165), the update task and the baud
- *        switch around libs/fw_update.
+ *        sink, the update task and the baud switch around libs/fw_update.
  *
  * ENTER_UPDATE reaches the enter_update hook inside dash_app_dispatch(), under
  * the LVGL lock, so the hook only checks the request (update_mode_accepts(),
@@ -23,8 +22,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "cert_store.h"
-
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -33,10 +30,8 @@ extern "C" {
  * @brief Find the slot an update would go to and set up the state machine.
  *        Reads the partition table, so app_main calls it before the RGB panel
  *        streams from PSRAM.
- * @param store app_main's certificate store, already loaded: a certificate
- *        install saves into it. It must outlive update mode.
  */
-void update_mode_init(const cert_store_t *store);
+void update_mode_init(void);
 
 /** @brief ENTER_UPDATE's baud is one the dash switches to: 0 (stay at 115200),
  *         115200, 230400, 460800 or 921600. */

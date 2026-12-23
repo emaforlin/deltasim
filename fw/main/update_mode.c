@@ -1,10 +1,7 @@
 #include "update_mode.h"
 
-#include <inttypes.h>
 #include <stddef.h>
 
-#include "cert_store.h"
-#include "dash_app.h"
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
@@ -13,16 +10,13 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "fw_update.h"
-#include "fw_update_cert_sink.h"
 #include "host_link.h"
-#include "license_port.h"
 #include "telemetry_consumer.h"
 #include "telemetry_protocol.h"
 
 static const char *TAG = "UPDATE";
 
-/* The certificate check runs mbedTLS's ECP, which needs 8 KB (license_port.h). */
-#define UPDATE_TASK_STACK_SIZE 8192
+#define UPDATE_TASK_STACK_SIZE 4096
 #define UPDATE_TASK_PRIORITY 4 /* above the render task it stands in for, below uart_task (5) */
 #define UPDATE_TASK_CORE 0	   /* the render loop's core, parked meanwhile */
 #define UPDATE_REBOOT_DELAY_MS 500 /* RESULT OK leaves before the restart */
@@ -77,41 +71,9 @@ static esp_err_t ota_set_boot(void *user) {
 	return esp_ota_set_boot_partition(s->partition);
 }
 
-/* ── The certificate sink (TELEM_XFER_KIND_CERTIFICATE) ───────────────── */
-
-TELEMETRY_STATIC_ASSERT(TELEM_XFER_CERT_SIZE == CERT_STORE_SIZE, "the XFER object is what cert_store holds");
-TELEMETRY_STATIC_ASSERT(TELEM_XFER_CERT_SIZE == LICENSE_CERT_SIZE, "the XFER object is what license checks");
-
-static const cert_store_t *s_cert_store;
-static fw_update_cert_sink_t s_cert;
-static bool s_cert_saved; /* the DONE that follows stored a certificate */
-
-static uint8_t cert_check(void *user, const uint8_t *cert, size_t len) {
-	(void)user;
-	const int64_t start_us = esp_timer_get_time();
-	/* CERT_STORE_OK: the bytes are here; only the check's result is mapped. */
-	const uint8_t state = dash_app_license_state(CERT_STORE_OK, license_port_check(cert, len, NULL));
-	ESP_LOGI(TAG, "certificate check: %s in %lld us, stack free %u", dash_app_license_state_name(state),
-			 (long long)(esp_timer_get_time() - start_us),
-			 (unsigned)(uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t)));
-	return state;
-}
-
-static esp_err_t cert_save(void *user, const uint8_t cert[TELEM_XFER_CERT_SIZE]) {
-	(void)user;
-	esp_err_t err = cert_store_save(s_cert_store, cert);
-	if (err == ESP_OK) {
-		s_cert_saved = true;
-		ESP_LOGI(TAG, "certificate stored, crc32 %08" PRIx32, telemetry_crc32(cert, TELEM_XFER_CERT_SIZE));
-	} else {
-		ESP_LOGE(TAG, "certificate not stored: %s", esp_err_to_name(err));
-	}
-	return err;
-}
-
 /* ── The state machine and its link ───────────────────────────────────── */
 
-static fw_update_sink_t s_sinks[2];
+static fw_update_sink_t s_sinks[1];
 static fw_update_t s_update; /* holds a 4 KB block: static, not on a task stack */
 static volatile bool s_active;
 
@@ -125,9 +87,7 @@ static void send_frame(void *user, uint8_t type, const void *payload, uint8_t le
 
 static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 
-void update_mode_init(const cert_store_t *store) {
-	s_cert_store = store;
-	fw_update_cert_sink_init(&s_cert, cert_check, cert_save, NULL);
+void update_mode_init(void) {
 	s_ota.partition = esp_ota_get_next_update_partition(NULL);
 	s_ota.open = false;
 	s_sinks[0] = (fw_update_sink_t){
@@ -141,7 +101,6 @@ void update_mode_init(const cert_store_t *store) {
 				.set_boot = ota_set_boot,
 				.user = &s_ota},
 	};
-	s_sinks[1] = fw_update_cert_sink(&s_cert);
 	const fw_update_config_t cfg = {
 		.sinks = s_sinks,
 		.sink_count = sizeof s_sinks / sizeof s_sinks[0],
@@ -203,7 +162,6 @@ static void update_task(void *arg) {
 
 	telemetry_consumer_clear_xfer(); /* stale frames from before update mode */
 	s_active = true;
-	s_cert_saved = false;
 	fw_update_start(&s_update, now_ms()); /* RESULT READY, still at 115200 */
 	/* Waits for READY to leave, then the dash switches; the host does once it has
 	 * read READY. A failed switch leaves UART0 at 115200, and the transfer then
@@ -224,8 +182,7 @@ static void update_task(void *arg) {
 	}
 
 	if (state == FW_UPDATE_DONE) {
-		ESP_LOGI(TAG, "%s; rebooting in %d ms", s_cert_saved ? "certificate stored" : "image installed",
-				 UPDATE_REBOOT_DELAY_MS);
+		ESP_LOGI(TAG, "image installed; rebooting into it in %d ms", UPDATE_REBOOT_DELAY_MS);
 		vTaskDelay(pdMS_TO_TICKS(UPDATE_REBOOT_DELAY_MS));
 		esp_restart(); /* does not return */
 	}
