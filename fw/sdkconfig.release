@@ -1,0 +1,10 @@
+# The release profile (#211): signed app images, checked on update only
+# (docs/architecture/firmware-update.md, "Signed images and keys"). Added after
+# sdkconfig.defaults, with a third file that sets CONFIG_SECURE_BOOT_SIGNING_KEY,
+# by tools/release_fw.py and by CI. A plain idf.py build does not read it.
+# esp_ota_end() rejects an update not signed with the running image's key; the
+# bootloader verifies nothing and no eFuse is burned, so a cable flash still
+# boots any image.
+CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=y
+CONFIG_SECURE_SIGNED_APPS_RSA_SCHEME=y
+CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=y

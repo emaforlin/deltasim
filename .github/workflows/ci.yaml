@@ -167,15 +167,29 @@ jobs:
           # without this, git describe (the app version) refuses the repo.
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           . "$IDF_PATH/export.sh"
-          # Signed images (#124) need a key to build. A throwaway one per run, so
-          # nothing is uploaded: a dash flashed with this image would reject every
-          # release. Releases are built and signed on the owner's machine
-          # (tools/release_fw.py, docs/guides/publishing-firmware.md).
-          mkdir -p keys
-          espsecure.py generate_signing_key --version 2 --scheme rsa3072 keys/signing_key.pem
           ccache --zero-stats
           idf.py build
+
+      # The release profile (#211), signed with a throwaway key so that it keeps
+      # building. Nothing is uploaded. Releases are built and signed on the owner's
+      # machine (tools/release_fw.py, docs/guides/publishing-firmware.md).
+      - name: Build the release profile
+        shell: bash
+        working-directory: fw
+        run: |
+          . "$IDF_PATH/export.sh"
+          # The runner's disk does not hold both build trees and the preflight's
+          # (#211). Nothing reads a tree once its build has passed.
+          rm -rf build
+          mkdir -p build-release
+          espsecure.py generate_signing_key --version 2 --scheme rsa3072 build-release/throwaway_key.pem
+          echo 'CONFIG_SECURE_BOOT_SIGNING_KEY="build-release/throwaway_key.pem"' > build-release/sdkconfig.key
+          idf.py -B build-release -D SDKCONFIG=build-release/sdkconfig \
+            -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.release;build-release/sdkconfig.key" build
+          espsecure.py verify_signature --version 2 --keyfile build-release/throwaway_key.pem build-release/fw.bin
           ccache --show-stats
+          rm -rf build-release
+          df -h .
 
       # The preflight image (#166): builds it, and proves that it cannot be built with
       # security options, links no eFuse writer and does not reboot on a wrong board.

@@ -164,7 +164,7 @@ built on the `Make…()` command builders the GUI will use too; both are tested 
 
 ### Firmware update (update-fw)
 
-`update-fw <file>` installs a signed image on the dash over the telemetry link (#125).
+`update-fw <file>` installs an image on the dash over the telemetry link (#125).
 `ExporterSession::UpdateFirmware()` reads the file and runs `CheckFirmwareImage()`; a
 refused file is logged and nothing is written. So is an image for another partition layout
 than `DashInfoTracker::Info()`'s; with no DEVICE_INFO yet it sends GET_INFO and does not start. Then each `Tick()` runs only

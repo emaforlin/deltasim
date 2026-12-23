@@ -105,12 +105,12 @@ the current skin from disk after you edit its `skin.json`.
 
 1. Install ESP-IDF following the [official guide](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/get-started/)
 2. Source the environment: `. $HOME/esp/esp-idf/export.sh`
-3. Once per machine, generate the key the build signs `fw.bin` with (#124). It is
-   gitignored, and `idf.py build` fails without it:
-   `espsecure.py generate_signing_key --version 2 --scheme rsa3072 fw/keys/signing_key.pem`.
-   A board then takes updates over USB only when they are signed with the key of the
-   image it runs; a cable flash boots anything
-   ([firmware update](docs/architecture/firmware-update.md#signed-images-and-keys)).
+
+The build needs no signing key, and a board running it takes any image over USB. A board on
+an official release takes only the next official one, until a cable flash puts a build of
+your own back ([firmware update](docs/architecture/firmware-update.md#signed-images-and-keys)).
+An `fw/sdkconfig` from before this change keeps signing on: delete it and run
+`idf.py fullclean`.
 
 #### Build & Flash
 
@@ -136,7 +136,7 @@ idf.py -p /dev/ttyUSB0 flash
 idf.py monitor                  # serial monitor at 115200 baud
 ```
 
-Once a board runs a signed image, later images can go over the telemetry link instead,
+Once a board runs this firmware, later images can go over the telemetry link instead,
 into the inactive OTA slot, with no reset and no boot mode:
 
 ```bash
@@ -255,7 +255,7 @@ every job.
 | :--------- | :--------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------- |
 | Host tests | `ubuntu-latest`        | Workflow preset `host-tests`: every test in `tests/`, including the exporter-to-firmware round trips (`test_telemetry_packer`, `test_console_commands`) that check both halves of `telemetry_protocol.h` against each other | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `tests/`, `tools/`, `telemetry_exporter/`, `fw/preflight/` |
 | Simulation | `ubuntu-latest`        | Workflow presets `sim-test` and `sim-test-asan`: builds `simulation_main`, runs `test_skin_switch` headless against real LVGL and the host tests, once plain and once with ASan                                             | The host tests' paths, plus `simulation/`                                                           |
-| Firmware   | `espressif/idf:v5.5.3` | `idf.py build` in `fw/`, and the preflight image in `fw/preflight/` (`fw/preflight/test/ci.sh`: its build, the security-option guard, no eFuse writer linked, QEMU), with the IDF version from `fw/dependencies.lock`, signed with a throwaway key generated per run. Uploads nothing: a dash flashed with that image would reject every release                         | `fw/`, `libs/`                                                                                      |
+| Firmware   | `espressif/idf:v5.5.3` | `idf.py build` in `fw/`, and the preflight image in `fw/preflight/` (`fw/preflight/test/ci.sh`: its build, the security-option guard, no eFuse writer linked, QEMU), with the IDF version from `fw/dependencies.lock`. It builds the default profile, unsigned, then the release profile with a throwaway key. Uploads nothing | `fw/`, `libs/`                                                                                      |
 | Exporter   | `windows-latest`       | Builds the CLI and the GUI with MinGW GCC 15.2 and static SDL2 from vcpkg. Uploads both `.exe` files as the `exporter-<sha>` artifact                                                                                       | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `telemetry_exporter/`                     |
 
 The firmware job keeps IDF's ccache between runs (capped at 500 MB, restored

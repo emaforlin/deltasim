@@ -733,6 +733,10 @@ void test_describe_xfer_status(void) {
     TEST_ASSERT_TRUE(flash.rfind("XFER_ERR_FLASH: ", 0) == 0);
     TEST_ASSERT_TRUE(flash.find("(esp_err 0x00000101)") != std::string::npos);
     TEST_ASSERT_TRUE(DescribeXferStatus(200, 0).rfind("status 200: ", 0) == 0);
+    const std::string image = DescribeXferStatus(XFER_ERR_IMAGE, 0x1503);
+    TEST_ASSERT_TRUE(image.rfind("XFER_ERR_IMAGE: ", 0) == 0);
+    TEST_ASSERT_TRUE(image.find("idf.py flash") != std::string::npos);
+    TEST_ASSERT_TRUE(image.find("(esp_err 0x00001503)") != std::string::npos);
 }
 
 int main(void) {

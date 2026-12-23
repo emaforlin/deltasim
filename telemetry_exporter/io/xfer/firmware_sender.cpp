@@ -83,7 +83,8 @@ const char* XferStatusMeaning(uint8_t status) {
         case XFER_ERR_FLASH:
             return "writing the update slot failed";
         case XFER_ERR_IMAGE:
-            return "the dash rejected the image: a bad header, or not signed with the key of the firmware it runs";
+            return "the dash rejected the image: a bad header, or not signed with the key of the firmware it runs. "
+                   "A dash on an official release takes a build of your own only by cable (idf.py flash)";
         case XFER_ERR_PROTOCOL:
             return "a malformed request (or a baud the dash does not switch to)";
         default:
