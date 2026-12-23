@@ -66,7 +66,7 @@ It builds on Windows with MinGW GCC and static SDL2: see
 - Commit messages follow Conventional Commits, as the log shows (`fix(fw): ...`,
   `feat(exporter): ...`, `docs: ...`), with the issue's number.
 - A pull request to `main` runs CI: host tests, simulation, firmware and exporter as the
-  changed paths need, and always the secret scan.
+  changed paths need.
 - On a first contribution, CI waits for the maintainer's approval before it runs.
 - A change that a host test can prove comes with one.
 

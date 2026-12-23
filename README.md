@@ -279,7 +279,7 @@ column below lists them. A change under `.github/workflows/` or
 diff that fails. Docs, `.claude/`, the issue templates, `README.md`,
 `CLAUDE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`,
 `THIRD_PARTY_NOTICES.md`, the `Makefile` and the editor and format config files
-run none. The secret scan always runs. A job skipped this way reports
+run none. A job skipped this way reports
 _skipped_, which GitHub counts as passing, so the required checks still clear.
 Pushes to `main` and manual runs always run every job.
 
@@ -289,7 +289,6 @@ Pushes to `main` and manual runs always run every job.
 | Simulation | `ubuntu-latest`        | Workflow presets `sim-test` and `sim-test-asan`: builds `simulation_main`, runs `test_skin_switch` headless against real LVGL and the host tests, once plain and once with ASan                                             | The host tests' paths, plus `simulation/`                                                           |
 | Firmware   | `espressif/idf:v5.5.3` | `idf.py build` in `fw/`, and the preflight image in `fw/preflight/` (`fw/preflight/test/ci.sh`: its build, the security-option guard, no eFuse writer linked, QEMU), with the IDF version from `fw/dependencies.lock`. It builds the default profile, unsigned, then the release profile with a throwaway key. Uploads nothing | `fw/`, `libs/`                                                                                      |
 | Exporter   | `windows-latest`       | Builds the CLI and the GUI with MinGW GCC 15.2 and static SDL2 from vcpkg. Uploads both `.exe` files as the `exporter-<sha>` artifact                                                                                       | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `telemetry_exporter/`                     |
-| Secrets    | `ubuntu-latest`        | gitleaks over every commit of every branch and tag, at the version pinned in the workflow. Fails on a finding, and never prints the secret                                                                                  | Every PR                                                                                            |
 
 The firmware job keeps IDF's ccache between runs (capped at 500 MB, restored
 from the newest run, so a PR starts from `main`'s) and prints its hit rate
