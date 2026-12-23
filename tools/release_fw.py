@@ -23,7 +23,9 @@ not higher than the latest release, and asks for a typed `yes`. Then it pushes
 the tag, creates the GitHub Release fw-v<version> of emaforlin/simracing_dash
 with fw.bin and stable.json attached (gh release create), and downloads both
 back with no login, from the addresses the exporter uses. --preview makes it a
-pre-release, which `latest` never points at.
+pre-release, which `latest` never points at. Run again for a version that is
+already released the same way, it publishes nothing and repeats only that
+read-back.
 
 Python standard library and GitHub's CLI (gh), signed in. tools/test_release_fw.py
 tests it without the network, GitHub or ESP-IDF.
@@ -32,6 +34,7 @@ tests it without the network, GitHub or ESP-IDF.
 import argparse
 import datetime
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -294,6 +297,9 @@ class Env:
             return e.code, b""
         except urllib.error.URLError as e:
             raise ReleaseError(f"cannot reach {url}: {e.reason}") from None
+        except (OSError, http.client.HTTPException) as e:
+            # A connection cut mid-download: IncompleteRead, a reset, a timeout.
+            raise ReleaseError(f"cannot read {url}: {e!r}") from None
 
 
 # ── Shared checks ──────────────────────────────────────────────────────────
@@ -339,7 +345,10 @@ def release_tag(env):
         bad = f" ({', '.join(tags)} is not fw-v<major>.<minor>.<patch>)" if tags else ""
         raise ReleaseError(f"HEAD has no release tag{bad}: tag it first, e.g. git tag fw-v1.4.0")
     if len(good) > 1:
-        raise ReleaseError(f"HEAD has {len(good)} release tags ({', '.join(good)}): keep one")
+        raise ReleaseError(
+            f"HEAD has {len(good)} release tags ({', '.join(good)}): keep one. A preview's tag can go "
+            f"(git tag -d <tag>): its pre-release on GitHub stays"
+        )
     return good[0]
 
 
@@ -429,11 +438,26 @@ def publish(env, preview=False):
         raise ReleaseError(f"{releases.repo} is private: exporters could not download the release. Make it public first")
     existing = releases.release(tag)
     if existing is not None:
-        kind = "a draft" if existing.get("isDraft") else "a pre-release" if existing.get("isPrerelease") else "a release"
-        raise ReleaseError(
-            f"{tag} is already {kind} of {releases.repo}: published releases are never replaced. "
-            "Tag and build a higher version" + (", or delete the draft on GitHub" if existing.get("isDraft") else "")
-        )
+        if existing.get("isDraft"):
+            raise ReleaseError(
+                f"{tag} is a draft release of {releases.repo}, left by a publish that stopped: delete it on GitHub "
+                "and publish again"
+            )
+        if bool(existing.get("isPrerelease")) != preview:
+            if existing.get("isPrerelease"):
+                raise ReleaseError(
+                    f"{tag} is already a pre-release of {releases.repo}: a preview uses its version. To release the "
+                    "same commit, delete the local tag (git tag -d " + tag + "), tag it with the next version and "
+                    "run build and publish again"
+                )
+            raise ReleaseError(f"{tag} is already a release of {releases.repo}: it cannot become a preview")
+        # The same publish again, after one that stopped in the read-back: check the files, change nothing.
+        env.say(f"{tag} is already {'a pre-release' if preview else 'a release'} of {releases.repo}: "
+                "reading its files back, nothing is published")
+        read_back(env, version, data, manifest_raw, latest=not preview and releases.latest_tag() == tag)
+        env.say(f"{tag}: both files read back equal with no login")
+        return
+
     latest_tag = releases.latest_tag()
     latest = tag_version(latest_tag) if latest_tag else None
     if latest_tag and latest is None:
@@ -454,18 +478,35 @@ def publish(env, preview=False):
 
     git(env, "push", "origin", f"refs/tags/{tag}")
     releases.create(tag, [p.fw_bin, p.manifest], prerelease=preview)
-
-    reads = [(download_url(firmware_key(version)), data), (download_url(f"{tag}/{MANIFEST_NAME}"), manifest_raw)]
-    if not preview:
-        reads.append((manifest_url(), manifest_raw))
-    for url, local in reads:
-        status, remote = env.anonymous_get(url)
-        if status != 200:
-            raise ReleaseError(f"an anonymous GET of {url} got {status}, not 200: exporters cannot read it")
-        if remote != local:
-            raise ReleaseError(f"{url} differs from the local file after the upload")
+    read_back(env, version, data, manifest_raw, latest=not preview)
     where = "as a pre-release" if preview else "as the latest release"
     env.say(f"published {version} {where} of {releases.repo}; both files read back equal with no login")
+
+
+def read_back(env, version, data, manifest_raw, latest):
+    """Download the release's files with no login, where the exporter does, and compare them with the local ones.
+
+    It runs once the release is live, so a failure says so: running publish again repeats only this check.
+    """
+    tag = release_tag_of(version)
+    reads = [(download_url(firmware_key(version)), data), (download_url(f"{tag}/{MANIFEST_NAME}"), manifest_raw)]
+    if latest:
+        reads.append((manifest_url(), manifest_raw))
+    for url, local in reads:
+        try:
+            status, remote = env.anonymous_get(url)
+        except ReleaseError as e:
+            raise ReleaseError(f"{tag} is published, but {e}. Run publish again to repeat only this check") from None
+        if status != 200:
+            raise ReleaseError(
+                f"{tag} is published, but an anonymous GET of {url} got {status}, not 200: exporters cannot read it. "
+                "Check the release on GitHub, then run publish again to repeat only this check"
+            )
+        if remote != local:
+            raise ReleaseError(
+                f"{tag} is published, but {url} differs from the local file: the release has other files than "
+                "fw/build-release. Check the release on GitHub; to replace it, tag and build a higher version"
+            )
 
 
 # ── Command line ───────────────────────────────────────────────────────────

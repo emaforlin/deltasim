@@ -9,6 +9,7 @@ temporary directory with the real telemetry_protocol.h.
 
 import datetime
 import hashlib
+import http.client
 import io
 import json
 import shutil
@@ -328,7 +329,7 @@ class BuildTests(RepoTestCase):
 
     def test_refuses_two_release_tags(self):
         self.env.tags = ["fw-v1.4.0", "fw-v1.4.1"]
-        self.assertRefused(self.build, "2 release tags")
+        self.assertRefused(self.build, "2 release tags", "git tag -d")
 
     def test_refuses_a_head_outside_origin_main(self):
         self.env.on_main = False
@@ -436,14 +437,47 @@ class PublishTests(RepoTestCase):
         self.assertFalse(self.env.asked)
         self.assertNothingPublished()
 
-    def test_refuses_an_already_released_version(self):
-        for kw, kind in (({}, "a release"), ({"prerelease": True}, "a pre-release"), ({"draft": True}, "a draft")):
-            self.gh.releases.clear()
-            self.gh.latest = None
-            self.gh.add("1.4.0", **kw)
-            self.assertRefused(self.publish, f"fw-v1.4.0 is already {kind}", "never replaced")
-            self.assertFalse(self.env.asked)
-            self.assertNothingPublished()
+    def test_refuses_a_draft_left_by_a_publish_that_stopped(self):
+        self.gh.add("1.4.0", draft=True)
+        self.assertRefused(self.publish, "fw-v1.4.0 is a draft release", "delete it on GitHub")
+        self.assertFalse(self.env.asked)
+        self.assertNothingPublished()
+
+    def test_a_preview_uses_its_version(self):
+        self.gh.add("1.4.0", prerelease=True)
+        self.assertRefused(self.publish, "already a pre-release", "git tag -d fw-v1.4.0", "next version")
+        self.assertFalse(self.env.asked)
+        self.assertNothingPublished()
+
+    def test_a_release_cannot_become_a_preview(self):
+        self.gh.add("1.4.0")
+        self.assertRefused(lambda: self.publish(preview=True), "already a release", "cannot become a preview")
+        self.assertNothingPublished()
+
+    def test_publishing_again_repeats_only_the_read_back(self):
+        self.publish()
+        self.gh.created.clear()
+        self.env.commands.clear()
+        self.env.gets.clear()
+        self.env.asked = False
+        self.publish()
+        self.assertNothingPublished()
+        self.assertFalse(self.env.asked)
+        self.assertEqual(len(self.env.gets), 3)
+        self.assertIn("nothing is published", "\n".join(self.env.output))
+
+    def test_publishing_again_skips_latest_once_a_higher_release_is_out(self):
+        self.publish()
+        self.gh.add("1.5.0")
+        self.env.gets.clear()
+        self.publish()
+        self.assertNotIn(rf.manifest_url(), self.env.gets)
+
+    def test_publishing_again_refuses_a_release_with_other_files(self):
+        self.gh.add("1.4.0")
+        self.gh.releases["fw-v1.4.0"]["files"]["fw.bin"] = make_image("1.4.0", size=4096)  # another image
+        self.assertRefused(self.publish, "fw-v1.4.0 is published, but", "other files", "higher version")
+        self.assertNothingPublished()
 
     def test_refuses_a_version_not_higher_than_the_latest_release(self):
         for latest in ("1.4.1", "1.10.0", "2.0.0"):
@@ -512,12 +546,30 @@ class PublishTests(RepoTestCase):
             self.gh.releases.clear()
             self.gh.latest = None
             self.gh.mangle = name
-            self.assertRefused(self.publish, f"fw-v1.4.0/{name}", "differs from the local file")
+            self.assertRefused(self.publish, "fw-v1.4.0 is published, but", f"fw-v1.4.0/{name}", "differs from the local file")
 
     def test_fails_when_a_file_is_not_served_to_anyone(self):
         get = self.gh.anonymous_get
         self.gh.anonymous_get = lambda url: (404, b"") if url.endswith("fw.bin") else get(url)
-        self.assertRefused(self.publish, "download/fw-v1.4.0/fw.bin", "got 404, not 200")
+        self.assertRefused(
+            self.publish, "fw-v1.4.0 is published, but", "download/fw-v1.4.0/fw.bin", "got 404, not 200", "run publish again"
+        )
+
+    def test_a_download_cut_after_the_release_can_be_checked_again(self):
+        get = self.gh.anonymous_get
+
+        def cut(url):
+            raise rf.ReleaseError(f"cannot read {url}: IncompleteRead(100 bytes read, 8092 more expected)")
+
+        self.gh.anonymous_get = cut
+        self.assertRefused(self.publish, "fw-v1.4.0 is published, but", "IncompleteRead", "publish again")
+        self.assertEqual(self.gh.latest, "fw-v1.4.0")
+        # The second run publishes nothing and only reads back.
+        self.gh.anonymous_get = get
+        self.gh.created.clear()
+        self.env.commands.clear()
+        self.publish()
+        self.assertNothingPublished()
 
     def test_preview_is_a_pre_release_that_latest_never_points_at(self):
         self.gh.add("1.3.2")
@@ -541,6 +593,52 @@ class PublishTests(RepoTestCase):
         for argv in (["publish", "--bucket", "b"], ["publish", "--profile", "p"]):
             with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 rf.main(argv, env=self.env)
+
+
+# ── The anonymous read-back ────────────────────────────────────────────────
+
+
+class AnonymousGetTests(unittest.TestCase):
+    URL = rf.RELEASES_URL + "download/fw-v1.4.0/fw.bin"
+
+    def get_with(self, read):
+        class Response:
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return read()
+
+        real = rf.urllib.request.urlopen
+        rf.urllib.request.urlopen = lambda *a, **kw: Response()
+        try:
+            return rf.Env().anonymous_get(self.URL)
+        finally:
+            rf.urllib.request.urlopen = real
+
+    def test_returns_the_body(self):
+        self.assertEqual(self.get_with(lambda: b"abc"), (200, b"abc"))
+
+    def test_a_cut_download_is_a_refusal_not_a_traceback(self):
+        def incomplete():
+            raise http.client.IncompleteRead(b"x" * 100, 8092)
+
+        def reset():
+            raise ConnectionResetError(104, "Connection reset by peer")
+
+        def timeout():
+            raise TimeoutError("timed out")
+
+        for read, fragment in ((incomplete, "IncompleteRead"), (reset, "Connection reset"), (timeout, "timed out")):
+            with self.assertRaises(rf.ReleaseError) as cm:
+                self.get_with(read)
+            self.assertIn(self.URL, str(cm.exception))
+            self.assertIn(fragment, str(cm.exception))
 
 
 # ── GitHub's CLI ───────────────────────────────────────────────────────────

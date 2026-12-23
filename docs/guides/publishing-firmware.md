@@ -120,9 +120,10 @@ tools/release_fw.py publish [--preview]
 1. It checks that `fw.bin` is the file `stable.json` describes (sha256, size, version
    and partition layout) and that its signature is the release key's, and that the tag
    `fw-v<version>` exists in this clone.
-2. It refuses a private repo, a version that already has a release (published,
-   pre-release or draft), and one not higher than the release `latest` points at
-   (numeric order: 1.10.0 is higher than 1.9.0).
+2. It refuses a private repo, a draft release of that version, and a version not
+   higher than the release `latest` points at (numeric order: 1.10.0 is higher than
+   1.9.0). A version that already has a release of the same kind goes straight to
+   step 5 (below).
 3. It shows the repo, the latest version and the new one, and asks for `yes`. Anything
    else publishes nothing.
 4. It pushes the tag to `origin`, then runs
@@ -135,9 +136,18 @@ tools/release_fw.py publish [--preview]
 If `gh release create` stops halfway it may leave a draft release: delete it on GitHub
 and run `publish` again. The pushed tag stays.
 
+If step 5 fails, the release is already live: the message says so. Check the release on
+GitHub and run `publish` again. For a version that is already released the same way
+(both release or both `--preview`), it publishes nothing and repeats only the read-back.
+A release whose files differ from `fw/build-release` is refused: publish a higher
+version instead.
+
 **`--preview`** makes the release a pre-release (`--prerelease`), which `latest` never
 points at, so no exporter offers it. Try it with the GUI's `--update-url` against a test
-server. A pre-release uses its version: publish the fix as the next one.
+server. A pre-release uses its version: publish the fix as the next one. To release a
+preview that was good, delete its local tag (`git tag -d fw-v1.4.0`; the pre-release and
+its tag on GitHub stay), tag the same commit with the next version (`git tag fw-v1.4.1`)
+and run `build` and `publish` again: `build` refuses a commit with two release tags.
 
 ## The manifest
 
