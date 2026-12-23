@@ -178,6 +178,9 @@ jobs:
         working-directory: fw
         run: |
           . "$IDF_PATH/export.sh"
+          # The runner's disk does not hold both build trees and the preflight's
+          # (#211). Nothing reads a tree once its build has passed.
+          rm -rf build
           mkdir -p build-release
           espsecure.py generate_signing_key --version 2 --scheme rsa3072 build-release/throwaway_key.pem
           echo 'CONFIG_SECURE_BOOT_SIGNING_KEY="build-release/throwaway_key.pem"' > build-release/sdkconfig.key
@@ -185,6 +188,8 @@ jobs:
             -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.release;build-release/sdkconfig.key" build
           espsecure.py verify_signature --version 2 --keyfile build-release/throwaway_key.pem build-release/fw.bin
           ccache --show-stats
+          rm -rf build-release
+          df -h .
 
       # The preflight image (#166): builds it, and proves that it cannot be built with
       # security options, links no eFuse writer and does not reboot on a wrong board.
