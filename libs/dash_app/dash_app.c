@@ -20,7 +20,6 @@ static const char *TAG = "DASH_APP";
 
 TELEMETRY_STATIC_ASSERT(SKIN_SCHEMA_VERSION >= 0 && SKIN_SCHEMA_VERSION <= UINT8_MAX,
 						"DEVICE_INFO carries the skin schema version in one byte");
-TELEMETRY_STATIC_ASSERT(LICENSE_MAC_SIZE == TELEM_DEVINFO_MAC_LEN, "DEVICE_INFO carries the whole factory MAC");
 
 void dash_app_init(dash_app_t *app, skin_engine_t *skin, render_engine_t *render, const char *skins_root,
 				   const dash_app_hooks_t *hooks) {
@@ -48,18 +47,6 @@ esp_err_t dash_app_boot_prepare(dash_app_t *app, const dash_app_boot_opts_t *opt
 	 * this skin whether its skin.json, its assets or its build fail; every
 	 * earlier exit leaves it empty (resolve clears it on failure too). */
 	skin->skin_dir[0] = '\0';
-
-	app->license_state = opts->license.state;
-	app->locked = opts->license.required && opts->license.state != TELEM_LICENSE_VALID;
-	if (app->locked) {
-		const uint8_t *m = opts->license.mac;
-		snprintf(app->boot_error, sizeof(app->boot_error),
-				 "This dash is not activated.\n\nActivate it at " DASH_APP_ACTIVATION_PORTAL
-				 "\nMAC %02x:%02x:%02x:%02x:%02x:%02x\nReason: %s",
-				 m[0], m[1], m[2], m[3], m[4], m[5], dash_app_license_state_name(app->license_state));
-		ESP_LOGW(TAG, "locked: licence %s, no skin loaded", dash_app_license_state_name(app->license_state));
-		return ESP_ERR_INVALID_STATE;
-	}
 
 	if (!opts->storage_ok) {
 		snprintf(app->boot_error, sizeof(app->boot_error), "No SD card");
@@ -108,12 +95,6 @@ esp_err_t dash_app_boot_prepare(dash_app_t *app, const dash_app_boot_opts_t *opt
 
 void dash_app_boot_finish(dash_app_t *app) {
 	skin_engine_t *skin = app->skin;
-
-	if (app->locked) {
-		ESP_LOGW(TAG, "boot: lock screen shown (licence %s)", dash_app_license_state_name(app->license_state));
-		skin_engine_show_error(skin, app->boot_error);
-		return;
-	}
 
 	if (skin->desc && skin_engine_build_ui(skin) != ESP_OK) {
 		snprintf(app->boot_error, sizeof(app->boot_error), "Skin '%s' failed to build", app->boot_name);
@@ -174,22 +155,6 @@ static void commit_skin_switch(dash_app_t *app, const char *what, skin_staged_t 
 	}
 }
 
-/* What a locked dash (#163) still runs: what it takes to activate it, update it or
- * restart it. Everything else is refused, an opcode this build does not know too, so
- * a new opcode stays refused while locked until it is added here on purpose. */
-static bool locked_allows(uint8_t command) {
-	switch (command) {
-	case SYS_CMD_NOP:
-	case SYS_CMD_GET_INFO:
-	case SYS_CMD_GET_CERT:
-	case SYS_CMD_ENTER_UPDATE:
-	case SYS_CMD_REBOOT:
-		return true;
-	default:
-		return false;
-	}
-}
-
 void dash_app_dispatch(dash_app_t *app, const telemetry_command_t *cmd) {
 	skin_engine_t *skin = app->skin;
 #define REQUIRE_ARGS(n)                                                                                                \
@@ -197,12 +162,6 @@ void dash_app_dispatch(dash_app_t *app, const telemetry_command_t *cmd) {
 		ESP_LOGW(TAG, "system cmd 0x%02X (seq %u): expected %d arg(s), got %u", cmd->command, cmd->seq, (int)(n),      \
 				 cmd->arg_len);                                                                                        \
 		return;                                                                                                        \
-	}
-
-	if (app->locked && !locked_allows(cmd->command)) {
-		ESP_LOGW(TAG, "system cmd 0x%02X (seq %u) refused: dash locked (licence %s)", cmd->command, cmd->seq,
-				 dash_app_license_state_name(app->license_state));
-		return;
 	}
 
 	switch ((system_cmd_ops_t)cmd->command) {
@@ -360,14 +319,6 @@ void dash_app_dispatch(dash_app_t *app, const telemetry_command_t *cmd) {
 		app->hooks.send_device_info(app->hooks.user);
 		break;
 
-	case SYS_CMD_GET_CERT:
-		if (!app->hooks.send_device_cert) {
-			ESP_LOGI(TAG, "GET_CERT (seq %u): no host link on this platform — ignored", cmd->seq);
-			break;
-		}
-		app->hooks.send_device_cert(app->hooks.user);
-		break;
-
 	case SYS_CMD_ENTER_UPDATE: {
 		REQUIRE_ARGS(4);
 		const uint32_t baud = (uint32_t)cmd->args[0] | ((uint32_t)cmd->args[1] << 8) | ((uint32_t)cmd->args[2] << 16) |
@@ -403,90 +354,4 @@ void dash_app_fill_device_info(telemetry_device_info_t *out, const char *fw_vers
 		/* memset left the padding and the terminator in place. */
 		strncpy(out->fw_version, fw_version, sizeof(out->fw_version) - 1);
 	}
-}
-
-uint8_t dash_app_license_state(cert_store_status_t store, license_result_t check) {
-	switch (store) {
-	case CERT_STORE_EMPTY:
-		return TELEM_LICENSE_MISSING;
-	case CERT_STORE_BAD_SIZE:
-		return TELEM_LICENSE_BAD_LENGTH;
-	case CERT_STORE_UNAVAILABLE:
-		return TELEM_LICENSE_STORAGE_ERROR;
-	case CERT_STORE_OK:
-		break;
-	default:
-		return TELEM_LICENSE_VERIFY_ERROR;
-	}
-
-	switch (check) {
-	case LICENSE_VALID:
-		return TELEM_LICENSE_VALID;
-	case LICENSE_BAD_LENGTH:
-		return TELEM_LICENSE_BAD_LENGTH;
-	case LICENSE_UNKNOWN_VERSION:
-		return TELEM_LICENSE_UNKNOWN_VERSION;
-	case LICENSE_UNKNOWN_KEY:
-		return TELEM_LICENSE_UNKNOWN_KEY;
-	case LICENSE_BAD_SIGNATURE:
-		return TELEM_LICENSE_BAD_SIGNATURE;
-	case LICENSE_WRONG_DEVICE:
-		return TELEM_LICENSE_WRONG_DEVICE;
-	default:
-		return TELEM_LICENSE_VERIFY_ERROR;
-	}
-}
-
-const char *dash_app_license_state_name(uint8_t state) {
-	switch (state) {
-	case TELEM_LICENSE_VALID:
-		return "valid";
-	case TELEM_LICENSE_MISSING:
-		return "missing";
-	case TELEM_LICENSE_BAD_LENGTH:
-		return "bad_length";
-	case TELEM_LICENSE_UNKNOWN_VERSION:
-		return "unknown_version";
-	case TELEM_LICENSE_UNKNOWN_KEY:
-		return "unknown_key";
-	case TELEM_LICENSE_BAD_SIGNATURE:
-		return "bad_signature";
-	case TELEM_LICENSE_WRONG_DEVICE:
-		return "wrong_device";
-	case TELEM_LICENSE_VERIFY_ERROR:
-		return "verify_error";
-	case TELEM_LICENSE_STORAGE_ERROR:
-		return "storage_error";
-	default:
-		return "unknown";
-	}
-}
-
-uint8_t dash_app_device_cert_frames(size_t cert_len) {
-	if (cert_len == 0 || cert_len > (size_t)UINT8_MAX * TELEM_DEVCERT_DATA_MAX) {
-		return 1;
-	}
-	return (uint8_t)((cert_len + TELEM_DEVCERT_DATA_MAX - 1) / TELEM_DEVCERT_DATA_MAX);
-}
-
-size_t dash_app_fill_device_cert(telemetry_device_cert_t *out, const uint8_t *cert, size_t cert_len, uint8_t part) {
-	memset(out, 0, sizeof(*out));
-	if (!cert || cert_len > (size_t)UINT8_MAX * TELEM_DEVCERT_DATA_MAX) {
-		cert_len = 0;
-	}
-	if (part >= dash_app_device_cert_frames(cert_len)) {
-		return 0;
-	}
-	if (cert_len == 0) {
-		return TELEM_DEVCERT_HEADER_SIZE;
-	}
-	const size_t offset = (size_t)part * TELEM_DEVCERT_DATA_MAX;
-	size_t n = cert_len - offset;
-	if (n > TELEM_DEVCERT_DATA_MAX) {
-		n = TELEM_DEVCERT_DATA_MAX;
-	}
-	out->part = part;
-	out->parts = dash_app_device_cert_frames(cert_len);
-	memcpy(out->data, cert + offset, n);
-	return TELEM_DEVCERT_HEADER_SIZE + n;
 }

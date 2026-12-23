@@ -1,15 +1,15 @@
 #include "dash_info.h"
 
-#include <algorithm>
 #include <cstring>
-#include <iterator>
+
+#include "telemetry_protocol.h"
 
 std::optional<DashDeviceInfo> ParseDeviceInfo(const uint8_t* payload, size_t len) {
-    if (payload == nullptr || len < TELEM_DEVINFO_MIN_PAYLOAD) {
+    if (payload == nullptr || len < sizeof(telemetry_device_info_t)) {
         return std::nullopt;
     }
-    telemetry_device_info_t wire{};
-    std::memcpy(&wire, payload, std::min(len, sizeof(wire)));
+    telemetry_device_info_t wire;
+    std::memcpy(&wire, payload, sizeof(wire));
 
     DashDeviceInfo info;
     info.proto_major = wire.proto_major;
@@ -20,10 +20,6 @@ std::optional<DashDeviceInfo> ParseDeviceInfo(const uint8_t* payload, size_t len
     info.flags = wire.flags;
     // NUL-padded, but not trusted to be terminated.
     info.fw_version.assign(wire.fw_version, strnlen(wire.fw_version, sizeof(wire.fw_version)));
-    if (len >= sizeof(wire)) {  // the 1.2 identity, read only whole
-        info.license_state = wire.license_state;
-        std::copy(std::begin(wire.mac), std::end(wire.mac), info.mac.begin());
-    }
     return info;
 }
 

@@ -18,10 +18,10 @@ void tearDown(void) {}
 
 /* ── Version and layout ───────────────────────────────────────────────── */
 
-/* 1.2: the licence state, the MAC and the certificate (#164). */
-void test_protocol_version_is_1_2(void) {
+/* 1.1: the XFER bulk transfer (#124, #125). */
+void test_protocol_version_is_1_1(void) {
 	TEST_ASSERT_EQUAL_INT(1, TELEM_PROTOCOL_MAJOR);
-	TEST_ASSERT_EQUAL_INT(2, TELEM_PROTOCOL_MINOR);
+	TEST_ASSERT_EQUAL_INT(1, TELEM_PROTOCOL_MINOR);
 }
 
 void test_dash_to_host_types_start_at_0x20(void) {
@@ -29,13 +29,10 @@ void test_dash_to_host_types_start_at_0x20(void) {
 	TEST_ASSERT_EQUAL_HEX8(0x20, TELEM_PKT_DEVICE_INFO);
 	TEST_ASSERT_TRUE(TELEM_PKT_DEVICE_INFO >= TELEM_PKT_DASH_TO_HOST_MIN);
 	TEST_ASSERT_EQUAL_HEX8(0x07, SYS_CMD_GET_INFO);
-	TEST_ASSERT_EQUAL_HEX8(0x23, TELEM_PKT_DEVICE_CERT);
-	TEST_ASSERT_TRUE(TELEM_PKT_DEVICE_CERT >= TELEM_PKT_DASH_TO_HOST_MIN);
-	TEST_ASSERT_EQUAL_HEX8(0x09, SYS_CMD_GET_CERT);
 }
 
 void test_device_info_layout(void) {
-	TEST_ASSERT_EQUAL_size_t(45, sizeof(telemetry_device_info_t));
+	TEST_ASSERT_EQUAL_size_t(38, sizeof(telemetry_device_info_t));
 	TEST_ASSERT_EQUAL_size_t(0, offsetof(telemetry_device_info_t, proto_major));
 	TEST_ASSERT_EQUAL_size_t(1, offsetof(telemetry_device_info_t, proto_minor));
 	TEST_ASSERT_EQUAL_size_t(2, offsetof(telemetry_device_info_t, skin_schema));
@@ -48,34 +45,8 @@ void test_device_info_layout(void) {
 	TEST_ASSERT_EQUAL_HEX8(0x02, TELEM_DEVINFO_FLAG_PENDING_VERIFY);
 	TEST_ASSERT_EQUAL_INT(1, TELEM_DEVINFO_LAYOUT_AB_OTA);
 	TEST_ASSERT_EQUAL_INT(2, TELEM_DEVINFO_LAYOUT_AB_OTA_KEYS);
-	/* 1.2, appended after the 38 bytes every older reader knows. */
-	TEST_ASSERT_EQUAL_INT(38, TELEM_DEVINFO_MIN_PAYLOAD);
-	TEST_ASSERT_EQUAL_size_t(38, offsetof(telemetry_device_info_t, license_state));
-	TEST_ASSERT_EQUAL_size_t(39, offsetof(telemetry_device_info_t, mac));
-	TEST_ASSERT_EQUAL_size_t(6, sizeof(((telemetry_device_info_t *)0)->mac));
 	TEST_ASSERT_EQUAL_HEX8(0x04, TELEM_DEVINFO_FLAG_HARDENED);
-	TEST_ASSERT_EQUAL_INT(0, TELEM_LICENSE_UNKNOWN);
-	TEST_ASSERT_EQUAL_INT(1, TELEM_LICENSE_VALID);
-	TEST_ASSERT_EQUAL_INT(2, TELEM_LICENSE_MISSING);
-	TEST_ASSERT_EQUAL_INT(3, TELEM_LICENSE_BAD_LENGTH);
-	TEST_ASSERT_EQUAL_INT(4, TELEM_LICENSE_UNKNOWN_VERSION);
-	TEST_ASSERT_EQUAL_INT(5, TELEM_LICENSE_UNKNOWN_KEY);
-	TEST_ASSERT_EQUAL_INT(6, TELEM_LICENSE_BAD_SIGNATURE);
-	TEST_ASSERT_EQUAL_INT(7, TELEM_LICENSE_WRONG_DEVICE);
-	TEST_ASSERT_EQUAL_INT(8, TELEM_LICENSE_VERIFY_ERROR);
-	TEST_ASSERT_EQUAL_INT(9, TELEM_LICENSE_STORAGE_ERROR);
-}
-
-void test_device_cert_layout(void) {
-	TEST_ASSERT_EQUAL_size_t(0, offsetof(telemetry_device_cert_t, part));
-	TEST_ASSERT_EQUAL_size_t(1, offsetof(telemetry_device_cert_t, parts));
-	TEST_ASSERT_EQUAL_size_t(2, offsetof(telemetry_device_cert_t, data));
-	TEST_ASSERT_EQUAL_INT(62, TELEM_DEVCERT_DATA_MAX);
-	TEST_ASSERT_EQUAL_size_t(64, sizeof(telemetry_device_cert_t));
-
-	const telemetry_device_cert_t cert = {.part = 0, .parts = 2};
-	uint8_t out[TELEMETRY_MAX_FRAME_SIZE];
-	TEST_ASSERT_EQUAL_size_t(69, telemetry_frame_build(TELEM_PKT_DEVICE_CERT, &cert, 64, out, sizeof out));
+	TEST_ASSERT_EQUAL_INT(38, TELEM_DEVINFO_MIN_PAYLOAD);
 }
 
 /* Read out of fw.bin by the hosts, tools/xfer_send.py included (#157). */
@@ -174,10 +145,9 @@ void test_system_command_frame_reaches_the_queue(void) {
 
 int main(void) {
 	UNITY_BEGIN();
-	RUN_TEST(test_protocol_version_is_1_2);
+	RUN_TEST(test_protocol_version_is_1_1);
 	RUN_TEST(test_dash_to_host_types_start_at_0x20);
 	RUN_TEST(test_device_info_layout);
-	RUN_TEST(test_device_cert_layout);
 	RUN_TEST(test_image_desc_layout);
 	RUN_TEST(test_frame_build_writes_header_payload_and_crc);
 	RUN_TEST(test_frame_build_empty_payload);

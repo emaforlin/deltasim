@@ -2,9 +2,8 @@
 
 How the dash takes a firmware image over the telemetry link and installs it in
 the inactive OTA slot (#124). The transfer is generic: BEGIN names a `kind`. A
-firmware image is kind 1, and the device certificate is kind 2 (#165, see
-[Certificate install](#certificate-install-kind-2)). A skin bundle can later travel as
-a new kind over the same packets. The slots, the rollback and DEVICE_INFO come from #121 and #122. The
+firmware image is kind 1, and a skin bundle can later travel as a new kind over the same
+packets. The slots, the rollback and DEVICE_INFO come from #121 and #122. The
 exporter sends an image with `update-fw <file>` (#125).
 
 ## Pieces
@@ -16,8 +15,7 @@ exporter sends an image with `update-fw <file>` (#125).
 | `fw_update` | `libs/fw_update/include/fw_update.h` | The state machine over injected sinks. It has no clock (time comes in as a parameter), no LVGL and no ESP-IDF API beyond `esp_err_t`. |
 | `xfer_sha256` | `libs/fw_update/include/xfer_sha256.h` | Software SHA-256, the same code on the board and in the host tests. |
 | `ENTER_UPDATE` dispatch | `libs/dash_app/dash_app.c` | Calls `dash_app_hooks_t.enter_update(user, baud)`. A NULL hook logs and ignores it. |
-| `fw_update_cert_sink` | `libs/fw_update/include/fw_update_cert_sink.h` | The 108-byte RAM sink: the check at `end`, the store at `set_boot`. |
-| Update mode | `fw/main/update_mode.c` | The `esp_ota_*` sink and the certificate sink, the update task on Core 0 and the accepted bauds. The only file that calls `esp_ota_begin/write/end/abort`. |
+| Update mode | `fw/main/update_mode.c` | The `esp_ota_*` sink, the update task on Core 0 and the accepted bauds. The only file that calls `esp_ota_begin/write/end/abort`. |
 | UART0 | `fw/main/host_link.c` | `host_link_reconfigure()` (baud and RX buffer, after TX has drained) and `host_link_read()`, which never reads while the driver is reinstalled. |
 | Board glue | `fw/main/main.c` | The `enter_update` hook, parking the render loop with the backlight off and the LVGL lock held, and `uart_task`'s backpressure in update mode. |
 | Sender (exporter) | `telemetry_exporter/io/xfer/` | `FirmwareSender` and the image check behind the exporter's `update-fw <file>`; see [Exporter](#exporter-update-fw). |
@@ -36,18 +34,16 @@ most 64 bytes, multi-byte fields little-endian.
 | `XFER_END` (0x13) | host → dash | none | 0 |
 | `XFER_ABORT` (0x14) | host → dash | none | 0 |
 | `XFER_ACK` (0x21) | dash → host | `telemetry_xfer_ack_t`: `u32 next_offset`, `u32 block_crc32` | 8 |
-| `XFER_RESULT` (0x22) | dash → host | `telemetry_xfer_result_t`: `u8 status` (`xfer_status_t`), `i32 err` (`esp_err_t`, or the licence reason for a certificate) | 5 |
+| `XFER_RESULT` (0x22) | dash → host | `telemetry_xfer_result_t`: `u8 status` (`xfer_status_t`), `i32 err` (`esp_err_t`) | 5 |
 
 - **`block_crc32`** is CRC-32/ISO-HDLC (zlib's `crc32`) of the block just written, and 0 in
   the ACK to BEGIN. It lets the host confirm each 4 KB block as it lands.
 - **`sha256`** covers all `size` bytes. It checks the transfer's integrity. The signature
   checks who built the image (see [Signed images](#signed-images-and-keys)).
-- **The protocol version is 1.2.** 1.1 brought the XFER packets and `ENTER_UPDATE`,
+- **The protocol version is 1.1.** 1.1 brought the XFER packets and `ENTER_UPDATE`,
   made together with the exporter's sender (#125): a dash that reports 1.1 or later
   in DEVICE_INFO can be updated over the link. Firmware built at 1.0 that already has
   update mode (#124) takes an update too; one without it never answers `READY`.
-  1.2 brought kind 2, with #164's DEVICE_INFO fields. A dash at 1.2 from before #165
-  answers kind 2 with `XFER_ERR_PROTOCOL`.
 
 ## Partition layout
 
@@ -190,7 +186,7 @@ Every failure, ABORT or timeout ends in `FW_UPDATE_ABORT` the same way:
 | `XFER_ERR_ABORTED` | 6 | The host sent ABORT | 0 |
 | `XFER_ERR_TIMEOUT` | 7 | 3 s without an XFER frame | 0 |
 | `XFER_ERR_FLASH` | 8 | `begin`, `write` or `set_boot` failed; or ENTER_UPDATE while the running image is still `PENDING_VERIFY` (its first ~10 s after an update), answered at once at 115200 | its `esp_err_t`; `ESP_ERR_OTA_ROLLBACK_INVALID_STATE` (0x1506) for `PENDING_VERIFY` |
-| `XFER_ERR_IMAGE` | 9 | `end` rejected the image: bad header, or, on a release, no signature from its key; for a certificate, the licence check failed | its `esp_err_t`; for a certificate, the `TELEM_LICENSE_*` reason (3-8) |
+| `XFER_ERR_IMAGE` | 9 | `end` rejected the image: bad header, or a signature from another key | its `esp_err_t` |
 | `XFER_ERR_PROTOCOL` | 10 | A malformed request: unknown kind, size 0, short payload, DATA or END before BEGIN, data past `size`, bad baud | 0 |
 
 ## Timeouts, block size and window
@@ -283,50 +279,6 @@ mitigation as a skin switch ([skin switching](skin-switch.md#display-during-a-sw
   fixed upstream in v6.1.1 and on `release/v5.5` after v5.5.6; this firmware builds
   with v5.5.3.
 
-## Certificate install (kind 2)
-
-A host installs the 108-byte device certificate
-([device certificate](device-certificate.md)) into a running dash with the same
-packets and states as a firmware image (#165). It activates a dash, or repairs its
-activation, with no cable flash.
-
-- **Sequence.** GET_INFO, ENTER_UPDATE, `READY`, BEGIN(kind 2, size, sha256, version),
-  DATA, END, RESULT. A certificate is two DATA frames (60 + 48 bytes), one block and one
-  ACK: `ACK(108, CRC-32)`.
-- **Capacity 108** (`TELEM_XFER_CERT_SIZE`). BEGIN over it gets `XFER_ERR_TOO_LARGE`. A
-  shorter object is accepted at BEGIN and refused at END with `bad_length`.
-- **Order.** `end` checks the certificate against the factory MAC and the compiled-in
-  keys, then `fw_update` compares the SHA-256, then `set_boot` commits it to NVS
-  (`cert_store_save()`, the blob `license`/`cert`).
-- **Nothing is written before `set_boot`.** The bytes wait in RAM. Every failure, ABORT
-  or timeout zeroes the buffer, and the stored certificate stays as it was.
-- **After `OK`** the dash reboots 500 ms later. The boot checks the stored certificate
-  again, and DEVICE_INFO's `license_state` reports the result.
-- **A refused certificate** ends in `XFER_ERR_IMAGE`, and `err` says why. It is never 0:
-  a check that returns no reason is reported as 8.
-
-  | `err` | Reason |
-  |---|---|
-  | 3 | `bad_length` |
-  | 4 | `unknown_version` |
-  | 5 | `unknown_key` |
-  | 6 | `bad_signature` |
-  | 7 | `wrong_device` |
-  | 8 | `verify_error` |
-
-  A failed NVS commit is `XFER_ERR_FLASH` with its `esp_err_t`
-  (`ESP_ERR_INVALID_STATE`, 0x103, if NVS did not come up at boot).
-- **The check takes about 0.2 s** of ECDSA in the update task on Core 0, whose stack is
-  8 KB for mbedTLS. Rendering is parked and the backlight is off.
-- **Log lines** (tag `UPDATE`; the certificate bytes are never logged):
-  - `certificate check: <state> in <n> us, stack free <n>`
-  - `certificate stored, crc32 <8 hex>`, or `certificate not stored: <esp_err>`
-  - `certificate stored; rebooting in 500 ms`
-
-  The CRC-32 is the one the boot's `cert: ok` line and `tools/dash_query.py` print.
-- **No eFuse is involved.** This is the only way to repair the licence of a dash without
-  download mode.
-
 ## Signed images and keys
 
 There are two build profiles. Both are the same firmware; only signing differs.
@@ -367,7 +319,7 @@ There are two build profiles. Both are the same firmware; only signing differs.
 ## Sender (`tools/xfer_send.py`)
 
 ```bash
-tools/xfer_send.py --port /dev/ttyUSB0 [--baud 921600] [--kind firmware|certificate]
+tools/xfer_send.py --port /dev/ttyUSB0 [--baud 921600]
                    [--corrupt-at OFFSET] [--stall-at OFFSET] fw/build/fw.bin
 ```
 
@@ -401,20 +353,11 @@ tools/xfer_send.py --port /dev/ttyUSB0 [--baud 921600] [--kind firmware|certific
   - After 30 s it says whether the dash was silent or still pending.
 - **`--corrupt-at`** flips one byte after the SHA-256 is taken, and the expected CRC-32s
   follow the corrupted bytes, so the dash, not the sender, has to catch it.
-- **`--kind certificate`** sends a [certificate](#certificate-install-kind-2):
-  - the file is exactly 108 bytes, and there is no `0xE9` or partition layout check;
-  - GET_INFO must answer with a 1.2 DEVICE_INFO. The sender prints the dash's MAC and
-    licence state, and warns when the certificate is for another MAC, but still sends it;
-  - BEGIN's version is the certificate's MAC in hex, and a refusal is printed by name
-    (`XFER_ERR_IMAGE (wrong_device)`);
-  - after `OK` it waits up to 30 s for the rebooted dash and prints `licence after the
-    reboot: <state>`.
 - **`--stall-at OFFSET`** sends the bytes below OFFSET and then nothing, like a pulled
-  cable, for either kind.
-- **Exit status** is 0 only on `XFER_OK` followed by `installed` (firmware) or `licence
-  after the reboot: valid` (certificate), or, with `--stall-at`, on `XFER_ERR_TIMEOUT`
-  within 5 s. It is 1 for a failed transfer or verdict, and 2 for a file or an argument
-  the sender refuses.
+  cable.
+- **Exit status** is 0 only on `XFER_OK` followed by `installed`, or, with `--stall-at`,
+  on `XFER_ERR_TIMEOUT` within 5 s. It is 1 for a failed transfer or verdict, and 2 for a
+  file or an argument the sender refuses.
 
 ## Exporter (`update-fw`)
 

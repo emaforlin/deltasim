@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Send a firmware image (#124) or a device certificate (#165) to the dash
-over the XFER bulk transfer.
+"""Send a signed firmware image to the dash over the XFER bulk transfer (#124).
 
-    tools/xfer_send.py --port /dev/ttyUSB0 [--baud 921600] [--kind firmware|certificate]
-                       [--corrupt-at OFFSET] [--stall-at OFFSET] file
+    tools/xfer_send.py --port /dev/ttyUSB0 [--baud 921600] [--corrupt-at OFFSET]
+                       [--stall-at OFFSET] fw.bin
 
 The bench and Linux sender for update mode; the exporter's is #125. It speaks
 the protocol in libs/protocol/telemetry_protocol.h, as
@@ -29,19 +28,8 @@ for DEVICE_INFO until one comes without PENDING_VERIFY, which the self-test clea
 10 s after boot. Exits 0 only on XFER_OK and then an image that passed its
 self-test; a rollback (`rolled back to <version>`) or no verdict within 30 s exits 1.
 
---kind certificate sends the 108-byte device certificate instead. The dash checks
-it, stores it and reboots. Neither the image check nor the partition layout
-applies. GET_INFO must answer with a 1.2 DEVICE_INFO: the dash's MAC and licence
-state are printed, with a warning when the certificate is for another MAC (it is
-still sent). BEGIN's version is that MAC in hex. After RESULT OK the script waits
-up to 30 s for the rebooted dash's DEVICE_INFO and exits 0 only if its licence
-is `valid`.
-
 --stall-at sends the bytes below OFFSET and then nothing, like a pulled cable. It
 exits 0 only if the dash answers XFER_ERR_TIMEOUT within 5 s.
-
-Exit codes: 0 success as above; 1 the transfer or its verdict failed; 2 the file
-or an argument was refused before the port was opened.
 
 The port opens with RTS and DTR low, RTS first, like the exporter's
 Serial::open(): the board's auto-reset circuit holds the chip in reset while RTS
@@ -70,8 +58,6 @@ DASH_TO_HOST_MIN = 0x20
 PKT_DEVICE_INFO, PKT_XFER_ACK, PKT_XFER_RESULT = 0x20, 0x21, 0x22
 SYS_CMD_GET_INFO, SYS_CMD_ENTER_UPDATE = 0x07, 0x08
 XFER_KIND_FIRMWARE = 1
-XFER_KIND_CERTIFICATE = 2
-XFER_CERT_SIZE = 108
 XFER_BLOCK_SIZE = 4096
 XFER_WINDOW_BLOCKS = 2
 XFER_DATA_MAX = 60
@@ -79,11 +65,6 @@ XFER_VERSION_LEN = 16
 DEVINFO_LAYOUT_AB_OTA = 1   # what an image without an image descriptor was built for
 DEVINFO_FLAG_ROLLED_BACK, DEVINFO_FLAG_PENDING_VERIFY = 0x01, 0x02
 DEVINFO_SIZE = 38           # telemetry_device_info_t
-DEVINFO_IDENTITY_SIZE = 45  # with license_state @38 and mac @39..44: protocol 1.2
-DEVINFO_LICENSE_OFFSET = 38
-LICENSE_VALID = 1
-LICENSE_NAMES = ("unknown", "valid", "missing", "bad_length", "unknown_version", "unknown_key", "bad_signature",
-                 "wrong_device", "verify_error", "storage_error")
 IMAGE_DESC_OFFSET = 288     # telemetry_image_desc_t in fw.bin: u32 magic, u8 layout
 IMAGE_DESC_MAGIC = 0x48534144
 
@@ -101,7 +82,7 @@ XFER_STATUS = {
     10: "XFER_ERR_PROTOCOL",
 }
 XFER_OK, XFER_READY = 0, 1
-XFER_ERR_TIMEOUT, XFER_ERR_IMAGE, XFER_ERR_PROTOCOL = 7, 9, 10
+XFER_ERR_TIMEOUT = 7
 ESP_ERR_OTA_ROLLBACK_INVALID_STATE = 0x1506  # esp_ota_ops.h: the running image is not yet confirmed
 
 # ── This sender ───────────────────────────────────────────────────────────
@@ -127,14 +108,6 @@ APP_DESC_VERSION_OFFSET = APP_DESC_OFFSET + 16
 
 class TransferError(Exception):
     """The transfer failed; the message says why."""
-
-
-def license_name(value):
-    return LICENSE_NAMES[value] if 0 <= value < len(LICENSE_NAMES) else "unknown"
-
-
-def format_mac(mac):
-    return ":".join(f"{b:02x}" for b in mac)
 
 
 def crc8(data):
@@ -214,14 +187,6 @@ def check_image(image):
     return "unknown"
 
 
-def check_certificate(cert):
-    """The size is all this tool checks. Returns the certificate's MAC in hex,
-    which goes to the dash's log as BEGIN's version."""
-    if len(cert) != XFER_CERT_SIZE:
-        raise TransferError(f"a certificate is {XFER_CERT_SIZE} bytes, this file is {len(cert)}")
-    return bytes(cert[2:8]).hex()
-
-
 def image_layout(image):
     """The partition layout the image boots on (telemetry_image_desc_t)."""
     if len(image) >= IMAGE_DESC_OFFSET + 8:
@@ -247,14 +212,13 @@ def block_end_at_or_below(offset, size):
 
 
 class Sender:
-    def __init__(self, port, baud, image, sent_bytes, version, kind=XFER_KIND_FIRMWARE, stall_at=None):
+    def __init__(self, port, baud, image, sent_bytes, version, stall_at=None):
         self.port = port
         self.baud = baud
         self.image = image  # what BEGIN's sha256 covers
         self.data = sent_bytes  # what goes on the wire (differs with --corrupt-at)
         self.size = len(image)
         self.version = version
-        self.kind = kind
         self.stall_at = stall_at
         self.stream = DashStream()
         self.pending = []  # frames read but not handled yet, oldest first
@@ -301,10 +265,8 @@ class Sender:
         return status, err
 
     @staticmethod
-    def describe(status, err, kind=XFER_KIND_FIRMWARE):
+    def describe(status, err):
         name = XFER_STATUS.get(status, f"status {status}")
-        if kind == XFER_KIND_CERTIFICATE and status == XFER_ERR_IMAGE:
-            return f"{name} ({license_name(err)})"
         return f"{name} (esp_err 0x{err & 0xFFFFFFFF:X})" if err else name
 
     def expected_crc(self, boundary):
@@ -338,28 +300,6 @@ class Sender:
                 "an update cannot change it, the dash needs a cable flash (idf.py flash)"
             )
 
-    def check_identity(self):
-        """The certificate's counterpart of check_layout(): the dash must speak
-        protocol 1.2, and the user sees which board and licence it has."""
-        self.port.reset_input_buffer()
-        for _ in range(COMMAND_REPEATS):
-            self.write(system_command(SYS_CMD_GET_INFO, self.seq))
-        got = self.wait_frame({PKT_DEVICE_INFO}, LAYOUT_TIMEOUT_S)
-        if got is None:
-            raise TransferError(
-                f"no DEVICE_INFO within {LAYOUT_TIMEOUT_S:.0f} s: is the dash running a firmware with update mode (#124)?"
-            )
-        info = got[1]
-        if len(info) < DEVINFO_IDENTITY_SIZE:
-            raise TransferError("the dash's firmware predates protocol 1.2: it cannot take a certificate")
-        mac = info[DEVINFO_LICENSE_OFFSET + 1 : DEVINFO_IDENTITY_SIZE]
-        print(f"dash mac {format_mac(mac)}, licence {license_name(info[DEVINFO_LICENSE_OFFSET])}")
-        if self.image[2:8] != mac:
-            print(
-                f"warning: the certificate is for mac {format_mac(self.image[2:8])}: the dash will refuse it (wrong_device)",
-                file=sys.stderr,
-            )
-
     def enter_update(self):
         self.port.reset_input_buffer()
         cmd = system_command(SYS_CMD_ENTER_UPDATE, self.seq, struct.pack("<I", self.baud))
@@ -375,7 +315,7 @@ class Sender:
             hint = ""
             if err == ESP_ERR_OTA_ROLLBACK_INVALID_STATE:
                 hint = ": its running image is still PENDING_VERIFY, retry once its self-test passes (10 s after boot)"
-            raise TransferError(f"the dash refused ENTER_UPDATE: {self.describe(status, err, self.kind)}{hint}")
+            raise TransferError(f"the dash refused ENTER_UPDATE: {self.describe(status, err)}{hint}")
         print(f"update mode at {self.baud} baud")
         self.set_baud(self.baud)
         time.sleep(BAUD_SETTLE_S)
@@ -384,17 +324,13 @@ class Sender:
 
     def begin(self):
         version = self.version.encode("ascii", "replace")[:XFER_VERSION_LEN].ljust(XFER_VERSION_LEN, b"\0")
-        payload = struct.pack("<BI32s16s", self.kind, self.size, hashlib.sha256(self.image).digest(), version)
+        payload = struct.pack("<BI32s16s", XFER_KIND_FIRMWARE, self.size, hashlib.sha256(self.image).digest(), version)
         self.write(frame(PKT_XFER_BEGIN, payload))
         deadline = time.monotonic() + BEGIN_ACK_TIMEOUT_S
         while time.monotonic() < deadline:
             for ptype, p in self.poll():
                 if ptype == PKT_XFER_RESULT:
-                    status, err = self.parse_result(p)
-                    hint = ""
-                    if self.kind == XFER_KIND_CERTIFICATE and status == XFER_ERR_PROTOCOL:
-                        hint = ": the dash's firmware does not take certificates (#165)"
-                    raise TransferError(f"BEGIN refused: {self.describe(status, err, self.kind)}{hint}")
+                    raise TransferError(f"BEGIN refused: {self.describe(*self.parse_result(p))}")
                 if ptype == PKT_XFER_ACK and len(p) >= 8 and struct.unpack_from("<I", p)[0] == 0:
                     return
             time.sleep(0.001)
@@ -445,7 +381,7 @@ class Sender:
 
             for ptype, p in self.poll():
                 if ptype == PKT_XFER_RESULT:
-                    raise TransferError(f"the dash aborted at {acked} bytes: {self.describe(*self.parse_result(p), self.kind)}")
+                    raise TransferError(f"the dash aborted at {acked} bytes: {self.describe(*self.parse_result(p))}")
                 if ptype != PKT_XFER_ACK or len(p) < 8:
                     continue
                 offset, crc = struct.unpack_from("<II", p)
@@ -480,8 +416,7 @@ class Sender:
             raise TransferError(f"no RESULT within {RESULT_TIMEOUT_S:.0f} s of END")
         status, err = self.parse_result(got[1])
         if status != XFER_OK:
-            what = "certificate" if self.kind == XFER_KIND_CERTIFICATE else "image"
-            raise TransferError(f"the dash rejected the {what}: {self.describe(status, err, self.kind)}")
+            raise TransferError(f"the dash rejected the image: {self.describe(status, err)}")
 
     def stall(self):
         """Stop sending at stall_at, as a pulled cable would: the dash must time
@@ -493,7 +428,7 @@ class Sender:
             raise TransferError(f"no RESULT within {STALL_RESULT_TIMEOUT_S:.0f} s of the stall")
         status, err = self.parse_result(got[1])
         if status != XFER_ERR_TIMEOUT:
-            raise TransferError(f"expected XFER_ERR_TIMEOUT, got {self.describe(status, err, self.kind)}")
+            raise TransferError(f"expected XFER_ERR_TIMEOUT, got {self.describe(status, err)}")
         print("RESULT XFER_ERR_TIMEOUT: the dash left update mode by itself")
         return True
 
@@ -534,35 +469,8 @@ class Sender:
             print(f"no DEVICE_INFO within {DEVICE_INFO_TIMEOUT_S:.0f} s of the reboot", file=sys.stderr)
         return False
 
-    def await_license(self):
-        """The verdict on the certificate: the licence state the dash reports
-        after rebooting at 115200. It sends DEVICE_INFO at boot; ask again every
-        few seconds in case that one was missed."""
-        self.set_baud(BASE_BAUD)
-        self.stream = DashStream()
-        start = time.monotonic()
-        next_ask = start + GET_INFO_EVERY_S
-        while time.monotonic() - start < DEVICE_INFO_TIMEOUT_S:
-            for ptype, p in self.poll():
-                if ptype == PKT_DEVICE_INFO and len(p) >= DEVINFO_IDENTITY_SIZE:
-                    state = p[DEVINFO_LICENSE_OFFSET]
-                    print(f"licence after the reboot: {license_name(state)}")
-                    return state == LICENSE_VALID
-            if time.monotonic() >= next_ask:
-                self.seq = (self.seq + 1) & 0xFF
-                for _ in range(COMMAND_REPEATS):
-                    self.write(system_command(SYS_CMD_GET_INFO, self.seq))
-                next_ask += GET_INFO_EVERY_S
-            time.sleep(0.01)
-        print(f"no DEVICE_INFO within {DEVICE_INFO_TIMEOUT_S:.0f} s of the reboot", file=sys.stderr)
-        return False
-
     def run(self):
-        certificate = self.kind == XFER_KIND_CERTIFICATE
-        if certificate:
-            self.check_identity()
-        else:
-            self.check_layout()
+        self.check_layout()
         self.enter_update()
         try:
             self.begin()
@@ -581,9 +489,6 @@ class Sender:
                 self.set_baud(BASE_BAUD)
             except (serial.SerialException, OSError):
                 pass
-        if certificate:
-            print("RESULT XFER_OK: the dash stored the certificate and reboots")
-            return self.await_license()
         print("RESULT XFER_OK: the dash reboots into the new image")
         return self.await_device_info()
 
@@ -600,26 +505,24 @@ def main(argv=None):
     parser.add_argument("--port", required=True, help="the dash's serial port, e.g. /dev/ttyUSB0")
     parser.add_argument("--baud", type=int, default=921600, help="baud for the transfer (default 921600; 0 stays at 115200)")
     parser.add_argument("--corrupt-at", type=int, metavar="OFFSET", help="flip the byte at OFFSET after the SHA-256 is taken")
-    parser.add_argument("--kind", choices=("firmware", "certificate"), default="firmware", help="what the file is")
     parser.add_argument("--stall-at", type=int, metavar="OFFSET", help="send the bytes below OFFSET, then nothing")
-    parser.add_argument("image", help="the firmware image (fw/build/fw.bin) or a 108-byte certificate")
+    parser.add_argument("image", help="the signed firmware image (fw/build/fw.bin)")
     args = parser.parse_args(argv)
 
     with open(args.image, "rb") as f:
         image = f.read()
-    certificate = args.kind == "certificate"
     try:
-        version = check_certificate(image) if certificate else check_image(image)
+        version = check_image(image)
     except TransferError as e:
         print(f"{args.image}: {e}", file=sys.stderr)
         return 2
     if args.stall_at is not None and not 0 <= args.stall_at < len(image):
-        print(f"--stall-at {args.stall_at} is outside the {len(image)}-byte file", file=sys.stderr)
+        print(f"--stall-at {args.stall_at} is outside the {len(image)}-byte image", file=sys.stderr)
         return 2
     sent = bytearray(image)
     if args.corrupt_at is not None:
         if not 0 <= args.corrupt_at < len(image):
-            print(f"--corrupt-at {args.corrupt_at} is outside the {len(image)}-byte file", file=sys.stderr)
+            print(f"--corrupt-at {args.corrupt_at} is outside the {len(image)}-byte image", file=sys.stderr)
             return 2
         sent[args.corrupt_at] ^= 0xFF
         print(f"byte {args.corrupt_at} flipped after the SHA-256")
@@ -629,8 +532,7 @@ def main(argv=None):
     except (serial.SerialException, OSError) as e:
         print(f"cannot open {args.port}: {e}", file=sys.stderr)
         return 1
-    kind = XFER_KIND_CERTIFICATE if certificate else XFER_KIND_FIRMWARE
-    sender = Sender(port, args.baud or BASE_BAUD, image, sent, version, kind=kind, stall_at=args.stall_at)
+    sender = Sender(port, args.baud or BASE_BAUD, image, sent, version, stall_at=args.stall_at)
     try:
         return 0 if sender.run() else 1
     except TransferError as e:
