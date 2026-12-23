@@ -76,7 +76,7 @@ without stopping the exporter:
 update-fw C:\Users\me\Downloads\fw.bin
 ```
 
-- **The file** is the signed application image, `fw/build/fw.bin`. The path is
+- **The file** is the application image, `fw/build/fw.bin`. The path is
   the rest of the line, spaces included; quotes around it are dropped, so
   Explorer's "Copy as path" works.
 - **Before anything is sent** it must be an ESP32-S3 application image that fits
@@ -99,9 +99,10 @@ update-fw C:\Users\me\Downloads\fw.bin
   may then install the image, and the exporter says so or shows its version
   when the dash is back. A pulled cable is reopened about once a second, like
   any lost port.
-- **The dash only takes an image signed with the key of the firmware it runs**,
-  so not the `fw.bin` of a CI artifact, which is signed with a throwaway key. It
-  also needs firmware with update mode itself (protocol 1.1, which the exporter
+- **A dash on an official release takes only images signed with the same key**, so
+  a build of your own goes on by cable (`idf.py flash`). A dash on a build of your
+  own takes any image.
+- **The dash needs firmware with update mode** (protocol 1.1, which the exporter
   prints as `dash: fw <version>, protocol 1.1`). A dash without update mode does
   not take it: flash it once with `idf.py flash`.
 

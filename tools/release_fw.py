@@ -12,9 +12,9 @@ release key and GitHub's CLI, and what to do about a bad release:
 docs/guides/publishing-firmware.md.
 
 build refuses a dirty tree, a HEAD without a fw-v<major>.<minor>.<patch> tag and
-a HEAD outside origin/main. It builds from scratch in fw/build-release with its
-own sdkconfig, signed with the release key (--key, or DELTASIM_RELEASE_KEY),
-checks the image's version against the tag and its signature against
+a HEAD outside origin/main. It builds the release profile, fw/sdkconfig.defaults
+plus fw/sdkconfig.release, from scratch in fw/build-release with its own
+sdkconfig, signed with the release key (--key, or DELTASIM_RELEASE_KEY), checks the image's version against the tag and its signature against
 fw/release_key.pub.pem, and writes the manifest next to it.
 
 publish rebuilds nothing. It checks fw.bin against stable.json and the release
@@ -79,9 +79,10 @@ class Paths:
         self.out = self.fw / "build-release"
         self.fw_bin = self.out / "fw.bin"
         self.manifest = self.out / "stable.json"
-        self.overlay = self.out / "sdkconfig.release"
+        self.overlay = self.out / "sdkconfig.key"
         self.sdkconfig = self.out / "sdkconfig"
         self.defaults = self.fw / "sdkconfig.defaults"
+        self.release_defaults = self.fw / "sdkconfig.release"
         self.pubkey = self.fw / "release_key.pub.pem"
         self.protocol_h = self.repo / "libs" / "protocol" / "telemetry_protocol.h"
 
@@ -376,7 +377,7 @@ def build(env, key=None):
             "-C", str(p.fw),
             "-B", str(p.out),
             "-D", f"SDKCONFIG={p.sdkconfig}",
-            "-D", f"SDKCONFIG_DEFAULTS={p.defaults};{p.overlay}",
+            "-D", f"SDKCONFIG_DEFAULTS={p.defaults};{p.release_defaults};{p.overlay}",
             "build",
         ],
         stream=True,

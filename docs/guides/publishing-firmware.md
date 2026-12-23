@@ -25,7 +25,7 @@ users get. `publish` rebuilds nothing.
 
 ### The release key
 
-A dash only takes updates signed with the key of the image it runs
+A dash on a release only takes updates signed with the key of the image it runs
 ([firmware-update.md](../architecture/firmware-update.md#signed-images-and-keys)). One
 release signed with another key is rejected by every user's dash, and a lost key means a
 cable flash for each of them.
@@ -35,9 +35,6 @@ cable flash for each of them.
    ```bash
    espsecure.py generate_signing_key --version 2 --scheme rsa3072 <dir>/release_key.pem
    ```
-
-   It is not `fw/keys/signing_key.pem`. That one is the bench key: `.worktreeinclude`
-   copies it into every Orca worktree, and every agent can sign with it.
 
 2. **Back it up off the machine**, for example in a password manager or on an encrypted
    USB drive kept apart from the computer. There is no other copy, and no way to make a
@@ -55,8 +52,9 @@ cable flash for each of them.
 
 ### Your dash
 
-The dash you try a release on must run an image signed with the release key, or it
-rejects the release with `XFER_ERR_IMAGE`. Move it once by cable, from a release build:
+A dash on an ordinary build takes the release over XFER, but does not check its
+signature. To try what users will get, the dash must already run a release. Move it once
+by cable, from a release build:
 
 ```bash
 idf.py -C fw -B fw/build-release -p /dev/ttyUSB0 flash
@@ -64,7 +62,7 @@ idf.py -C fw -B fw/build-release -p /dev/ttyUSB0 flash
 
 From then on it only takes updates signed with the release key, so `fw/build/fw.bin`
 from an ordinary build no longer goes over XFER. A cable flash of an ordinary build
-moves it back. Keep the bench board on the bench key: the agents update it over XFER.
+moves it back. The bench board stays on an unsigned build: the agents update it over XFER.
 
 ### GitHub's CLI
 
@@ -97,8 +95,9 @@ It refuses, each with its own message:
   `fw/release_key.pub.pem`.
 
 It deletes `fw/build-release` and builds from scratch there, with its own `sdkconfig`
-(`fw/build-release/sdkconfig`) made from `fw/sdkconfig.defaults` plus one line that
-points `CONFIG_SECURE_BOOT_SIGNING_KEY` at the release key. It reads neither
+(`fw/build-release/sdkconfig`) made from `fw/sdkconfig.defaults`,
+`fw/sdkconfig.release` and one line that points `CONFIG_SECURE_BOOT_SIGNING_KEY` at the
+release key. It reads neither
 `fw/sdkconfig` nor `fw/build`: those keep the bench's options, and the version of the
 last configure (`fw/CMakeLists.txt` takes the version from the tag at configure time).
 
