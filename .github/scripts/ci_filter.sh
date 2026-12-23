@@ -44,6 +44,7 @@ else
                 simulation=true ;;
             # Inert: nothing any job builds or runs reads these.
             docs/* | .claude/* | .github/ISSUE_TEMPLATE/* | README.md | CLAUDE.md | Makefile | \
+                CONTRIBUTING.md | SECURITY.md | CODE_OF_CONDUCT.md | THIRD_PARTY_NOTICES.md | \
                 .clang-format | .clangd | .gitignore | .worktreeinclude | simracing-dash.code-workspace)
                 ;;
             *)
