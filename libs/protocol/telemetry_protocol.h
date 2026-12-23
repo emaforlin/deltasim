@@ -283,7 +283,7 @@ typedef struct __attribute__((packed)) {
  * most TELEM_XFER_WINDOW_BLOCKS blocks unacknowledged. Sequence, states and
  * the ACK rules: docs/architecture/firmware-update.md.                     */
 
-#define TELEM_XFER_KIND_FIRMWARE 1    /* a signed app image into the inactive OTA slot */
+#define TELEM_XFER_KIND_FIRMWARE 1    /* an app image into the inactive OTA slot */
 #define TELEM_XFER_KIND_CERTIFICATE 2 /* the device certificate into NVS (#165); other kinds reserved (skin bundle) */
 #define TELEM_XFER_CERT_SIZE 108      /* a kind-2 object: the 108-byte certificate v1 (#146) */
 #define TELEM_XFER_BLOCK_SIZE 4096 /* bytes per write and per ACK */

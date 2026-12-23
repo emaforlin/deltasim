@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Send a signed firmware image (#124) or a device certificate (#165) to the dash
+"""Send a firmware image (#124) or a device certificate (#165) to the dash
 over the XFER bulk transfer.
 
     tools/xfer_send.py --port /dev/ttyUSB0 [--baud 921600] [--kind firmware|certificate]
@@ -602,7 +602,7 @@ def main(argv=None):
     parser.add_argument("--corrupt-at", type=int, metavar="OFFSET", help="flip the byte at OFFSET after the SHA-256 is taken")
     parser.add_argument("--kind", choices=("firmware", "certificate"), default="firmware", help="what the file is")
     parser.add_argument("--stall-at", type=int, metavar="OFFSET", help="send the bytes below OFFSET, then nothing")
-    parser.add_argument("image", help="the signed firmware image (fw/build/fw.bin) or a 108-byte certificate")
+    parser.add_argument("image", help="the firmware image (fw/build/fw.bin) or a 108-byte certificate")
     args = parser.parse_args(argv)
 
     with open(args.image, "rb") as f:
