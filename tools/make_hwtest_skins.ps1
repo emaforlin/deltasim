@@ -53,7 +53,8 @@ New-Item -ItemType Directory -Force (Join-Path $dir 'fonts'), (Join-Path $dir 'a
 foreach ($font in 'inter_bold_120.bin', 'inter_bold_40.bin', 'inter_bold_24.bin') {
     Copy-Item (Join-Path $source "fonts\$font") (Join-Path $dir "fonts\$font")
 }
-Copy-Item (Join-Path $source 'assets\porsche_logo.bin') (Join-Path $dir 'assets\logo.bin')
+$logo = Join-Path $PSScriptRoot '..\simulation\tests\fixtures\test_skin\assets\logo.bin'
+Copy-Item $logo (Join-Path $dir 'assets\logo.bin')
 Write-Json (Join-Path $dir 'skin.json') @'
 {
   "schema_version": 1,
