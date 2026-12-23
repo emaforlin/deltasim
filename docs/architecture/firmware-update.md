@@ -38,8 +38,8 @@ most 64 bytes, multi-byte fields little-endian.
 
 - **`block_crc32`** is CRC-32/ISO-HDLC (zlib's `crc32`) of the block just written, and 0 in
   the ACK to BEGIN. It lets the host confirm each 4 KB block as it lands.
-- **`sha256`** covers all `size` bytes. It checks the transfer's integrity. The signature
-  checks who built the image (see [Signed images](#signed-images-and-keys)).
+- **`sha256`** covers all `size` bytes. It checks the transfer's integrity. On a release,
+  the signature checks who built the image (see [Signed images](#signed-images-and-keys)).
 - **The protocol version is 1.1.** 1.1 brought the XFER packets and `ENTER_UPDATE`,
   made together with the exporter's sender (#125): a dash that reports 1.1 or later
   in DEVICE_INFO can be updated over the link. Firmware built at 1.0 that already has
@@ -186,7 +186,7 @@ Every failure, ABORT or timeout ends in `FW_UPDATE_ABORT` the same way:
 | `XFER_ERR_ABORTED` | 6 | The host sent ABORT | 0 |
 | `XFER_ERR_TIMEOUT` | 7 | 3 s without an XFER frame | 0 |
 | `XFER_ERR_FLASH` | 8 | `begin`, `write` or `set_boot` failed; or ENTER_UPDATE while the running image is still `PENDING_VERIFY` (its first ~10 s after an update), answered at once at 115200 | its `esp_err_t`; `ESP_ERR_OTA_ROLLBACK_INVALID_STATE` (0x1506) for `PENDING_VERIFY` |
-| `XFER_ERR_IMAGE` | 9 | `end` rejected the image: bad header, or a signature from another key | its `esp_err_t` |
+| `XFER_ERR_IMAGE` | 9 | `end` rejected the image: bad header, or, on a release, no signature from its key | its `esp_err_t` |
 | `XFER_ERR_PROTOCOL` | 10 | A malformed request: unknown kind, size 0, short payload, DATA or END before BEGIN, data past `size`, bad baud | 0 |
 
 ## Timeouts, block size and window
