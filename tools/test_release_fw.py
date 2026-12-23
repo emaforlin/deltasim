@@ -142,7 +142,7 @@ class RepoTestCase(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         (self.tmp / "fw").mkdir()
-        (self.tmp / "fw" / "sdkconfig.defaults").write_text('CONFIG_SECURE_BOOT_SIGNING_KEY="keys/signing_key.pem"\n')
+        (self.tmp / "fw" / "sdkconfig.defaults").write_text('CONFIG_IDF_TARGET="esp32s3"\n')
         (self.tmp / "fw" / "release_key.pub.pem").write_text("-----BEGIN PUBLIC KEY-----\n")
         (self.tmp / "libs" / "protocol").mkdir(parents=True)
         shutil.copy(REAL_PROTOCOL_H, self.tmp / "libs" / "protocol")
@@ -257,7 +257,8 @@ class BuildTests(RepoTestCase):
         defines = [idf[i + 1] for i, a in enumerate(idf) if a == "-D"]
         self.assertEqual(idf[idf.index("-B") + 1], str(self.p.out))
         self.assertIn(f"SDKCONFIG={self.p.out / 'sdkconfig'}", defines)
-        self.assertIn(f"SDKCONFIG_DEFAULTS={self.p.defaults};{self.p.overlay}", defines)
+        self.assertEqual(self.p.release_defaults, self.tmp / "fw" / "sdkconfig.release")
+        self.assertIn(f"SDKCONFIG_DEFAULTS={self.p.defaults};{self.p.release_defaults};{self.p.overlay}", defines)
         paths = {Path(x) for arg in idf for part in arg.split("=", 1)[-1:] for x in part.split(";")}
         self.assertNotIn(self.tmp / "fw" / "build", paths)
         self.assertNotIn(self.tmp / "fw" / "sdkconfig", paths)
@@ -507,6 +508,28 @@ class S3BucketTests(unittest.TestCase):
                 "k", "f", "application/octet-stream", create_only=True
             )
         self.assertIn("never overwritten", str(cm.exception))
+
+
+class ProfileTests(unittest.TestCase):
+    """The real config files (#211): only the release profile signs."""
+
+    def setUp(self):
+        self.p = rf.Paths(rf.REPO)
+
+    def test_the_default_profile_sets_no_security_option(self):
+        lines = self.p.defaults.read_text().splitlines()
+        self.assertEqual([x for x in lines if x.startswith("CONFIG_SECURE_")], [])
+
+    def test_the_release_profile_signs_updates_without_secure_boot(self):
+        lines = self.p.release_defaults.read_text().splitlines()
+        self.assertEqual(
+            [x for x in lines if x.startswith("CONFIG_")],
+            [
+                "CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=y",
+                "CONFIG_SECURE_SIGNED_APPS_RSA_SCHEME=y",
+                "CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=y",
+            ],
+        )
 
 
 if __name__ == "__main__":
