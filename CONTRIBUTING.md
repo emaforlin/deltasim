@@ -4,8 +4,13 @@
 
 Open an issue first for anything bigger than a fix.
 
-The project's own licence has not been chosen yet. Third-party parts are listed in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+## Licence of contributions
+
+A contribution is made under the licence of the files it changes: GPL-3.0-or-later with the
+additional permission in [LICENSING.md](LICENSING.md) for the project's own code, MIT for
+`libs/protocol/`, and the file's own licence for the third-party files in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). You keep the copyright of what you write, and
+there is no CLA to sign.
 
 ## Host tests
 

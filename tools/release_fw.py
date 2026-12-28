@@ -64,6 +64,7 @@ GITHUB_REPO = "emaforlin/deltasim"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/"
 MANIFEST_NAME = "stable.json"
 FW_NAME = "fw.bin"
+LICENCE_FILES = ("LICENSE", "LICENSING.md", "THIRD_PARTY_NOTICES.md")
 GH = "gh"
 
 KEY_ENV = "DELTASIM_RELEASE_KEY"
@@ -199,6 +200,17 @@ def check_manifest_matches(manifest, data):
 # ── What the steps touch outside Python ────────────────────────────────────
 
 
+def release_notes(tag):
+    """What the release page says: the source of its fw.bin and the licence, both at the release's tag."""
+    base = f"https://github.com/{GITHUB_REPO}"
+    links = [f"[{name}]({base}/blob/{tag}/{name})" for name in LICENCE_FILES]
+    return (
+        f"Firmware {tag_version(tag)}, published with tools/release_fw.py.\n\n"
+        f"The source of this {FW_NAME} is the tag [{tag}]({base}/tree/{tag}).\n\n"
+        f"Licence: {', '.join(links[:-1])} and {links[-1]}.\n"
+    )
+
+
 class GitHubReleases:
     """The repo's releases, through GitHub's CLI and the owner's own login."""
 
@@ -244,7 +256,7 @@ class GitHubReleases:
             "--repo", self.repo,
             "--verify-tag",
             "--title", f"Firmware {version}{' (preview)' if prerelease else ''}",
-            "--notes", f"Firmware {version}, published with tools/release_fw.py.",
+            "--notes", release_notes(tag),
         ]
         cmd += ["--prerelease"] if prerelease else ["--latest"]
         r = self._gh(*cmd)

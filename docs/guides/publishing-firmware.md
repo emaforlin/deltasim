@@ -129,6 +129,7 @@ tools/release_fw.py publish [--preview]
 4. It pushes the tag to `origin`, then runs
    `gh release create fw-v<version> fw.bin stable.json --verify-tag --latest`, so the
    release is made from that tag and never from the tip of `main`.
+   Its notes link the source and the licence files at that tag.
 5. It downloads `download/fw-v<version>/fw.bin`, `download/fw-v<version>/stable.json`
    and `latest/download/stable.json` back with no login, from the addresses the exporter
    uses, and fails if any is not served or differs from the local file.

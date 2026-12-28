@@ -667,7 +667,16 @@ class GitHubReleasesTests(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--repo") + 1], "emaforlin/deltasim")
         self.assertIn("--verify-tag", cmd)  # gh never makes the tag from the default branch
         self.assertEqual(cmd[cmd.index("--title") + 1], "Firmware 1.4.0")
-        self.assertIn("--notes", cmd)
+
+    def test_the_notes_link_the_source_and_the_licence_files_at_the_tag(self):
+        for prerelease in (False, True):
+            cmd = self.create(prerelease)
+            notes = cmd[cmd.index("--notes") + 1]
+            self.assertIn("Firmware 1.4.0", notes)
+            self.assertIn("https://github.com/emaforlin/deltasim/tree/fw-v1.4.0", notes)
+            for name in ("LICENSE", "LICENSING.md", "THIRD_PARTY_NOTICES.md"):
+                self.assertIn(f"(https://github.com/emaforlin/deltasim/blob/fw-v1.4.0/{name})", notes)
+                self.assertTrue((rf.REPO / name).is_file(), name)
 
     def test_create_a_release_without_prerelease(self):
         cmd = self.create(prerelease=False)

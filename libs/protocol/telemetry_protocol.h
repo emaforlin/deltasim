@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /**
  * @file telemetry_protocol.h
  * @brief Binary packet protocol between the exporter (host) and the dash.
