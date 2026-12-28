@@ -73,13 +73,16 @@ jobs:
 
       # FetchContent checkouts (Unity, cJSON). Only the sources and the
       # populate sub-builds are cached, never compiled objects.
+      # The sub-builds' CMakeCache.txt holds absolute paths, and the checkout path
+      # contains the repository name, so every fetchcontent key does too: a cache
+      # from before a rename must not be restored.
       - uses: actions/cache@v4
         with:
           path: |
             build/host-tests/_deps/*-src
             build/host-tests/_deps/*-subbuild
-          key: fetchcontent-host-tests-${{ hashFiles('cmake/Dependencies.cmake') }}
-          restore-keys: fetchcontent-host-tests-
+          key: fetchcontent-host-tests-${{ github.event.repository.name }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          restore-keys: fetchcontent-host-tests-${{ github.event.repository.name }}-
 
       - name: Build and run
         run: cmake --workflow --preset host-tests
@@ -118,8 +121,8 @@ jobs:
           path: |
             build/${{ matrix.preset }}/_deps/*-src
             build/${{ matrix.preset }}/_deps/*-subbuild
-          key: fetchcontent-simulation-${{ hashFiles('cmake/Dependencies.cmake') }}
-          restore-keys: fetchcontent-simulation-
+          key: fetchcontent-simulation-${{ github.event.repository.name }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          restore-keys: fetchcontent-simulation-${{ github.event.repository.name }}-
 
       # simulation_main, test_skin_switch and every host test, then all of them run.
       - name: Build and test
@@ -255,8 +258,8 @@ jobs:
           path: |
             build/exporter/_deps/*-src
             build/exporter/_deps/*-subbuild
-          key: fetchcontent-exporter-${{ hashFiles('cmake/Dependencies.cmake') }}
-          restore-keys: fetchcontent-exporter-
+          key: fetchcontent-exporter-${{ github.event.repository.name }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          restore-keys: fetchcontent-exporter-${{ github.event.repository.name }}-
 
       # find_package(SDL2) reads SDL2_DIR from the environment; the preset reads
       # WARNINGS_AS_ERRORS.

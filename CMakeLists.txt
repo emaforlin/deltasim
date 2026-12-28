@@ -1,8 +1,8 @@
 # ==============================================================================
-# SimRacing Dashboard - Monorepo CMake Configuration
+# Deltasim - Monorepo CMake Configuration
 # ==============================================================================
-# Main CMakeLists.txt for the SimRacing Dashboard monorepo
-# https://github.com/yourusername/SimRacing_Dash
+# Main CMakeLists.txt for the Deltasim monorepo
+# https://github.com/yourusername/deltasim
 # ==============================================================================
 
 cmake_minimum_required(VERSION 3.23)

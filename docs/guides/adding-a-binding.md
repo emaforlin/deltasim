@@ -9,14 +9,14 @@ game ─▸ provider Poll() ─▸ NormalizedTelemetry ─▸ Curate*() ─▸ t
      telemetry_consumer snapshot ─▸ render_engine_update() ─▸ formatter ─▸ widget callback
 ```
 
-| Layer | File | Responsibility |
-|-------|------|----------------|
-| **Normalized field** | `telemetry_exporter/common/normalized_telemetry.h` | The game-agnostic value, in the contract's units |
-| **Providers** | `telemetry_exporter/providers/*/` | Read the game, write the normalized field |
-| **Wire field** | `libs/protocol/telemetry_protocol.h` | The packed struct the dash receives |
-| **Packer** | `telemetry_exporter/io/packer/telemetry_packer.cpp` | Normalized → wire: types, clamps, scaling |
-| **Binding table** | `libs/render_engine/render_formatters.c` | Key → packet, formatter, field offset |
-| **Editor** | `simracing-dash-editor/src/skin/bindings.ts` | The keys the inspector offers |
+| Layer                | File                                                | Responsibility                                   |
+| -------------------- | --------------------------------------------------- | ------------------------------------------------ |
+| **Normalized field** | `telemetry_exporter/common/normalized_telemetry.h`  | The game-agnostic value, in the contract's units |
+| **Providers**        | `telemetry_exporter/providers/*/`                   | Read the game, write the normalized field        |
+| **Wire field**       | `libs/protocol/telemetry_protocol.h`                | The packed struct the dash receives              |
+| **Packer**           | `telemetry_exporter/io/packer/telemetry_packer.cpp` | Normalized → wire: types, clamps, scaling        |
+| **Binding table**    | `libs/render_engine/render_formatters.c`            | Key → packet, formatter, field offset            |
+| **Editor**           | `simracing-dash-editor/src/skin/bindings.ts`        | The keys the inspector offers                    |
 
 First, decide which case you are in:
 
@@ -107,15 +107,15 @@ One entry per key in `libs/render_engine/render_formatters.c`, in the group of i
 - **Formatter.** The formatter reads the bytes at the offset as its own type, so it has to
   match the wire type exactly:
 
-| Wire type | Formatter | Text |
-|-----------|-----------|------|
-| `uint8_t` / `uint16_t` / `uint32_t` | `fmt_uint8` / `fmt_uint16` / `fmt_uint32` | integer |
-| `int16_t` | `fmt_int16` | signed integer |
-| `float` | `fmt_float0` / `fmt_float1` / `fmt_float2` | 0 (truncated), 1 or 2 decimals |
-| `char[]` | `fmt_string` | text |
-| `uint32_t` ms | `fmt_time` | `m:ss.mmm` |
-| `int16_t` ms | `fmt_delta_time` | `+s.mmm` / `-s.mmm` |
-| `int8_t` gear | `fmt_gear` | `R`, `N`, `1`… |
+| Wire type                           | Formatter                                  | Text                           |
+| ----------------------------------- | ------------------------------------------ | ------------------------------ |
+| `uint8_t` / `uint16_t` / `uint32_t` | `fmt_uint8` / `fmt_uint16` / `fmt_uint32`  | integer                        |
+| `int16_t`                           | `fmt_int16`                                | signed integer                 |
+| `float`                             | `fmt_float0` / `fmt_float1` / `fmt_float2` | 0 (truncated), 1 or 2 decimals |
+| `char[]`                            | `fmt_string`                               | text                           |
+| `uint32_t` ms                       | `fmt_time`                                 | `m:ss.mmm`                     |
+| `int16_t` ms                        | `fmt_delta_time`                           | `+s.mmm` / `-s.mmm`            |
+| `int8_t` gear                       | `fmt_gear`                                 | `R`, `N`, `1`…                 |
 
 - **Text length.** The text is cached in 16 bytes (`RENDER_MAX_TEXT_LEN`), so it is cut at 15
   characters.
@@ -150,7 +150,7 @@ binds the key (`make sim SKIN=<name>`), or replay a recording: see the header of
 - **Bindings table** in [skin-widgets.md](../architecture/skin-widgets.md#bindings) (the key,
   its packet and its text) and the **binding table** in `docs/architecture/data-flow.html`.
   The `widget-docs` skill updates both: run `/widget-docs` in a Claude Code session started in
-  `simracing_dash/`. Its hook (`.claude/hooks/widget-docs-reminder.sh`) only reminds Claude to
+  `deltasim/`. Its hook (`.claude/hooks/widget-docs-reminder.sh`) only reminds Claude to
   run the skill, after Claude itself edits `render_formatters.c` or `telemetry_protocol.h`. It
   does not fire for edits made outside Claude, or in a session started in a parent folder.
 - **`providers/README.md`** tables, for case B (step 1).
@@ -177,14 +177,14 @@ with a `bitmask`. No key and no editor change are needed:
 
 ## Checklist
 
-| Step | File(s) | A | B |
-|------|---------|:-:|:-:|
-| Normalized field + contract row | `normalized_telemetry.h`, `providers/README.md` | | x |
-| Written in every provider | `providers/acc/`, `providers/iracing/` | | x |
-| Wire field, appended | `telemetry_protocol.h` | | x |
-| Conversion and clamp | `telemetry_packer.cpp` | | x |
-| `binding_table[]` entry | `render_formatters.c` | x | x |
-| Lookup test (+ round trip) | `tests/render_engine/`, `tests/exporter/` | x | x |
-| Synthetic value | `simulation/src/telemetry_injector.c` | x | x |
-| Bindings table | `skin-widgets.md`, `data-flow.html` | x | x |
-| Picker list (+ `SignalMode`) | editor `src/skin/bindings.ts` | x | x |
+| Step                            | File(s)                                         |  A  |  B  |
+| ------------------------------- | ----------------------------------------------- | :-: | :-: |
+| Normalized field + contract row | `normalized_telemetry.h`, `providers/README.md` |     |  x  |
+| Written in every provider       | `providers/acc/`, `providers/iracing/`          |     |  x  |
+| Wire field, appended            | `telemetry_protocol.h`                          |     |  x  |
+| Conversion and clamp            | `telemetry_packer.cpp`                          |     |  x  |
+| `binding_table[]` entry         | `render_formatters.c`                           |  x  |  x  |
+| Lookup test (+ round trip)      | `tests/render_engine/`, `tests/exporter/`       |  x  |  x  |
+| Synthetic value                 | `simulation/src/telemetry_injector.c`           |  x  |  x  |
+| Bindings table                  | `skin-widgets.md`, `data-flow.html`             |  x  |  x  |
+| Picker list (+ `SignalMode`)    | editor `src/skin/bindings.ts`                   |  x  |  x  |

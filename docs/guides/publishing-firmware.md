@@ -1,7 +1,7 @@
 # Publishing a firmware version
 
 How the owner publishes a firmware version for users, by hand, from the development
-machine (#126). A firmware version is a GitHub Release of `emaforlin/simracing_dash`,
+machine (#126). A firmware version is a GitHub Release of `emaforlin/deltasim`,
 tagged `fw-v<version>`, with `fw.bin` and `stable.json` attached (#213): every GitHub
 Release of this repo is a firmware release. Nothing runs in CI: the release key never leaves this machine, and the
 firmware job's builds are signed with a throwaway key that no dash in the field
@@ -67,7 +67,7 @@ moves it back. The bench board stays on an unsigned build: the agents update it 
 ### GitHub's CLI
 
 `publish` creates the release with [GitHub's CLI](https://cli.github.com/), signed in as
-an account that can push to `emaforlin/simracing_dash`:
+an account that can push to `emaforlin/deltasim`:
 
 ```bash
 gh auth login
@@ -152,7 +152,7 @@ and run `build` and `publish` again: `build` refuses a commit with two release t
 ## The manifest
 
 `stable.json`, attached to the release next to `fw.bin`. The exporter reads
-`https://github.com/emaforlin/simracing_dash/releases/latest/download/stable.json` and
+`https://github.com/emaforlin/deltasim/releases/latest/download/stable.json` and
 downloads `releases/download/` + `path`:
 
 ```json
@@ -168,14 +168,14 @@ downloads `releases/download/` + `path`:
 }
 ```
 
-| Field | From |
-|---|---|
-| `version` | the tag, checked against the image's `esp_app_desc_t` |
-| `protocol` | `TELEM_PROTOCOL_MAJOR` and `TELEM_PROTOCOL_MINOR` in `libs/protocol/telemetry_protocol.h` |
-| `layout` | the image's `telemetry_image_desc_t`: the partition layout it boots on, the one DEVICE_INFO reports |
-| `path` | `fw-v<version>/fw.bin`: the release and the file, under `releases/download/` |
-| `sha256`, `size` | `fw.bin`, signature included |
-| `released` | the time of `build`, in UTC |
+| Field            | From                                                                                                |
+| ---------------- | --------------------------------------------------------------------------------------------------- |
+| `version`        | the tag, checked against the image's `esp_app_desc_t`                                               |
+| `protocol`       | `TELEM_PROTOCOL_MAJOR` and `TELEM_PROTOCOL_MINOR` in `libs/protocol/telemetry_protocol.h`           |
+| `layout`         | the image's `telemetry_image_desc_t`: the partition layout it boots on, the one DEVICE_INFO reports |
+| `path`           | `fw-v<version>/fw.bin`: the release and the file, under `releases/download/`                        |
+| `sha256`, `size` | `fw.bin`, signature included                                                                        |
+| `released`       | the time of `build`, in UTC                                                                         |
 
 There is one channel, `stable`, and no separate signature: the dash checks the image's
 RSA signature itself, so a tampered manifest cannot install foreign code.

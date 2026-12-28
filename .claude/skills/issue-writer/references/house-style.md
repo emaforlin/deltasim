@@ -1,4 +1,4 @@
-# House style for simracing_dash issues
+# House style for deltasim issues
 
 Read this before drafting. The conventions below are extracted from the repo's own issues:
 see #64, #68, #69, #70 and #76 for features and refactors, #47 and #48 for defect work.
@@ -43,11 +43,11 @@ the exception, not the pattern. No trailing period, no `[WIP]`, no owner names.
 
 Only the labels that exist are used; do not invent new ones without asking.
 
-| Label | When |
-| --- | --- |
-| `enhancement` | new behavior, refactors, build and CI work - the default |
-| `bug` | something behaves wrong today |
-| `documentation` | docs are a deliverable of the issue, not a side effect |
+| Label           | When                                                     |
+| --------------- | -------------------------------------------------------- |
+| `enhancement`   | new behavior, refactors, build and CI work - the default |
+| `bug`           | something behaves wrong today                            |
+| `documentation` | docs are a deliverable of the issue, not a side effect   |
 
 Combining is normal: #65 is `bug, documentation`, #70 is `documentation, enhancement`. Do not set
 milestones, assignees or projects unless the user asks.
@@ -97,7 +97,7 @@ and put the other under `To decide` as a question with a named tiebreaker.
 
 ## Body: defect
 
-For a defect, the diagnosis *is* the content, so the shape differs (see #48):
+For a defect, the diagnosis _is_ the content, so the shape differs (see #48):
 
 ```markdown
 ## Summary
@@ -112,9 +112,11 @@ leaked memory over a session. Name the symptom someone would report.>
 ## Current behaviour
 
 ### 1. <First concrete defect>
+
 <The code path, with `file.c` L31-57, and what goes wrong in it.>
 
 ### 2. <Second>
+
 ...
 
 ## Proposed fix
@@ -148,7 +150,7 @@ Three ways a criterion quietly becomes unauditable, all of which passed review i
 
 - **It asks a human to do something to the issue.** "Attach the 20 switch log lines to the issue"
   is a step in the Proposal, not a criterion - no branch can satisfy it, so the audit returns
-  *unverifiable* forever. Turn it into what the logs are *for*: "`fw/main/main.c` logs the PSRAM
+  _unverifiable_ forever. Turn it into what the logs are _for_: "`fw/main/main.c` logs the PSRAM
   and internal free delta on every switch, and the fix is justified in the issue by those numbers."
 - **It defers to an open question.** A criterion ending "whatever the decision above settles on"
   cannot be closed until that `To decide` box is ticked. Either decide it now, or leave the
@@ -159,14 +161,14 @@ Three ways a criterion quietly becomes unauditable, all of which passed review i
   criterion is about when they differ, and give the firmware-only ones a way to be checked - a log
   line, a serial command, a number someone reads off the device.
 
-| Weak | Why it fails | Rewritten |
-| --- | --- | --- |
-| Dispatch is cleaner | No artifact, no falsifiable claim | `dispatch_system_command()` exists once, in `dash_app`. Neither `fw/main/main.c` nor `simulation/src/main.c` has a `switch` over `system_cmd_ops_t`. |
-| Tests added | Any test satisfies it | Host tests cover every opcode, including a malformed (too short) frame and an unknown opcode. |
-| No regressions on hardware | Unbounded | Firmware behavior is unchanged on hardware: backlight off during a switch, restored to the host's last `SET_BACKLIGHT` afterwards, no tearing, and `.active` written on success only. |
-| Docs updated | Which docs, saying what | The comment at `simulation/src/main.c` L78-79 is removed, and CLAUDE.md's data-flow section mentions `dash_app`. |
+| Weak                       | Why it fails                      | Rewritten                                                                                                                                                                             |
+| -------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dispatch is cleaner        | No artifact, no falsifiable claim | `dispatch_system_command()` exists once, in `dash_app`. Neither `fw/main/main.c` nor `simulation/src/main.c` has a `switch` over `system_cmd_ops_t`.                                  |
+| Tests added                | Any test satisfies it             | Host tests cover every opcode, including a malformed (too short) frame and an unknown opcode.                                                                                         |
+| No regressions on hardware | Unbounded                         | Firmware behavior is unchanged on hardware: backlight off during a switch, restored to the host's last `SET_BACKLIGHT` afterwards, no tearing, and `.active` written on success only. |
+| Docs updated               | Which docs, saying what           | The comment at `simulation/src/main.c` L78-79 is removed, and CLAUDE.md's data-flow section mentions `dash_app`.                                                                      |
 
-Keep the set small and complete: five to eight lines that together mean *finished*. Include the
+Keep the set small and complete: five to eight lines that together mean _finished_. Include the
 boring ones that are easy to skip and expensive to miss - the protocol structs still matching the
 exporter, both build systems still configuring, the docs line that describes the old behavior.
 
@@ -204,9 +206,9 @@ it is pure cost, and it reads as thoroughness, which is why it survives self-rev
 The padding that actually shows up, in order of how often:
 
 - **A "Consequences" or "Why it matters" block that restates the bullets above it.** The
-  consequences belong *in* the Context bullets - one bold clause each, as the template shows. If
+  consequences belong _in_ the Context bullets - one bold clause each, as the template shows. If
   you wrote them twice, the second copy goes.
-- **A `To decide` item followed by its own answer** (*"Assumed: 500 ms"*). That is a decision, not
+- **A `To decide` item followed by its own answer** (_"Assumed: 500 ms"_). That is a decision, not
   a question. Move it into the Proposal as a decided thing, and keep the ledger line.
 - **A criterion that re-argues the Proposal.** The criterion states the end state; the reasoning
   already happened twenty lines up.

@@ -20,7 +20,7 @@ fw/release_key.pub.pem, and writes the manifest next to it.
 publish rebuilds nothing. It checks fw.bin against stable.json and the release
 key again, refuses a private repo, a version that is already released and one
 not higher than the latest release, and asks for a typed `yes`. Then it pushes
-the tag, creates the GitHub Release fw-v<version> of emaforlin/simracing_dash
+the tag, creates the GitHub Release fw-v<version> of emaforlin/deltasim
 with fw.bin and stable.json attached (gh release create), and downloads both
 back with no login, from the addresses the exporter uses. --preview makes it a
 pre-release, which `latest` never points at. Run again for a version that is
@@ -60,7 +60,7 @@ IMAGE_DESC_OFFSET = 288  # libs/protocol/telemetry_protocol.h TELEM_IMAGE_DESC_O
 IMAGE_DESC_MAGIC = 0x48534144  # TELEM_IMAGE_DESC_MAGIC
 
 # ── Where releases go: what the exporter reads (telemetry_exporter/app/update/firmware_manifest.h) ──
-GITHUB_REPO = "emaforlin/simracing_dash"
+GITHUB_REPO = "emaforlin/deltasim"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/"
 MANIFEST_NAME = "stable.json"
 FW_NAME = "fw.bin"

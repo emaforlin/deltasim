@@ -241,11 +241,11 @@ class ManifestTests(unittest.TestCase):
 
     def test_urls_are_the_exporters(self):
         # telemetry_exporter/app/update/firmware_manifest.h: kDefaultUpdateBaseUrl, ManifestUrl(), FirmwareUrl().
-        self.assertEqual(rf.RELEASES_URL, "https://github.com/emaforlin/simracing_dash/releases/")
-        self.assertEqual(rf.manifest_url(), "https://github.com/emaforlin/simracing_dash/releases/latest/download/stable.json")
+        self.assertEqual(rf.RELEASES_URL, "https://github.com/emaforlin/deltasim/releases/")
+        self.assertEqual(rf.manifest_url(), "https://github.com/emaforlin/deltasim/releases/latest/download/stable.json")
         self.assertEqual(
             rf.download_url(rf.firmware_key("1.4.0")),
-            "https://github.com/emaforlin/simracing_dash/releases/download/fw-v1.4.0/fw.bin",
+            "https://github.com/emaforlin/deltasim/releases/download/fw-v1.4.0/fw.bin",
         )
 
     def test_released_is_utc(self):
@@ -652,7 +652,7 @@ class GitHubReleasesTests(unittest.TestCase):
             self.calls.append(cmd)
             return subprocess.CompletedProcess(cmd, rc, stdout, stderr)
 
-        return rf.GitHubReleases("emaforlin/simracing_dash", run)
+        return rf.GitHubReleases("emaforlin/deltasim", run)
 
     def create(self, prerelease):
         self.releases().create("fw-v1.4.0", ["fw/build-release/fw.bin", "fw/build-release/stable.json"], prerelease)
@@ -664,7 +664,7 @@ class GitHubReleasesTests(unittest.TestCase):
         self.assertEqual(
             cmd[:6], ["gh", "release", "create", "fw-v1.4.0", "fw/build-release/fw.bin", "fw/build-release/stable.json"]
         )
-        self.assertEqual(cmd[cmd.index("--repo") + 1], "emaforlin/simracing_dash")
+        self.assertEqual(cmd[cmd.index("--repo") + 1], "emaforlin/deltasim")
         self.assertIn("--verify-tag", cmd)  # gh never makes the tag from the default branch
         self.assertEqual(cmd[cmd.index("--title") + 1], "Firmware 1.4.0")
         self.assertIn("--notes", cmd)
@@ -690,7 +690,7 @@ class GitHubReleasesTests(unittest.TestCase):
     def test_private(self):
         self.assertTrue(self.releases(stdout="true\n").is_private())
         self.assertFalse(self.releases(stdout="false\n").is_private())
-        self.assertEqual(self.calls[0], ["gh", "api", "repos/emaforlin/simracing_dash", "--jq", ".private"])
+        self.assertEqual(self.calls[0], ["gh", "api", "repos/emaforlin/deltasim", "--jq", ".private"])
         with self.assertRaises(rf.ReleaseError):
             self.releases(1, stderr="gh: Not Found (HTTP 404)").is_private()
 
@@ -703,7 +703,7 @@ class GitHubReleasesTests(unittest.TestCase):
 
     def test_latest_tag(self):
         self.assertEqual(self.releases(stdout="fw-v1.3.2\n").latest_tag(), "fw-v1.3.2")
-        self.assertEqual(self.calls[0][:3], ["gh", "api", "repos/emaforlin/simracing_dash/releases/latest"])
+        self.assertEqual(self.calls[0][:3], ["gh", "api", "repos/emaforlin/deltasim/releases/latest"])
         self.assertIsNone(self.releases(1, stderr="gh: Not Found (HTTP 404)").latest_tag())
         with self.assertRaises(rf.ReleaseError):
             self.releases(1, stderr="HTTP 401: Bad credentials").latest_tag()

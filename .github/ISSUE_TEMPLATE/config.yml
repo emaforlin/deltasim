@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
   - name: Ask about the architecture first
-    url: https://github.com/emaforlin/simracing_dash/blob/main/CLAUDE.md
+    url: https://github.com/emaforlin/deltasim/blob/main/CLAUDE.md
     about: Which component owns what, the dual build system, and what libs/ may depend on.

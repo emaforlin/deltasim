@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Report it privately, through
-[a security advisory](https://github.com/emaforlin/simracing_dash/security/advisories/new).
+[a security advisory](https://github.com/emaforlin/deltasim/security/advisories/new).
 Do not open a public issue.
 
 Include:

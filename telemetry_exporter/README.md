@@ -17,7 +17,7 @@ uploads an `exporter-<sha>` artifact with `telemetry_exporter.exe` and
 unpack it anywhere on the sim PC and start either exe; both are linked static, so
 nothing else has to be installed.
 
-To build it yourself, from the root of the SimRacing_Dash repo, on Windows with MinGW GCC and Ninja:
+To build it yourself, from the root of the deltasim repo, on Windows with MinGW GCC and Ninja:
 
 ```bash
 cmake --preset exporter            # or: make config-exporter
@@ -87,10 +87,10 @@ update-fw C:\Users\me\Downloads\fw.bin
   and other commands are refused. The image travels at 921600 baud, and the
   exporter prints the progress every 10 %.
 - **When the dash has it**, the exporter prints `update-fw: the dash accepted
-  <version> and reboots into it`, goes back to 115200 and resumes telemetry.
+<version> and reboots into it`, goes back to 115200 and resumes telemetry.
 - **It is installed once it passes its self-test**, about 10 s after the dash
   boots. The exporter waits for that, up to 30 s, and prints `update-fw:
-  installed <version> on ota_<n>`, or `update-fw: rolled back to <version>` if
+installed <version> on ota_<n>`, or `update-fw: rolled back to <version>` if
   the new image did not boot or failed the test. Until then the dash refuses
   another update.
 - **If it fails** (the dash refuses the image, the cable is pulled, the dash
@@ -114,15 +114,15 @@ exporter does not check.
 
 What the line shows, with `<L>` the published version and `<D>` the dash's:
 
-| When | The line |
-|---|---|
-| A newer version the dash can take | `Firmware <L> is available; the dash runs <D>.` and **Update dash to <L>** |
-| Nothing newer | `Firmware <D> is up to date.` |
-| The dash never said what it runs | `Firmware <L> is available, but this dash does not say which firmware it runs: update it by cable.` |
+| When                                                                        | The line                                                                                                                         |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| A newer version the dash can take                                           | `Firmware <L> is available; the dash runs <D>.` and **Update dash to <L>**                                                       |
+| Nothing newer                                                               | `Firmware <D> is up to date.`                                                                                                    |
+| The dash never said what it runs                                            | `Firmware <L> is available, but this dash does not say which firmware it runs: update it by cable.`                              |
 | The dash runs a protocol the exporter cannot update (1.0, or another major) | `Firmware <L> is available, but this dash runs protocol <M>.<m>, which cannot be updated from the exporter: update it by cable.` |
-| It is built for another partition layout | `Firmware <L> is available, but it is built for partition layout <n> and this dash has layout <n>: update it by cable.` |
-| It speaks a newer protocol major than this exporter | `Firmware <L> needs a newer exporter: it speaks protocol <M>, this exporter <M>.<m>.` |
-| While updating | `Downloading firmware <L>...`, then `Updating dash: <pct>%`, then `Waiting for the dash's self-test...` |
+| It is built for another partition layout                                    | `Firmware <L> is available, but it is built for partition layout <n> and this dash has layout <n>: update it by cable.`          |
+| It speaks a newer protocol major than this exporter                         | `Firmware <L> needs a newer exporter: it speaks protocol <M>, this exporter <M>.<m>.`                                            |
+| While updating                                                              | `Downloading firmware <L>...`, then `Updating dash: <pct>%`, then `Waiting for the dash's self-test...`                          |
 
 Nothing is shown while stopped, with the port closed, before the dash has
 answered, or when the check failed.
@@ -136,7 +136,7 @@ answered, or when the check failed.
 - **Update by cable** means `idf.py flash`, as in
   [Updating the dash's firmware](#updating-the-dashs-firmware).
 - **What the check sends:** one GET of
-  `https://github.com/emaforlin/simracing_dash/releases/latest/download/stable.json`
+  `https://github.com/emaforlin/deltasim/releases/latest/download/stable.json`
   per start, the `stable.json` of the repo's latest GitHub Release, with
   User-Agent `DeltaSimExporter`, no cookies and nothing about you or the dash.
   The download is a GET of `<base>download/fw-v<version>/fw.bin`. GitHub answers
@@ -230,8 +230,9 @@ first to the front.
     **Reload skin**.
   - Backlight on/off and the debug overlay.
   - **Reboot dash...**, which asks first.
-  
+
   These buttons are enabled only while streaming.
+
 - **Screen bindings:** **Change...** next to a key or button, then press the
   one you want. Esc cancels a key; a wheel button also picks the wheel it came
   from. Changes apply at once, even while streaming.
@@ -263,6 +264,7 @@ first to the front.
 
 The GUI saves everything you set to `%APPDATA%\SimRacingDash\exporter.json`
 as you change it:
+
 - port, game and recording;
 - screen bindings;
 - the car → skin map (`car_skins`);
