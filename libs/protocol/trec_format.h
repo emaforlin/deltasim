@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /**
  * @file trec_format.h
  * @brief The .trec telemetry recording format: the one definition the

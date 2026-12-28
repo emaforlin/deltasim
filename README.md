@@ -36,7 +36,7 @@ dash shows an error screen. See [Skins on the SD card](#skins-on-the-sd-card).
 
 More detail: [ESP-IDF Firmware](#esp-idf-firmware). To contribute, read
 [CONTRIBUTING.md](CONTRIBUTING.md); to report a vulnerability, [SECURITY.md](SECURITY.md).
-Third-party code and its licences are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The terms of use are under [Licence](#licence).
 
 ## Project Structure
 
@@ -281,8 +281,8 @@ column below lists them. A change under `.github/workflows/` or
 `.github/scripts/` runs every job, and so does any path no list names, or a
 diff that fails. Docs, `.claude/`, the issue templates, `README.md`,
 `CLAUDE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`,
-`THIRD_PARTY_NOTICES.md`, the `Makefile` and the editor and format config files
-run none. A job skipped this way reports
+`THIRD_PARTY_NOTICES.md`, `LICENSE`, `LICENSING.md`, the `Makefile` and the
+editor and format config files run none. A job skipped this way reports
 _skipped_, which GitHub counts as passing, so the required checks still clear.
 Pushes to `main` and manual runs always run every job.
 
@@ -416,6 +416,13 @@ Colors use RGBA hex strings: **`#RRGGBBAA`**
 Examples: `#000000FF` (opaque black), `#FF000080` (50% transparent red).
 
 > Omitted properties use safe defaults (0, empty strings, etc.), except `schema_version` and `pages` which are required.
+
+## Licence
+
+The project's own code is under GPL-3.0-or-later ([LICENSE](LICENSE)), except `libs/protocol/`,
+which is under MIT. [LICENSING.md](LICENSING.md) has the details: the permission for Espressif's
+precompiled libraries, skins and names. Third-party code keeps its own licence, listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Additional Resources
 
