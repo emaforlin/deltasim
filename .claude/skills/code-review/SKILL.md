@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: Review a code change in the simracing_dash monorepo like a senior embedded engineer - a GitHub PR, an issue branch, a local diff, a single file, or a set of findings someone else produced. Use whenever the user says "code review", "review this PR", "review this change", "review the branch for #N", "find edge cases / side effects / unwanted behaviors", "is this safe to merge", "review these findings", or asks whether a change breaks the firmware, the simulation or the exporter. Produces severity-ranked findings with file:line evidence, an explicit list of what was checked and found fine, and an honest bottom line. Read-only by default - it does not edit code unless asked (or `--fix` is passed).
+description: Review a code change in the deltasim monorepo like a senior embedded engineer - a GitHub PR, an issue branch, a local diff, a single file, or a set of findings someone else produced. Use whenever the user says "code review", "review this PR", "review this change", "review the branch for #N", "find edge cases / side effects / unwanted behaviors", "is this safe to merge", "review these findings", or asks whether a change breaks the firmware, the simulation or the exporter. Produces severity-ranked findings with file:line evidence, an explicit list of what was checked and found fine, and an honest bottom line. Read-only by default - it does not edit code unless asked (or `--fix` is passed).
 ---
 
 # Code review
@@ -21,15 +21,15 @@ Two companion references:
 
 ## Arguments
 
-| Form | Meaning |
-|---|---|
-| (none) | The current branch against `main`, plus uncommitted work |
-| `<N>` or `#<N>` | GitHub PR N (resolve it with `gh.sh pr`, see step 2) |
-| `issue <N>` | The current branch, checked against issue N's acceptance criteria |
-| `<ref>` / `<path>` | A branch, commit range, or single file |
+| Form                              | Meaning                                                                                                                                                                                                    |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| (none)                            | The current branch against `main`, plus uncommitted work                                                                                                                                                   |
+| `<N>` or `#<N>`                   | GitHub PR N (resolve it with `gh.sh pr`, see step 2)                                                                                                                                                       |
+| `issue <N>`                       | The current branch, checked against issue N's acceptance criteria                                                                                                                                          |
+| `<ref>` / `<path>`                | A branch, commit range, or single file                                                                                                                                                                     |
 | `low` / `medium` / `high` / `max` | Depth. `low`: blocking items only, steps 3 and 6 on the changed functions. `medium` (default): full process. `high` / `max`: also run the checklist on unchanged neighbours and keep unconfirmed findings. |
-| `--fix` | After the review, apply the findings the user has not declined, leave them uncommitted, re-run the tests |
-| `--comment` | After the review and the user's confirmation, post findings to the PR (see "Posting comments") |
+| `--fix`                           | After the review, apply the findings the user has not declined, leave them uncommitted, re-run the tests                                                                                                   |
+| `--comment`                       | After the review and the user's confirmation, post findings to the PR (see "Posting comments")                                                                                                             |
 
 `ultra` (the multi-agent cloud review) is user-triggered and billed; it cannot be started from
 here. If asked, say so and run this review at `max`.
@@ -55,7 +55,7 @@ here. If asked, say so and run this review at `max`.
   tables** (opcodes, fields, sizes) and the **out of scope** list.
 - Extract the issue's **factual claims about current behaviour** ("the render loop runs on core
   0", "the consumer dedupes by (COMMAND, SEQ)") into a second list and verify each against code.
-  Claims in sections marked *done*, *no change needed* or *out of scope* deserve the most
+  Claims in sections marked _done_, _no change needed_ or _out of scope_ deserve the most
   scrutiny: the change may remove what they depend on.
 - Read the docs the change touches (`docs/README.md` lists them): `docs/architecture/`,
   `docs/investigations/lcd-boot-investigation.md`, `docs/guides/adding-a-widget-type.md`,
@@ -131,14 +131,14 @@ different compilers. A green host-tests run says nothing about the `idf.py` buil
 firmware build says nothing about the exporter. The coupling is often a **literal**, not a symbol
 the compiler checks:
 
-| Changed thing | Grep for, across the whole repo |
-|---|---|
-| Protocol struct field, packet type, opcode | the field / enum name in `telemetry_exporter/` and `tests/`, and the `sizeof` assumptions |
-| Telemetry field name used by skins | the `"group.field"` string in `render_formatters.c`, `simulation/assets/*/skin.json`, `docs/` |
-| `skin.json` key or widget type | `skin_parser.c`, every `skin.json` under `simulation/assets/`, `docs/guides/adding-a-widget-type.md` |
-| Kconfig symbol | `CONFIG_<NAME>` in code, `fw/sdkconfig.defaults`, the desktop default in `esp_compat` or the library's CMake |
-| Moved or renamed file / directory | the old path in every `CMakeLists.txt`, `cmake/*.cmake`, `.github/workflows/ci.yaml`, `Makefile`, `CLAUDE.md`, READMEs, `*.code-workspace` |
-| Console command or `--flag` | `console_commands.cpp`, `main.cpp`, the GUI, `telemetry_exporter/CLAUDE.md`, `docs/` |
+| Changed thing                              | Grep for, across the whole repo                                                                                                            |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Protocol struct field, packet type, opcode | the field / enum name in `telemetry_exporter/` and `tests/`, and the `sizeof` assumptions                                                  |
+| Telemetry field name used by skins         | the `"group.field"` string in `render_formatters.c`, `simulation/assets/*/skin.json`, `docs/`                                              |
+| `skin.json` key or widget type             | `skin_parser.c`, every `skin.json` under `simulation/assets/`, `docs/guides/adding-a-widget-type.md`                                       |
+| Kconfig symbol                             | `CONFIG_<NAME>` in code, `fw/sdkconfig.defaults`, the desktop default in `esp_compat` or the library's CMake                               |
+| Moved or renamed file / directory          | the old path in every `CMakeLists.txt`, `cmake/*.cmake`, `.github/workflows/ci.yaml`, `Makefile`, `CLAUDE.md`, READMEs, `*.code-workspace` |
+| Console command or `--flag`                | `console_commands.cpp`, `main.cpp`, the GUI, `telemetry_exporter/CLAUDE.md`, `docs/`                                                       |
 
 ```bash
 git grep -n '<literal>' -- ':!build' ':!fw/build' ':!fw/managed_components'
@@ -169,7 +169,7 @@ calls this function (the render loop holds the LVGL lock around all of `dash_app
 
 - **When you refute a candidate, record the `file:line` that killed it.** If the refuting fact is
   an assumption about how the system behaves rather than a line you read, the finding survives.
-  Any sentence about what the *old* code did is a claim about code and needs a citation.
+  Any sentence about what the _old_ code did is a claim about code and needs a citation.
 - **A claim that code is reachable, or unreachable, is a control-flow claim, and grep output is not
   evidence for it.** Walk from the entry point (task function, ISR, `app_main`, test `main`) to the
   line and name each guard and `#if` you pass. Check which configuration the `#if` is true in: a
@@ -247,16 +247,16 @@ quoting them. Say whether a claim was verified or inferred, and how.
 
 ## Modes
 
-| The user says | Do this |
-|---|---|
-| "review this PR / branch" | Full process, all sections |
-| "honest and short summary" | Full process internally, then Blocking + top items + bottom line only |
-| "find edge cases, unwanted behaviors, side effects" | Weight steps 3 and 5 heavily, drop style entirely |
-| "review, read only" | Same, and make zero edits |
-| "review these findings" | Adjudication mode above |
-| "treat X as the source of truth" | Design is settled, facts in X are not |
-| "does this break the exporter / firmware / simulation?" | Step 3a for that target, then build it if this machine can |
-| "is this fast enough / will it fit" | Do the arithmetic: bytes per frame at 115200 baud, poll period vs panel frame time, PSRAM vs internal RAM, stack high-water mark. State the assumptions. |
+| The user says                                           | Do this                                                                                                                                                  |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "review this PR / branch"                               | Full process, all sections                                                                                                                               |
+| "honest and short summary"                              | Full process internally, then Blocking + top items + bottom line only                                                                                    |
+| "find edge cases, unwanted behaviors, side effects"     | Weight steps 3 and 5 heavily, drop style entirely                                                                                                        |
+| "review, read only"                                     | Same, and make zero edits                                                                                                                                |
+| "review these findings"                                 | Adjudication mode above                                                                                                                                  |
+| "treat X as the source of truth"                        | Design is settled, facts in X are not                                                                                                                    |
+| "does this break the exporter / firmware / simulation?" | Step 3a for that target, then build it if this machine can                                                                                               |
+| "is this fast enough / will it fit"                     | Do the arithmetic: bytes per frame at 115200 baud, poll period vs panel frame time, PSRAM vs internal RAM, stack high-water mark. State the assumptions. |
 
 ## After the review
 

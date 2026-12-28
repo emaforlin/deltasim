@@ -267,7 +267,7 @@ static void make_skin_a(void) {
 	make_dir(DIR_A "/assets");
 	write_file(DIR_A "/skin.json", SKIN_A_JSON);
 	copy_file(TEST_ASSETS_DIR "/fonts/inter_14.bin", DIR_A "/fonts/inter_14.bin");
-	copy_file(TEST_ASSETS_DIR "/assets/porsche_logo.bin", DIR_A "/assets/logo.bin");
+	copy_file(TEST_ASSETS_DIR "/assets/logo.bin", DIR_A "/assets/logo.bin");
 }
 
 static void make_fixtures(void) {

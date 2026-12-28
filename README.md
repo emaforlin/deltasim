@@ -1,8 +1,42 @@
-# SimRacing Dash
+# Deltasim
 
-[![CI](https://github.com/emaforlin/simracing_dash/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/emaforlin/simracing_dash/actions/workflows/ci.yaml)
+[![CI](https://github.com/emaforlin/deltasim/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/emaforlin/deltasim/actions/workflows/ci.yaml)
 
-Monorepo for a physical sim-racing dashboard: ESP32-S3 firmware, a desktop simulation that shares the same UI and telemetry code, and the Windows telemetry exporter that bridges game data to the hardware over serial.
+The firmware and tools of **Delta D0**, a sim-racing dashboard: a board with a 7-inch
+1024x600 screen that shows live telemetry (gear, RPM, speed, lap times, fuel, tyres). A
+Windows program reads it from Assetto Corsa Competizione or iRacing and sends it over USB.
+What the screen shows is a _skin_, a folder on the SD card that you can change.
+
+**It runs on one board:** the Waveshare **ESP32-S3-Touch-LCD-7B**, or the ESP32-S3-LCD-7B,
+the same board without touch. The similar 800x480 boards, with no B in the name, do not
+work. Read the [board guide](https://delta.e22labs.com/board) (in Spanish) before you buy one.
+
+## Put it on your board
+
+- **The first time, by cable, with a build of your own.** Install ESP-IDF v5.5.3, connect
+  the board and run the commands below. This erases the board's flash; the SD card is not
+  touched.
+
+  ```bash
+  cd fw/
+  idf.py build
+  idf.py -p /dev/ttyUSB0 erase-flash flash
+  ```
+
+- **After that, over the same cable, without boot mode.** The exporter's
+  [`update-fw <file>`](telemetry_exporter/README.md#updating-the-dashs-firmware) or
+  `tools/xfer_send.py --port /dev/ttyUSB0 <file>` installs a `fw.bin`: your own
+  (`fw/build/fw.bin`) or an official release.
+- **Official releases** are signed. None has been published yet: the
+  [releases page](https://github.com/emaforlin/deltasim/releases) will list them. A dash
+  on a release takes only the next release, until a cable flash puts your own build back.
+
+The screen also needs a skin on the SD card, and this repository has none: without one the
+dash shows an error screen. See [Skins on the SD card](#skins-on-the-sd-card).
+
+More detail: [ESP-IDF Firmware](#esp-idf-firmware). To contribute, read
+[CONTRIBUTING.md](CONTRIBUTING.md); to report a vulnerability, [SECURITY.md](SECURITY.md).
+The terms of use are under [Licence](#licence).
 
 ## Project Structure
 
@@ -17,6 +51,7 @@ libs/                   Portable C libraries, shared by the firmware, simulation
 fw/                     ESP-IDF firmware for the ESP32-S3 hardware
   components/           Board drivers only (LCD, touch, SD, I2C, IO expander, LVGL port)
   main/                 app_main: boot, render loop, system commands
+  preflight/            The preflight image: a separate, unsigned diagnostic project (see below)
 simulation/             Desktop simulation (SDL2 + LVGL)
 telemetry_exporter/     Windows app — reads game telemetry via shared memory, sends over serial
 cmake/                  CMake modules (compiler warnings, dependencies, shared libs)
@@ -102,14 +137,14 @@ the current skin from disk after you edit its `skin.json`.
 
 #### ESP-IDF Prerequisites
 
-1. Install ESP-IDF following the [official guide](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/get-started/)
+1. Install ESP-IDF following the [official guide](https://docs.espressif.com/projects/esp-idf/en/v5.5.3/esp32s3/get-started/) (v5.5.3)
 2. Source the environment: `. $HOME/esp/esp-idf/export.sh`
-3. Once per machine, generate the key the build signs `fw.bin` with (#124). It is
-   gitignored, and `idf.py build` fails without it:
-   `espsecure.py generate_signing_key --version 2 --scheme rsa3072 fw/keys/signing_key.pem`.
-   A board then takes updates over USB only when they are signed with the key of the
-   image it runs; a cable flash boots anything
-   ([firmware update](docs/architecture/firmware-update.md#signed-images-and-keys)).
+
+The build needs no signing key, and a board running it takes any image over USB. A board on
+an official release takes only the next official one, until a cable flash puts a build of
+your own back ([firmware update](docs/architecture/firmware-update.md#signed-images-and-keys)).
+An `fw/sdkconfig` from before this change keeps signing on: delete it and run
+`idf.py fullclean`.
 
 #### Build & Flash
 
@@ -135,11 +170,26 @@ idf.py -p /dev/ttyUSB0 flash
 idf.py monitor                  # serial monitor at 115200 baud
 ```
 
-Once a board runs a signed image, later images can go over the telemetry link instead,
+Once a board runs this firmware, later images can go over the telemetry link instead,
 into the inactive OTA slot, with no reset and no boot mode:
 
 ```bash
 tools/xfer_send.py --port /dev/ttyUSB0 fw/build/fw.bin   # pyserial; 921600 baud by default
+```
+
+#### Preflight image
+
+`fw/preflight/` is a small, separate ESP-IDF project (#166) that builds `preflight.bin`
+with its own unsigned bootloader and partition table. Flashed onto a board, it shows
+colour bars with a 4-digit code and prints one `PREFLIGHT ...` line on the serial port
+saying whether the board is the supported one. It writes no eFuse, and its build refuses
+every security option. It has its own build, apart from the product's
+([details](docs/architecture/preflight-image.md)):
+
+```bash
+cd fw/preflight
+idf.py build
+idf.py flash monitor
 ```
 
 #### Skins on the SD card
@@ -230,27 +280,26 @@ paths the PR changes and runs only the jobs whose inputs they touch; the last
 column below lists them. A change under `.github/workflows/` or
 `.github/scripts/` runs every job, and so does any path no list names, or a
 diff that fails. Docs, `.claude/`, the issue templates, `README.md`,
-`CLAUDE.md`, the `Makefile` and the editor and format config files run none.
-A job skipped this way reports _skipped_, which GitHub counts as passing, so
-the required checks still clear. Pushes to `main` and manual runs always run
-every job.
+`CLAUDE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`,
+`THIRD_PARTY_NOTICES.md`, `LICENSE`, `LICENSING.md`, the `Makefile` and the
+editor and format config files run none. A job skipped this way reports
+_skipped_, which GitHub counts as passing, so the required checks still clear.
+Pushes to `main` and manual runs always run every job.
 
-| Job        | Runner                 | What it covers                                                                                                                                                                                                              | Runs on a PR that changes                                                                           |
-| :--------- | :--------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------- |
-| Host tests | `ubuntu-latest`        | Workflow preset `host-tests`: every test in `tests/`, including the exporter-to-firmware round trips (`test_telemetry_packer`, `test_console_commands`) that check both halves of `telemetry_protocol.h` against each other | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `tests/`, `tools/`, `telemetry_exporter/` |
-| Simulation | `ubuntu-latest`        | Workflow presets `sim-test` and `sim-test-asan`: builds `simulation_main`, runs `test_skin_switch` headless against real LVGL and the host tests, once plain and once with ASan                                             | The host tests' paths, plus `simulation/`                                                           |
-| Firmware   | `espressif/idf:v5.5.3` | `idf.py build` in `fw/`, with the IDF version from `fw/dependencies.lock`, signed with a throwaway key generated per run. Uploads the binaries as the `fw-<sha>` artifact                                                   | `fw/`, `libs/`                                                                                      |
-| Exporter   | `windows-latest`       | Builds the CLI and the GUI with MinGW GCC 15.2 and static SDL2 from vcpkg. Uploads both `.exe` files as the `exporter-<sha>` artifact                                                                                       | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `telemetry_exporter/`                     |
+| Job        | Runner                 | What it covers                                                                                                                                                                                                                                                                                                                 | Runs on a PR that changes                                                                                            |
+| :--------- | :--------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------- |
+| Host tests | `ubuntu-latest`        | Workflow preset `host-tests`: every test in `tests/`, including the exporter-to-firmware round trips (`test_telemetry_packer`, `test_console_commands`) that check both halves of `telemetry_protocol.h` against each other                                                                                                    | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `tests/`, `tools/`, `telemetry_exporter/`, `fw/preflight/` |
+| Simulation | `ubuntu-latest`        | Workflow presets `sim-test` and `sim-test-asan`: builds `simulation_main`, runs `test_skin_switch` headless against real LVGL and the host tests, once plain and once with ASan                                                                                                                                                | The host tests' paths, plus `simulation/`                                                                            |
+| Firmware   | `espressif/idf:v5.5.3` | `idf.py build` in `fw/`, and the preflight image in `fw/preflight/` (`fw/preflight/test/ci.sh`: its build, the security-option guard, no eFuse writer linked, QEMU), with the IDF version from `fw/dependencies.lock`. It builds the default profile, unsigned, then the release profile with a throwaway key. Uploads nothing | `fw/`, `libs/`                                                                                                       |
+| Exporter   | `windows-latest`       | Builds the CLI and the GUI with MinGW GCC 15.2 and static SDL2 from vcpkg. Uploads both `.exe` files as the `exporter-<sha>` artifact                                                                                                                                                                                          | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `telemetry_exporter/`                                      |
 
 The firmware job keeps IDF's ccache between runs (capped at 500 MB, restored
 from the newest run, so a PR starts from `main`'s) and prints its hit rate
 after the build.
 
-To flash a PR's firmware without building it, download its `fw-<sha>` artifact
-and run `esptool.py --chip esp32s3 -p <port> write_flash @flash_args` from the
-unpacked folder. That image is signed with the run's throwaway key, so the board
-then takes updates over USB only from that same run; a cable flash of your own
-build moves it back to your key.
+Firmware versions for users are built, signed and published from the owner's
+machine with `tools/release_fw.py`, not by CI: see
+[docs/guides/publishing-firmware.md](docs/guides/publishing-firmware.md).
 
 The exporter works the same way: the `exporter-<sha>` artifact holds
 `telemetry_exporter.exe` and `telemetry_exporter_gui.exe`, both linked static,
@@ -367,6 +416,13 @@ Colors use RGBA hex strings: **`#RRGGBBAA`**
 Examples: `#000000FF` (opaque black), `#FF000080` (50% transparent red).
 
 > Omitted properties use safe defaults (0, empty strings, etc.), except `schema_version` and `pages` which are required.
+
+## Licence
+
+The project's own code is under GPL-3.0-or-later ([LICENSE](LICENSE)), except `libs/protocol/`,
+which is under MIT. [LICENSING.md](LICENSING.md) has the details: the permission for Espressif's
+precompiled libraries, skins and names. Third-party code keeps its own licence, listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Additional Resources
 

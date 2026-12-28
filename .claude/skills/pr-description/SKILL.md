@@ -1,6 +1,6 @@
 ---
 name: pr-description
-description: Write the title and description of a pull request for simracing_dash from what the branch actually commits - the commits, the diff against main and the linked issue - and create or update the PR with `gh`. Use when the user says "completá la descripción del PR", "escribí la description de la PR", "abrí la PR", "write the PR description", "fill PR #N", "refresh the PR body", or after pushing a branch that has no PR yet. The pre-push git hook (`.githooks/pre-push`) also runs it headless with `--stdout`, so a pushed branch gets its PR opened against main automatically.
+description: Write the title and description of a pull request for deltasim from what the branch actually commits - the commits, the diff against main and the linked issue - and create or update the PR with `gh`. Use when the user says "completá la descripción del PR", "escribí la description de la PR", "abrí la PR", "write the PR description", "fill PR #N", "refresh the PR body", or after pushing a branch that has no PR yet. The pre-push git hook (`.githooks/pre-push`) also runs it headless with `--stdout`, so a pushed branch gets its PR opened against main automatically.
 model: sonnet
 ---
 
@@ -11,10 +11,10 @@ working tree, and in the repo's language (English).
 
 ## Modes
 
-| Invocation | What it does |
-| --- | --- |
-| `/pr-description` | The current branch against `main`. Draft, show, wait for "yes", then create the PR (none open) or `gh pr edit` it (one open). |
-| `/pr-description <N>` | PR #N: its head branch and base. Draft, show, wait for "yes", then `gh pr edit N`. |
+| Invocation                                         | What it does                                                                                                                                  |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/pr-description`                                  | The current branch against `main`. Draft, show, wait for "yes", then create the PR (none open) or `gh pr edit` it (one open).                 |
+| `/pr-description <N>`                              | PR #N: its head branch and base. Draft, show, wait for "yes", then `gh pr edit N`.                                                            |
 | `/pr-description --stdout <branch> <sha> [<base>]` | Headless, from `scripts/auto-pr.sh`. Print the result in the output contract below and nothing else. Never create or edit anything on GitHub. |
 
 In the two interactive modes, talk to the user in Spanish; the PR text stays in English. Nothing is
@@ -40,7 +40,7 @@ git show <sha>:<path>                             # a file's surrounding code, a
 ```
 
 - **Linked issue.** Take the first number in the branch name (`feat/110-telemetry-...`,
-  `fix/95-...`, `worktree-110-fuel-used`), then `gh issue view <N> -R emaforlin/simracing_dash`.
+  `fix/95-...`, `worktree-110-fuel-used`), then `gh issue view <N> -R emaforlin/deltasim`.
   If the branch has no number, look for `#N` in the commit messages. No issue found is fine: say
   nothing about one.
 - **Existing PR** (interactive modes): `gh pr list --head <branch> --state open`. When one exists,
@@ -149,12 +149,12 @@ never waits for it. The script:
 Install once per clone: `git config core.hooksPath .githooks`. Git resolves that path from the
 root of each worktree, so a worktree on a branch without `.githooks/` runs no hook.
 
-| Variable | Effect |
-| --- | --- |
-| `PR_AUTOFILL=0` | Skip for this push (`PR_AUTOFILL=0 git push`). `git push --no-verify` skips every hook. |
-| `PR_AUTOFILL_BASE` | Base branch (default `main`). |
-| `PR_AUTOFILL_DRAFT=0` | Open the PR ready for review; by default it opens as a draft. |
-| `PR_AUTOFILL_DRY_RUN=1` | Generate and log the title and body; create nothing. |
+| Variable                | Effect                                                                                  |
+| ----------------------- | --------------------------------------------------------------------------------------- |
+| `PR_AUTOFILL=0`         | Skip for this push (`PR_AUTOFILL=0 git push`). `git push --no-verify` skips every hook. |
+| `PR_AUTOFILL_BASE`      | Base branch (default `main`).                                                           |
+| `PR_AUTOFILL_DRAFT=0`   | Open the PR ready for review; by default it opens as a draft.                           |
+| `PR_AUTOFILL_DRY_RUN=1` | Generate and log the title and body; create nothing.                                    |
 
 Logs: `$(git rev-parse --git-common-dir)/pr-autofill/<branch>.log`, one per branch, with `/` in
 the branch name replaced by `_`; the raw skill output sits next to it as `<branch>.out`. To retry

@@ -1,0 +1,38 @@
+# The chip and its flash. DIO, not QIO: QIO makes the bootloader set the flash chip's
+# quad-enable bit, which can stay set, and the preflight leaves no trace.
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+
+# The header says 2 MB, on purpose. ESP-IDF refuses a chip smaller than its header says
+# and stops before app_main, so a 16 MB header would leave an 8 MB board silent. The app
+# reads the real size from the chip.
+CONFIG_ESPTOOLPY_FLASHSIZE_2MB=y
+
+# The table at 0x10000 and the app at 0x20000, like the product's. With ESP-IDF's default
+# offsets the app would cover the product's nvs and nvs_keys (0x11000 to 0x1AFFF).
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_PARTITION_TABLE_OFFSET=0x10000
+
+# Octal PSRAM, as the product's. A missing one must not abort before app_main
+# (IGNORE_NOTFOUND), and the boot memory test aborts when it fails (MEMTEST off).
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+CONFIG_SPIRAM_MEMTEST=n
+
+# It never reboots by itself: a panic prints and halts, so a wrong board does not loop.
+CONFIG_ESP_SYSTEM_PANIC_PRINT_HALT=y
+
+# As fw/sdkconfig.defaults, for the RGB panel's timing and its PSRAM bandwidth.
+CONFIG_FREERTOS_HZ=1000
+CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
+CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
+CONFIG_ESP32S3_DATA_CACHE_64KB=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# With it on, waveshare_rgb_lcd_restart() does nothing (fw/sdkconfig.defaults:75-87).
+CONFIG_LCD_RGB_RESTART_IN_VSYNC=n

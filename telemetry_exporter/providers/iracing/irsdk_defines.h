@@ -7,6 +7,8 @@
  * @brief Raw memory layout of the iRacing SDK shared-memory region.
  *
  * Transcribed from the public irsdk_defines.h shipped with the iRacing SDK.
+ * Copyright (c) 2013, iRacing.com Motorsport Simulations, LLC. All rights reserved.
+ * BSD-3-Clause: the conditions and the disclaimer are in THIRD_PARTY_NOTICES.md.
  * These structs describe an *external* process's memory: every field, its type
  * and its order must match the SDK exactly, the same way acc_shmem.h mirrors
  * ACC's pages. The static_asserts at the bottom are the guard rail — if a

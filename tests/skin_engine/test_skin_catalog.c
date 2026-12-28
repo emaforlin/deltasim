@@ -258,8 +258,10 @@ void test_basename_of_bare_empty_and_root(void) {
 
 void test_basename_truncates_to_name_max(void) {
 	char path[SKIN_CATALOG_NAME_MAX + 16];
+	/* Every byte before the terminator is set: the gap left here before read
+	 * uninitialized stack, and a stray separator in it shortened the name. */
 	memcpy(path, "r/", 2);
-	memset(path + 2, 'n', SKIN_CATALOG_NAME_MAX + 8);
+	memset(path + 2, 'n', sizeof(path) - 3);
 	path[sizeof(path) - 1] = '\0';
 	const char *name = basename_of(path);
 	TEST_ASSERT_EQUAL_size_t(SKIN_CATALOG_NAME_MAX, strlen(name));

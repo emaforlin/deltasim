@@ -10,6 +10,9 @@
 #include "imgui.h"
 #include "imgui_stdlib.h"
 #include "app/input/input_names.h"
+#include "app/platform/http_client_win.h"
+#include "app/update/firmware_manifest.h"
+#include "app/update/update_args.h"
 
 namespace {
 
@@ -67,7 +70,7 @@ std::string Stamp(std::chrono::system_clock::time_point time) {
 
 }  // namespace
 
-GuiApp::GuiApp() : m_config_path(DefaultConfigPath()), m_runner(m_log.Sink()) {
+GuiApp::GuiApp(const std::vector<std::string>& args) : m_config_path(DefaultConfigPath()), m_runner(m_log.Sink()) {
     ConfigLoad load = LoadConfigFile(m_config_path);
     m_config = std::move(load.config);
     m_log.Add(LogLevel::kInfo, "Settings: " + PathToUtf8(m_config_path));
@@ -78,6 +81,21 @@ GuiApp::GuiApp() : m_config_path(DefaultConfigPath()), m_runner(m_log.Sink()) {
     m_joysticks = ListJoysticks();
     if (!m_config.recent_skins.empty()) {
         m_skin = m_config.recent_skins.front();
+    }
+
+    const UpdateArgs update_args = ParseUpdateArgs(args);
+    for (const std::string& warning : update_args.warnings) {
+        m_log.Add(LogLevel::kError, warning);
+    }
+    if (!m_config.check_updates) {
+        m_log.Add(LogLevel::kInfo, "Firmware check: off (\"check_updates\": false in exporter.json).");
+    } else {
+        const std::string base = update_args.base_url.value_or(kDefaultUpdateBaseUrl);
+        m_updater = std::make_unique<FirmwareUpdater>(MakeWinHttpClient(), base, m_log.Sink());
+        if (update_args.base_url) {
+            m_log.Add(LogLevel::kInfo, "Firmware check: using " + base + " (--update-url).");
+        }
+        m_updater->StartCheck();
     }
 
     if (m_config.autostart_streaming) {
@@ -131,6 +149,7 @@ void GuiApp::Draw() {
     PullLog();
     PollCapture();
     m_status = m_runner.Status();
+    TakeVerifiedFirmware();
     if (m_status.running) {
         m_rate.Sample(ImGui::GetTime(), m_status.frames);
     }
@@ -346,8 +365,91 @@ void GuiApp::ApplySkin() {
     m_skin = name;
 }
 
+void GuiApp::TakeVerifiedFirmware() {
+    if (!m_updater) {
+        return;
+    }
+    std::optional<VerifiedFirmware> firmware = m_updater->TakeVerified();
+    if (!firmware) {
+        return;
+    }
+    const std::string not_installed = "Firmware " + firmware->version + ": not installed: ";
+    if (!m_status.running || m_status.serial != SerialState::kOpen) {
+        m_log.Add(LogLevel::kError, not_installed + "the dash's port is not open.");
+    } else if (m_status.telemetry_live) {
+        m_log.Add(LogLevel::kError, not_installed + "telemetry is live; stop driving and click again.");
+    } else {
+        m_runner.EnqueueFirmwareUpdate(std::move(firmware->image), "firmware " + firmware->version);
+    }
+}
+
+void GuiApp::DrawFirmwareLine() {
+    if (!m_updater) {
+        return;
+    }
+    const FirmwareUpdaterSnapshot update = m_updater->Snapshot();
+    const auto indeterminate = [](const std::string& label) {
+        ImGui::ProgressBar(-1.0f * static_cast<float>(ImGui::GetTime()), ImVec2(-FLT_MIN, 0.0f), label.c_str());
+        ImGui::Spacing();
+    };
+
+    if (m_status.updating_firmware) {
+        const float fraction = m_status.firmware_total > 0 ? static_cast<float>(m_status.firmware_acked) /
+                                                                 static_cast<float>(m_status.firmware_total)
+                                                           : 0.0f;
+        const std::string label = "Updating dash: " + std::to_string(static_cast<int>(fraction * 100.0f)) + "%";
+        ImGui::ProgressBar(fraction, ImVec2(-FLT_MIN, 0.0f), label.c_str());
+        ImGui::Spacing();
+        return;
+    }
+    if (m_status.awaiting_install_verdict) {
+        indeterminate("Waiting for the dash's self-test...");
+        return;
+    }
+    if (update.state == FirmwareUpdaterSnapshot::State::kDownloading && update.manifest) {
+        indeterminate("Downloading firmware " + update.manifest->version + "...");
+        return;
+    }
+    /* m_status.dash is empty while GET_INFO's answer is awaited. */
+    if (!m_status.running || m_status.serial != SerialState::kOpen || m_status.dash.empty()) {
+        return;
+    }
+
+    const std::optional<DashDeviceInfo> dash =
+        m_status.dash == kDashUnknownText ? std::nullopt : m_status.dash_info;
+    const FirmwareDecision decision = DecideFirmwareAction(dash, kExporterProtocol, update.manifest);
+    if (decision.reason.empty()) {
+        return;
+    }
+    if (decision.action == FirmwareAction::kNone) {
+        ImGui::TextDisabled("%s", decision.reason.c_str());
+    } else {
+        ImGui::PushStyleColor(ImGuiCol_Text, decision.action == FirmwareAction::kOfferUpdate ? kGreen : kYellow);
+        ImGui::TextWrapped("%s", decision.reason.c_str());
+        ImGui::PopStyleColor();
+    }
+    if (decision.action == FirmwareAction::kOfferUpdate) {
+        ImGui::BeginDisabled(m_status.telemetry_live);
+        const std::string button = "Update dash to " + decision.version;
+        if (ImGui::Button(button.c_str(), ImVec2(-FLT_MIN, 0.0f))) {
+            m_updater->StartDownload();
+        }
+        ImGui::EndDisabled();
+        if (m_status.telemetry_live) {
+            ImGui::TextWrapped("Telemetry pauses for about 30 s: stop driving to update.");
+        }
+        if (!update.error.empty()) {
+            ImGui::PushStyleColor(ImGuiCol_Text, kRed);
+            ImGui::TextWrapped("%s", update.error.c_str());
+            ImGui::PopStyleColor();
+        }
+    }
+    ImGui::Spacing();
+}
+
 void GuiApp::DrawCommands() {
     ImGui::SeparatorText("Dash");
+    DrawFirmwareLine();
     const bool running = m_runner.Running();
     if (!running) {
         ImGui::TextDisabled("Start streaming to send commands.");

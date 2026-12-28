@@ -699,6 +699,19 @@ static void set_default_skin(const char *name) {
 	s_log[0] = '\0';
 }
 
+/* A dash booted with default options, then switched (#210). */
+static void test_set_skin_after_a_default_boot(void) {
+	make_skin("default");
+	boot_setup(ROOT, &k_hooks);
+	dash_app_boot_opts_t opts = boot_opts();
+	TEST_ASSERT_EQUAL_INT(ESP_OK, dash_app_boot_prepare(&s_app, &opts));
+	dash_app_boot_finish(&s_app);
+	s_log[0] = '\0';
+	dispatch_set_skin("next");
+	TEST_ASSERT_EQUAL_STRING("stage:" ROOT "/next,is_current,before,commit,refresh,after:0", s_log);
+	TEST_ASSERT_EQUAL_STRING("next", active_name());
+}
+
 static void test_set_skin_rejected_at_stage_calls_no_hook(void) {
 	/* The requested skin and the default are both missing: nothing changes. */
 	set_default_skin("default");
@@ -1012,6 +1025,7 @@ int main(void) {
 	RUN_TEST(test_set_skin_nul_padded_name);
 	RUN_TEST(test_set_skin_to_current_skin_touches_nothing);
 	RUN_TEST(test_set_skin_to_current_skin_retries_from_error_screen);
+	RUN_TEST(test_set_skin_after_a_default_boot);
 	RUN_TEST(test_set_skin_rejected_at_stage_calls_no_hook);
 	RUN_TEST(test_set_skin_missing_falls_back_to_the_default);
 	RUN_TEST(test_set_skin_existing_skin_writes_active_once_and_stages_once);

@@ -1,4 +1,4 @@
-# Repository profile: simracing_dash
+# Repository profile: deltasim
 
 Every ticket-analysis agent reads this first. It is the short form of `CLAUDE.md` and
 `docs/guides/esp-idf-rules.md`; when those change in a way that matters for analysing a
@@ -15,15 +15,15 @@ the rig, the skin author, the exporter user.
 
 ## Layout and boundaries
 
-| Path | What | Built by |
-| --- | --- | --- |
-| `fw/` | ESP-IDF app and board drivers only (`fw/components/`) | `idf.py`, gnu17 |
-| `libs/` | Portable C99 libraries: `protocol`, `esp_compat`, `telemetry`, `render_engine`, `skin_engine`, `dash_app` | Both: root CMake (gnu99) and ESP-IDF (gnu17) |
-| `simulation/` | SDL2 desktop app; skins under `simulation/assets/` | Root CMake |
-| `tests/` | Unity host tests, LVGL-free (`*_core` targets) | Root CMake, preset `host-tests` |
-| `telemetry_exporter/` | Windows C++20 exporter; own `CLAUDE.md` | Root CMake, preset `exporter` |
-| `tools/telemetry_replay` | Replays `.trec` recordings | Root CMake |
-| `cmake/` | `Dependencies.cmake` (every FetchContent, pinned), `SharedLibraries.cmake` | |
+| Path                     | What                                                                                                      | Built by                                     |
+| ------------------------ | --------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `fw/`                    | ESP-IDF app and board drivers only (`fw/components/`)                                                     | `idf.py`, gnu17                              |
+| `libs/`                  | Portable C99 libraries: `protocol`, `esp_compat`, `telemetry`, `render_engine`, `skin_engine`, `dash_app` | Both: root CMake (gnu99) and ESP-IDF (gnu17) |
+| `simulation/`            | SDL2 desktop app; skins under `simulation/assets/`                                                        | Root CMake                                   |
+| `tests/`                 | Unity host tests, LVGL-free (`*_core` targets)                                                            | Root CMake, preset `host-tests`              |
+| `telemetry_exporter/`    | Windows C++20 exporter; own `CLAUDE.md`                                                                   | Root CMake, preset `exporter`                |
+| `tools/telemetry_replay` | Replays `.trec` recordings                                                                                | Root CMake                                   |
+| `cmake/`                 | `Dependencies.cmake` (every FetchContent, pinned), `SharedLibraries.cmake`                                |                                              |
 
 Rules that make a change expensive or wrong:
 
@@ -59,13 +59,13 @@ uart_rx task (core 1) -> telemetry_consumer -> snapshot -> render task (core 0):
 
 ## Contract surfaces (each has more than one side)
 
-| Surface | Defined in | Other sides that must change in step |
-| --- | --- | --- |
-| Wire protocol `[0xAA 0x55][TYPE][LEN][PAYLOAD][CRC8]` | `libs/protocol/telemetry_protocol.h` | `libs/telemetry` consumer, `telemetry_exporter` sender and its tests |
-| System commands (0x10), deduped by (COMMAND, SEQ) | `telemetry_protocol.h`, `libs/dash_app/dash_app.c` | Exporter senders: `telemetry_exporter/app/console/`, `app/input/input_bindings.cpp`, `io/packer/`, `io/replay/command_resequencer.cpp` |
-| `.trec` recording format | `libs/protocol/trec_format.h` | Exporter recorder, `tools/telemetry_replay` |
-| `skin.json` | `libs/skin_engine` parser | Every skin under `simulation/assets/` and on users' SD cards |
-| Kconfig options | `libs/render_engine/Kconfig`, `libs/skin_engine/Kconfig` | `fw/sdkconfig.defaults` |
+| Surface                                               | Defined in                                               | Other sides that must change in step                                                                                                   |
+| ----------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Wire protocol `[0xAA 0x55][TYPE][LEN][PAYLOAD][CRC8]` | `libs/protocol/telemetry_protocol.h`                     | `libs/telemetry` consumer, `telemetry_exporter` sender and its tests                                                                   |
+| System commands (0x10), deduped by (COMMAND, SEQ)     | `telemetry_protocol.h`, `libs/dash_app/dash_app.c`       | Exporter senders: `telemetry_exporter/app/console/`, `app/input/input_bindings.cpp`, `io/packer/`, `io/replay/command_resequencer.cpp` |
+| `.trec` recording format                              | `libs/protocol/trec_format.h`                            | Exporter recorder, `tools/telemetry_replay`                                                                                            |
+| `skin.json`                                           | `libs/skin_engine` parser                                | Every skin under `simulation/assets/` and on users' SD cards                                                                           |
+| Kconfig options                                       | `libs/render_engine/Kconfig`, `libs/skin_engine/Kconfig` | `fw/sdkconfig.defaults`                                                                                                                |
 
 Packet types in use: 0x01 powertrain, 0x02 session, 0x03 electronics, 0x04 tyres,
 0x05 session_id, 0x10 system command, 0xFE heartbeat. CRC-8/MAXIM over TYPE+LEN+PAYLOAD.

@@ -31,6 +31,9 @@ else
         case "$path" in
             .github/workflows/* | .github/scripts/* | libs/*)
                 all ;;
+            # tests/ builds the preflight's verdict and line (preflight_core).
+            fw/preflight/*)
+                firmware=true; host_tests=true; simulation=true ;;
             fw/*)
                 firmware=true ;;
             CMakeLists.txt | CMakePresets.json | cmake/* | telemetry_exporter/*)
@@ -41,6 +44,8 @@ else
                 simulation=true ;;
             # Inert: nothing any job builds or runs reads these.
             docs/* | .claude/* | .github/ISSUE_TEMPLATE/* | README.md | CLAUDE.md | Makefile | \
+                CONTRIBUTING.md | SECURITY.md | CODE_OF_CONDUCT.md | THIRD_PARTY_NOTICES.md | \
+                LICENSE | LICENSING.md | \
                 .clang-format | .clangd | .gitignore | .worktreeinclude | simracing-dash.code-workspace)
                 ;;
             *)

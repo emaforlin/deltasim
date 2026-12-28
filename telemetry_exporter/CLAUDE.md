@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-A Windows-only C++20 application that reads telemetry data from simracing games via shared memory and transmits it over a serial port using a custom binary protocol. Part of the SimRacing_Dash monorepo.
+A Windows-only C++20 application that reads telemetry data from simracing games via shared memory and transmits it over a serial port using a custom binary protocol. Part of the deltasim monorepo.
 
 ## Build
 
@@ -21,7 +21,7 @@ make build-exporter
 cmake -S telemetry_exporter -B build/exporter-standalone
 ```
 
-> The CLI and GUI use Windows shared memory and device APIs (`OpenFileMappingW`, `MapViewOfFile`, winmm, setupapi) and only build on Windows (`EXPORTER_BUILD_APPS`, on by default there). The portable libraries (`common`, `game_provider`, `recorder`, `telemetry_packer`, `console`, `input_names`, `config`, `log_buffer`, `dash_stream_reader`, `dash_info`, `firmware_xfer`) configure on any host; the host tests link them. `iracing_provider` and `acc_provider` need `<windows.h>`, so `iracing_provider_add_library()` and `acc_provider_add_library()` let tests/ build a copy of each against its stub.
+> The CLI and GUI use Windows shared memory and device APIs (`OpenFileMappingW`, `MapViewOfFile`, winmm, setupapi) and only build on Windows (`EXPORTER_BUILD_APPS`, on by default there). The portable libraries (`common`, `game_provider`, `recorder`, `telemetry_packer`, `console`, `input_names`, `config`, `log_buffer`, `dash_stream_reader`, `dash_info`, `firmware_xfer`, `updater`) configure on any host; the host tests link them. `iracing_provider` and `acc_provider` need `<windows.h>`, so `iracing_provider_add_library()` and `acc_provider_add_library()` let tests/ build a copy of each against its stub.
 
 ## Shared Protocol
 
@@ -63,7 +63,8 @@ telemetry_exporter/
     console/        the stdin command parser
     dash/           dash_info: DEVICE_INFO, the "dash: fw ..." status, update-fw's verdict
     input/          input_names (portable) + input_bindings (Windows)
-    platform/       COM port / joystick enumeration  (Windows)
+    platform/       COM port / joystick enumeration, http_client_win  (Windows)
+    update/         the firmware offer: manifest, policy, download checks, FirmwareUpdater (#128)
   gui/            telemetry_exporter_gui, plus the portable log_buffer
 ```
 
@@ -98,6 +99,7 @@ it, so the CLI and the GUI (#56) stay the same program.
 - **`ExporterSession`** (`app/session/exporter_session.h`) — one run: picks the provider, opens the recorder and serial port, builds the screen bindings, and on each `Tick()` polls the bindings and runs `TelemetryPump::Tick()`. `Send()` is the one path every dash command takes (3× with one seq). `UpdateFirmware()` is the one that isn't: a transfer, during which `Tick()` drives a `FirmwareSender` instead of everything else. Not thread-safe. Status lines go through a `LogSink` (`common/log_sink.h`); the CLI's prints them.
 - **`FirmwareSender`** (`io/xfer/firmware_sender.h`) — the host side of the XFER bulk transfer (#125), the C++ twin of `tools/xfer_send.py`. Portable: it talks to an `XferLink` (write, read, set the baud) and reads time from an injected clock, one `Tick()` at a time. `progress()` is bytes acknowledged of the total; `result()` a `FirmwareUpdateResult` with a code and a one-line reason. `CheckFirmwareImage()` (`io/xfer/firmware_image.h`) runs first: `0xE9`, the ESP32-S3 chip id, `esp_app_desc_t` and the 4 MB slot, each with its own message; then `CheckFirmwareLayout()`: the image's partition layout must be the dash's, which `Start()` takes from DEVICE_INFO (#157). Protocol and timings: `docs/architecture/firmware-update.md`.
 - **`SessionRunner`** (`app/session/session_runner.h`) — runs an `ExporterSession` on a worker thread every 16 ms, with a locked command queue and a `SessionStatus` snapshot, for the GUI.
+- **`FirmwareUpdater`** (`app/update/firmware_updater.h`) — the GUI's firmware offer (#128): checks the `stable.json` of the latest GitHub Release once (#213), downloads on request and verifies size, sha256 and image version, on a thread of its own. Portable: the `HttpClient` is injected, and WinHTTP's is in `app/platform/http_client_win.cpp`. `DecideFirmwareAction()` (`firmware_policy.h`) picks what the Dash panel says. Tested in `tests/exporter/test_firmware_policy.cpp`, `test_firmware_manifest.cpp` and `test_firmware_download.cpp`.
 - **`SavedConfig`** (`app/config/config_file.h`) — the GUI's settings as JSON at `%APPDATA%\SimRacingDash\exporter.json`: an `ExporterConfig` plus recent skins, autostart and window placement. Loading never fails (bad fields fall back to defaults with a warning); saving is tmp + rename. The CLI does not read it. Platform-free except `DefaultConfigPath()`; tested in `tests/exporter/test_config_file.cpp`. Uses cJSON, fetched in `CMakeLists.txt` and built static.
 - **`gui/`** — `telemetry_exporter_gui` (#56): Dear ImGui (FetchContent, v1.92) on SDL2's renderer, SDL2 static from vcpkg (`SDL2_DIR`), built only when `EXPORTER_BUILD_GUI` is ON and SDL2 is found. The exe is WIN32 subsystem and linked `-static`. `main_gui.cpp` owns the window, frame pacing (vsync focused, ~10 fps unfocused, ~4 fps minimised), DPI and the single-instance mutex. `GuiApp` (`gui_app.{h,cpp}`) draws everything and talks to the session only through `SessionRunner` (commands in, status out) and `LogBuffer` (log lines out). `LogBuffer` and `RateMeter` are platform-free and tested on the host. Draw no ImGui from the worker thread, and keep `<windows.h>` out of `gui_app.cpp` (the Save As dialog is in `file_dialog.cpp`).
 - **`app/platform/devices.h`** — the Windows calls behind the GUI's pickers: `ListComPorts()` (SetupAPI, with Device Manager's names), `ListJoysticks()`, and `KeyCapture` / `ButtonCapture` ("press the key / button you want"). Their platform-free half is `app/input/capture_detector.h`, tested in `tests/exporter/test_capture_detector.cpp`.
@@ -162,10 +164,10 @@ built on the `Make…()` command builders the GUI will use too; both are tested 
 
 ### Firmware update (update-fw)
 
-`update-fw <file>` installs a signed image on the dash over the telemetry link (#125).
+`update-fw <file>` installs an image on the dash over the telemetry link (#125).
 `ExporterSession::UpdateFirmware()` reads the file and runs `CheckFirmwareImage()`; a
 refused file is logged and nothing is written. So is an image for another partition layout
-than `DashInfoTracker::Info()`'s; with no DEVICE_INFO yet it sends GET_INFO and does not start. Then each `Tick()` runs only
+than `DashInfoTracker::Info()`'s; with no DEVICE*INFO yet it sends GET_INFO and does not start. Then each `Tick()` runs only
 `FirmwareSender::Tick()`: the pump, the recorder, the bindings and `PollDash()` pause,
 and `Send()` refuses commands, so nothing lands between XFER frames and nothing of the
 update is recorded. ENTER_UPDATE takes the session's next seq. The sender switches the
@@ -175,10 +177,9 @@ lines as `kDash`. The session logs progress every 10 %. On a failure it logs the
 and telemetry resumes; a pulled cable is `SerialState::kLost` as usual. On `OK` it
 resets `CarSkinSwitcher`, then waits up to 30 s for the new image's self-test
 (`InstallWatch` in `app/dash/dash_info.h`, portable, GET_INFO every 5 s): a DEVICE_INFO
-with `PENDING_VERIFY` is not a verdict. It logs `update-fw: installed <version> on ota_<n>`
-or `update-fw: rolled back to <version>`. `FirmwareUpdateResult::may_be_installed` marks an
+with `PENDING_VERIFY` is not a verdict. It logs `update-fw: installed <version> on ota*<n>`or`update-fw: rolled back to <version>`. `FirmwareUpdateResult::may_be_installed`marks an
 update that ended after END without a RESULT, where the session must not claim the dash
-kept its firmware. The GUI has no button yet (#128).
+kept its firmware.`UpdateFirmwareImage()` is the same path for an image already in memory: the GUI's offer of the published firmware (`FirmwareUpdater`, #128) ends there.
 
 ### Screen bindings
 

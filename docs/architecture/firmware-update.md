@@ -1,8 +1,8 @@
 # Firmware update
 
-How the dash takes a signed firmware image over the telemetry link and installs it in
-the inactive OTA slot (#124). The transfer is generic: BEGIN names a `kind`, and a
-firmware image is kind 1. A skin bundle can later travel as a new kind over the same
+How the dash takes a firmware image over the telemetry link and installs it in
+the inactive OTA slot (#124). The transfer is generic: BEGIN names a `kind`. A
+firmware image is kind 1, and a skin bundle can later travel as a new kind over the same
 packets. The slots, the rollback and DEVICE_INFO come from #121 and #122. The
 exporter sends an image with `update-fw <file>` (#125).
 
@@ -38,10 +38,10 @@ most 64 bytes, multi-byte fields little-endian.
 
 - **`block_crc32`** is CRC-32/ISO-HDLC (zlib's `crc32`) of the block just written, and 0 in
   the ACK to BEGIN. It lets the host confirm each 4 KB block as it lands.
-- **`sha256`** covers all `size` bytes. It checks the transfer's integrity. The signature
-  checks who built the image (see [Signed images](#signed-images-and-keys)).
-- **The protocol version is 1.1.** The XFER packets and `ENTER_UPDATE` are its minor
-  bump, made together with the exporter's sender (#125): a dash that reports 1.1 or later
+- **`sha256`** covers all `size` bytes. It checks the transfer's integrity. On a release,
+  the signature checks who built the image (see [Signed images](#signed-images-and-keys)).
+- **The protocol version is 1.1.** 1.1 brought the XFER packets and `ENTER_UPDATE`,
+  made together with the exporter's sender (#125): a dash that reports 1.1 or later
   in DEVICE_INFO can be updated over the link. Firmware built at 1.0 that already has
   update mode (#124) takes an update too; one without it never answers `READY`.
 
@@ -186,7 +186,7 @@ Every failure, ABORT or timeout ends in `FW_UPDATE_ABORT` the same way:
 | `XFER_ERR_ABORTED` | 6 | The host sent ABORT | 0 |
 | `XFER_ERR_TIMEOUT` | 7 | 3 s without an XFER frame | 0 |
 | `XFER_ERR_FLASH` | 8 | `begin`, `write` or `set_boot` failed; or ENTER_UPDATE while the running image is still `PENDING_VERIFY` (its first ~10 s after an update), answered at once at 115200 | its `esp_err_t`; `ESP_ERR_OTA_ROLLBACK_INVALID_STATE` (0x1506) for `PENDING_VERIFY` |
-| `XFER_ERR_IMAGE` | 9 | `end` rejected the image: bad header, or a signature from another key | its `esp_err_t` |
+| `XFER_ERR_IMAGE` | 9 | `end` rejected the image: bad header, or, on a release, no signature from its key | its `esp_err_t` |
 | `XFER_ERR_PROTOCOL` | 10 | A malformed request: unknown kind, size 0, short payload, DATA or END before BEGIN, data past `size`, bad baud | 0 |
 
 ## Timeouts, block size and window
@@ -281,30 +281,46 @@ mitigation as a skin switch ([skin switching](skin-switch.md#display-during-a-sw
 
 ## Signed images and keys
 
-- **Signature check on update only.** `fw/sdkconfig.defaults` enables
+There are two build profiles. Both are the same firmware; only signing differs.
+
+| Profile | Config files, in this order | Key | A dash running it takes over XFER |
+|---|---|---|---|
+| Default (`idf.py build` in `fw/`) | `sdkconfig.defaults` | none | any valid image for its partition layout, signed or not |
+| Release (`tools/release_fw.py build`, and the CI firmware job) | `sdkconfig.defaults`, `sdkconfig.release`, a one-line file with the key's path | required | only an image signed with the key of the image it runs |
+
+- **Moving between them.** A dash on a default build takes an official release over XFER,
+  and from then on it is a release dash. Going back to a build of your own takes a cable
+  flash (`idf.py flash`): the bootloader checks nothing, so it boots any image.
+- **Signature check on update only.** `fw/sdkconfig.release` enables
   `CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT`, `CONFIG_SECURE_SIGNED_APPS_RSA_SCHEME` and
   `CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT`. `esp_ota_end()` checks the new
   image's signature, and a failure ends in `XFER_ERR_IMAGE`.
-- **Nothing is burned into eFuses**, and the bootloader does not verify at boot. A cable
-  flash (`idf.py flash`) still boots any image. Only the update path checks signatures.
-- **A board accepts only updates signed with the key of the image it is running.**
-  Moving a board to a different key takes one cable flash with an image signed by the
-  new key.
-- **Key policy.**
-  - **The signing key** is `fw/keys/signing_key.pem` (`CONFIG_SECURE_BOOT_SIGNING_KEY`,
-    relative to `fw/`). `.gitignore` covers `fw/keys/`, so it is never committed.
-    `idf.py build` signs `fw.bin` with it, and fails without it.
-  - **Each machine generates its own** once:
-    `espsecure.py generate_signing_key --version 2 --scheme rsa3072 fw/keys/signing_key.pem`.
-  - **The CI firmware job** generates a throwaway key before `idf.py build`. A board
-    flashed with a PR's `fw-<sha>` artifact therefore only takes updates signed with that
-    run's key; a cable flash moves it back.
-  - **Releases** are signed with the production key (#126).
+- **Nothing is burned into eFuses**, and the bootloader does not verify at boot.
+- **Building the release profile by hand**, from `fw/`, with a throwaway key. It gets its
+  own build directory and `sdkconfig`: `fw/build` would keep `SDKCONFIG_DEFAULTS` in its
+  CMake cache.
+
+  ```bash
+  mkdir -p build-release
+  espsecure.py generate_signing_key --version 2 --scheme rsa3072 build-release/throwaway_key.pem
+  echo 'CONFIG_SECURE_BOOT_SIGNING_KEY="build-release/throwaway_key.pem"' > build-release/sdkconfig.key
+  idf.py -B build-release -D SDKCONFIG=build-release/sdkconfig \
+    -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.release;build-release/sdkconfig.key" build
+  espsecure.py verify_signature --version 2 --keyfile build-release/throwaway_key.pem build-release/fw.bin
+  ```
+
+- **The CI firmware job** builds both profiles, the release one with a throwaway key, and
+  uploads no image.
+- **Releases** are signed with the release key, which lives outside the repository on
+  the owner's machine. Its public half is `fw/release_key.pub.pem`, and
+  `tools/release_fw.py` checks every release against it. See
+  [publishing-firmware.md](../guides/publishing-firmware.md).
 
 ## Sender (`tools/xfer_send.py`)
 
 ```bash
-tools/xfer_send.py --port /dev/ttyUSB0 [--baud 921600] [--corrupt-at OFFSET] fw/build/fw.bin
+tools/xfer_send.py --port /dev/ttyUSB0 [--baud 921600]
+                   [--corrupt-at OFFSET] [--stall-at OFFSET] fw/build/fw.bin
 ```
 
 - **The port** opens at 115200 with RTS and DTR low, RTS first, like the exporter's
@@ -329,12 +345,19 @@ tools/xfer_send.py --port /dev/ttyUSB0 [--baud 921600] [--corrupt-at OFFSET] fw/
     and following them would duplicate the rest of the transfer.
   - Five resends without progress send ABORT and fail.
 - **END** waits up to 10 s for RESULT. After `OK` the sender goes back to 115200 and waits
-  up to 30 s for DEVICE_INFO, asking with GET_INFO every 2 s. It prints `installed
-  <version> on ota_<n>`, or `rolled back to <version>`.
+  up to 30 s for the new image's verdict, asking with GET_INFO every 2 s.
+  - A DEVICE_INFO with `PENDING_VERIFY` is not a verdict: it prints `booted <version> on
+    ota_<n>, waiting for its self-test` once and keeps asking.
+  - Without that flag it prints `installed <version> on ota_<n>`; with the rollback flag,
+    `rolled back to <version>`.
+  - After 30 s it says whether the dash was silent or still pending.
 - **`--corrupt-at`** flips one byte after the SHA-256 is taken, and the expected CRC-32s
   follow the corrupted bytes, so the dash, not the sender, has to catch it.
-- **Exit status** is 0 only on `XFER_OK`, 1 for a failed transfer, 2 for a file the sender
-  will not send.
+- **`--stall-at OFFSET`** sends the bytes below OFFSET and then nothing, like a pulled
+  cable.
+- **Exit status** is 0 only on `XFER_OK` followed by `installed`, or, with `--stall-at`,
+  on `XFER_ERR_TIMEOUT` within 5 s. It is 1 for a failed transfer or verdict, and 2 for a
+  file or an argument the sender refuses.
 
 ## Exporter (`update-fw`)
 
@@ -350,11 +373,14 @@ nothing has to close the COM port first.
 | `CheckFirmwareImage()` | `io/xfer/firmware_image.h` | Before a byte goes out: `0xE9` at byte 0, chip id 9 (ESP32-S3) in the image header, `esp_app_desc_t` (magic `0xABCD5432`) at byte 32, at most 4 MB. Each failure has its own message. The version for BEGIN and the log comes from `esp_app_desc_t`. |
 | `CheckFirmwareLayout()` | `io/xfer/firmware_image.h` | The image's [partition layout](#partition-layout) is the dash's. `FirmwareSender::Start()` refuses the image otherwise. |
 | `FirmwareSender` | `io/xfer/firmware_sender.h` | ENTER_UPDATE → READY → baud switch → BEGIN → DATA with a two-block window → END → RESULT, one `Tick()` at a time, over an `XferLink` and an injected clock. Portable. |
-| `ExporterSession::UpdateFirmware()` | `app/session/` | Reads the file, starts the sender and drives it from `Tick()` instead of the telemetry pump. |
+| `ExporterSession::UpdateFirmware()` / `UpdateFirmwareImage()` | `app/session/` | Reads the file (or takes the GUI's verified download), starts the sender and drives it from `Tick()` instead of the telemetry pump. |
 | `Serial::setBaud()` | `io/serial/` | `SetCommState()` with the new rate; RTS and DTR stay low. |
 
 - **The checks run before ENTER_UPDATE**, so a wrong file never darkens the dash. The dash
-  still checks the header and the signature at END.
+  still checks the header and, on a release, the signature at END.
+- **The GUI offers the published firmware** and checks the download against
+  `stable.json` (size, sha256, version) before calling `UpdateFirmwareImage()`
+  (#128; [the exporter's README](../../telemetry_exporter/README.md#firmware-updates-from-the-gui)).
 - **The dash's layout** comes from the last DEVICE_INFO since the port opened. Without one,
   `update-fw` sends GET_INFO, says so and does not start.
 - **ENTER_UPDATE** goes out 3 times with the session's next command seq, so the dash's
@@ -378,7 +404,7 @@ nothing has to close the COM port first.
 - **After `OK`** the session waits up to 30 s for the new image's self-test (`InstallWatch`
   in `app/dash/dash_info.h`), asking with GET_INFO every 5 s.
   - A DEVICE_INFO with `TELEM_DEVINFO_FLAG_PENDING_VERIFY` is not a verdict: the image can
-    still be rolled back. (`tools/xfer_send.py` does not wait: it prints `(pending verify)`.)
+    still be rolled back. `tools/xfer_send.py` waits the same way.
   - Without that flag it logs `update-fw: installed <version> on ota_<n>`, or
     `update-fw: rolled back to <version>` when the rollback flag is set.
   - After 30 s it says whether the dash was silent or still pending.
@@ -389,7 +415,6 @@ nothing has to close the COM port first.
   that the dash keeps its firmware.
 - **`XFER_ERR_FLASH` with 0x1506** to ENTER_UPDATE is reported as the self-test still to
   pass, not as a flash error. The last install's verdict is still awaited.
-- **The GUI** has no update button yet (#128).
 
 ## Simulation
 
@@ -406,7 +431,8 @@ dropped and counted in `xfer_dropped`.
 | 4 KB blocks, one ACK per block, a window of 2 | an ACK per chunk | The block matches the flash sector. The window keeps the line busy while the dash writes the previous block. |
 | Time passed into `fw_update` | reading a clock | The timeout tests run with no clock and no sleeps. |
 | Software SHA-256 in the library | mbedTLS / the SHA peripheral | One code path on the board and in the host tests. Hashing 700 KB costs tens of milliseconds against seconds of transfer. |
-| Signed on update, no Secure Boot | Secure Boot V2 with eFuses | No irreversible eFuse burns, and a cable flash keeps working on development boards. |
+| Releases signed on update, no Secure Boot | Secure Boot V2 with eFuses | No irreversible eFuse burns, and a cable flash keeps working on development boards. |
+| Default builds unsigned | one signing key per machine | A key per machine blocked fresh clones and made dashes refuse each other's builds. |
 | Backlight off, rendering parked | keep rendering during the update | Flash erases and writes suspend the cache the RGB panel needs. |
 | A repeat over the last acknowledged offset re-sends the ACK | every repeat silent | A lost final ACK would otherwise stall the host. Ordinary repeats stay silent, so a resend produces one ACK, not one per chunk. |
 | `uart_task` backpressure in update mode | a deeper XFER ring | The 8 KB the window needs already sits in the driver's RX buffer; a ring that deep would double it. |
@@ -448,10 +474,15 @@ dropped and counted in `xfer_dropped`.
     `PENDING_VERIFY`, reports the rollback, and gives up after 30 s.
   - `tests/exporter/test_console_commands.cpp`: `update-fw` with a path containing spaces,
     in quotes, and with no path.
+- Host, Python (`python3 -m unittest discover -s tools -p 'test_*.py'`):
+  - `tools/test_xfer_send.py`: after `OK` the sender never reports `installed` on
+    `PENDING_VERIFY`, keeps asking, reports the rollback, and gives up after 30 s.
 - Hardware, with `tools/xfer_send.py`:
-  - **A signed image** installs in under 30 s at 921600 while a 60 Hz replay runs
+  - **An image** installs in under 30 s at 921600 while a 60 Hz replay runs
     (`xfer_send.py --port <dev> fw/build/fw.bin`). The dash then boots the other slot,
-    and the sender prints the version and slot from DEVICE_INFO.
+    and the sender prints the version and slot from DEVICE_INFO once the self-test
+    passes, and exits 0. An image built with `-DFW_SELFTEST_FORCE_FAIL=ON` makes it print
+    `rolled back to <version>` and exit 1.
   - **With the exporter**, `update-fw fw/build/fw.bin` in a running CLI session pauses
     telemetry, prints progress and ends with `installed <version> on ota_<n>`; telemetry
     then resumes at 115200. A cable pulled mid-transfer prints the reason, and the session
@@ -463,5 +494,5 @@ dropped and counted in `xfer_dropped`.
     - a pulled cable mid-transfer;
     - a corrupted byte (`--corrupt-at <offset>`), which ends in `XFER_ERR_IMAGE` or
       `XFER_ERR_SHA256`;
-    - an image signed with another key (build with a second `keys/signing_key.pem`),
-      which ends in `XFER_ERR_IMAGE`.
+    - on a dash running a release-profile image, an unsigned image or one signed with
+      another key, which ends in `XFER_ERR_IMAGE`.

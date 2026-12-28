@@ -59,6 +59,7 @@ target_link_libraries(telemetry_exporter_gui
     session
     config
     platform
+    updater
     imgui
     SDL2::SDL2main
     comdlg32  # the Save As dialog

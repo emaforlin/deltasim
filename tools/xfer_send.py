@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Send a signed firmware image to the dash over the XFER bulk transfer (#124).
+"""Send a firmware image to the dash over the XFER bulk transfer (#124).
 
-    tools/xfer_send.py --port /dev/ttyUSB0 [--baud 921600] [--corrupt-at OFFSET] fw.bin
+    tools/xfer_send.py --port /dev/ttyUSB0 [--baud 921600] [--corrupt-at OFFSET]
+                       [--stall-at OFFSET] fw.bin
 
 The bench and Linux sender for update mode; the exporter's is #125. It speaks
 the protocol in libs/protocol/telemetry_protocol.h, as
@@ -22,8 +23,13 @@ offset straight away.
 --corrupt-at flips one byte after the SHA-256 is taken, and the expected CRC-32s
 follow the corrupted bytes: the dash, not this script, has to catch it.
 
-After RESULT OK the script waits up to 30 s for DEVICE_INFO and prints the
-version and slot the dash boots. Exits 0 only on XFER_OK.
+After RESULT OK the script waits up to 30 s for the new image's verdict: it asks
+for DEVICE_INFO until one comes without PENDING_VERIFY, which the self-test clears
+10 s after boot. Exits 0 only on XFER_OK and then an image that passed its
+self-test; a rollback (`rolled back to <version>`) or no verdict within 30 s exits 1.
+
+--stall-at sends the bytes below OFFSET and then nothing, like a pulled cable. It
+exits 0 only if the dash answers XFER_ERR_TIMEOUT within 5 s.
 
 The port opens with RTS and DTR low, RTS first, like the exporter's
 Serial::open(): the board's auto-reset circuit holds the chip in reset while RTS
@@ -76,6 +82,7 @@ XFER_STATUS = {
     10: "XFER_ERR_PROTOCOL",
 }
 XFER_OK, XFER_READY = 0, 1
+XFER_ERR_TIMEOUT = 7
 ESP_ERR_OTA_ROLLBACK_INVALID_STATE = 0x1506  # esp_ota_ops.h: the running image is not yet confirmed
 
 # ── This sender ───────────────────────────────────────────────────────────
@@ -89,6 +96,7 @@ BEGIN_ACK_TIMEOUT_S = 3.0
 ACK_TIMEOUT_S = 1.0         # well inside the dash's 3 s without a frame
 MAX_RESENDS = 5
 RESULT_TIMEOUT_S = 10.0     # esp_ota_end() checks the image and its signature
+STALL_RESULT_TIMEOUT_S = 5.0  # the dash gives up after 3 s without a frame
 DEVICE_INFO_TIMEOUT_S = 30.0
 GET_INFO_EVERY_S = 2.0
 
@@ -204,13 +212,14 @@ def block_end_at_or_below(offset, size):
 
 
 class Sender:
-    def __init__(self, port, baud, image, sent_bytes, version):
+    def __init__(self, port, baud, image, sent_bytes, version, stall_at=None):
         self.port = port
         self.baud = baud
         self.image = image  # what BEGIN's sha256 covers
         self.data = sent_bytes  # what goes on the wire (differs with --corrupt-at)
         self.size = len(image)
         self.version = version
+        self.stall_at = stall_at
         self.stream = DashStream()
         self.pending = []  # frames read but not handled yet, oldest first
         self.seq = random.randrange(256)
@@ -409,13 +418,30 @@ class Sender:
         if status != XFER_OK:
             raise TransferError(f"the dash rejected the image: {self.describe(status, err)}")
 
+    def stall(self):
+        """Stop sending at stall_at, as a pulled cable would: the dash must time
+        out and leave update mode by itself."""
+        self.send_range(0, self.stall_at)
+        print(f"stalled at {self.stall_at} of {self.size} bytes; waiting for the dash to time out")
+        got = self.wait_frame({PKT_XFER_RESULT}, STALL_RESULT_TIMEOUT_S)
+        if got is None:
+            raise TransferError(f"no RESULT within {STALL_RESULT_TIMEOUT_S:.0f} s of the stall")
+        status, err = self.parse_result(got[1])
+        if status != XFER_ERR_TIMEOUT:
+            raise TransferError(f"expected XFER_ERR_TIMEOUT, got {self.describe(status, err)}")
+        print("RESULT XFER_ERR_TIMEOUT: the dash left update mode by itself")
+        return True
+
     def await_device_info(self):
-        """The dash reboots at 115200 and sends DEVICE_INFO at boot; ask again
-        every few seconds in case the boot one was missed."""
+        """The verdict on the new image. The dash reboots at 115200 and sends
+        DEVICE_INFO at boot; ask again every few seconds in case one was missed.
+        PENDING_VERIFY is no verdict: the image can still roll back when its
+        self-test runs, 10 s after boot, so keep asking until the flag clears."""
         self.set_baud(BASE_BAUD)
         self.stream = DashStream()
         start = time.monotonic()
         next_ask = start + GET_INFO_EVERY_S
+        pending_seen = False
         while time.monotonic() - start < DEVICE_INFO_TIMEOUT_S:
             for ptype, p in self.poll():
                 if ptype == PKT_DEVICE_INFO and len(p) >= DEVINFO_SIZE:
@@ -424,8 +450,12 @@ class Sender:
                     if flags & DEVINFO_FLAG_ROLLED_BACK:
                         print(f"rolled back to {version}")
                         return False
-                    pending = " (pending verify)" if flags & DEVINFO_FLAG_PENDING_VERIFY else ""
-                    print(f"installed {version} on ota_{slot}{pending}")
+                    if flags & DEVINFO_FLAG_PENDING_VERIFY:
+                        if not pending_seen:
+                            print(f"booted {version} on ota_{slot}, waiting for its self-test")
+                            pending_seen = True
+                        continue
+                    print(f"installed {version} on ota_{slot}")
                     return True
             if time.monotonic() >= next_ask:
                 self.seq = (self.seq + 1) & 0xFF
@@ -433,7 +463,10 @@ class Sender:
                     self.write(system_command(SYS_CMD_GET_INFO, self.seq))
                 next_ask += GET_INFO_EVERY_S
             time.sleep(0.01)
-        print(f"no DEVICE_INFO within {DEVICE_INFO_TIMEOUT_S:.0f} s of the reboot", file=sys.stderr)
+        if pending_seen:
+            print(f"still PENDING_VERIFY {DEVICE_INFO_TIMEOUT_S:.0f} s after the reboot: no verdict on the image", file=sys.stderr)
+        else:
+            print(f"no DEVICE_INFO within {DEVICE_INFO_TIMEOUT_S:.0f} s of the reboot", file=sys.stderr)
         return False
 
     def run(self):
@@ -441,6 +474,8 @@ class Sender:
         self.enter_update()
         try:
             self.begin()
+            if self.stall_at is not None:
+                return self.stall()
             print(f"sending {self.size} bytes, version '{self.version}'")
             self.transfer()
             self.end()
@@ -470,7 +505,8 @@ def main(argv=None):
     parser.add_argument("--port", required=True, help="the dash's serial port, e.g. /dev/ttyUSB0")
     parser.add_argument("--baud", type=int, default=921600, help="baud for the transfer (default 921600; 0 stays at 115200)")
     parser.add_argument("--corrupt-at", type=int, metavar="OFFSET", help="flip the byte at OFFSET after the SHA-256 is taken")
-    parser.add_argument("image", help="the signed firmware image (fw/build/fw.bin)")
+    parser.add_argument("--stall-at", type=int, metavar="OFFSET", help="send the bytes below OFFSET, then nothing")
+    parser.add_argument("image", help="the firmware image (fw/build/fw.bin)")
     args = parser.parse_args(argv)
 
     with open(args.image, "rb") as f:
@@ -479,6 +515,9 @@ def main(argv=None):
         version = check_image(image)
     except TransferError as e:
         print(f"{args.image}: {e}", file=sys.stderr)
+        return 2
+    if args.stall_at is not None and not 0 <= args.stall_at < len(image):
+        print(f"--stall-at {args.stall_at} is outside the {len(image)}-byte image", file=sys.stderr)
         return 2
     sent = bytearray(image)
     if args.corrupt_at is not None:
@@ -493,7 +532,7 @@ def main(argv=None):
     except (serial.SerialException, OSError) as e:
         print(f"cannot open {args.port}: {e}", file=sys.stderr)
         return 1
-    sender = Sender(port, args.baud or BASE_BAUD, image, sent, version)
+    sender = Sender(port, args.baud or BASE_BAUD, image, sent, version, stall_at=args.stall_at)
     try:
         return 0 if sender.run() else 1
     except TransferError as e:

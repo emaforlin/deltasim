@@ -1,4 +1,4 @@
-# simracing_dash confirmed traps
+# deltasim confirmed traps
 
 Repo-specific failure modes, each verified against the code when this file was written
 (2026-10-11). Code moves: re-read the cited symbol before relying on an entry, and update or delete

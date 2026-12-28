@@ -3,4 +3,4 @@
 # have to be in the checkout for the test to run in CI.
 !test_skin/fonts/inter_14.bin
 !test_skin/fonts/inter_16.bin
-!test_skin/assets/porsche_logo.bin
+!test_skin/assets/logo.bin

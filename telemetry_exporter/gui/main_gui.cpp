@@ -9,6 +9,7 @@
 
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 #include "gui_app.h"
 #include "imgui.h"
@@ -74,7 +75,7 @@ ImFont* LoadFonts() {
 
 }  // namespace
 
-int main(int, char**) {
+int main(int argc, char** argv) {
     HANDLE instance = CreateMutexW(nullptr, TRUE, kInstanceMutex);
     if (instance && GetLastError() == ERROR_ALREADY_EXISTS) {
         if (HWND other = FindWindowW(nullptr, kWindowTitleW)) {
@@ -91,7 +92,7 @@ int main(int, char**) {
         return Fail("Could not start SDL.");
     }
 
-    GuiApp app;
+    GuiApp app(std::vector<std::string>(argv + 1, argv + argc));  // SDL2main hands over UTF-8
 
     const float scale = ImGui_ImplSDL2_GetContentScaleForDisplay(0);
     WindowPlacement placement = app.SavedWindow();

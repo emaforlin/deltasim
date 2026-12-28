@@ -41,6 +41,7 @@ static SavedConfig a_full_config(void) {
     config.recent_skins = {"test_skin", "mvp"};
     config.record_enabled = true;
     config.autostart_streaming = true;
+    config.check_updates = false;
     config.window.has_position = true;
     config.window.x = -1200; /* a monitor left of the primary one */
     config.window.y = 40;
@@ -66,6 +67,7 @@ static void assert_same(const SavedConfig& expected, const SavedConfig& actual) 
     }
     TEST_ASSERT_EQUAL(expected.record_enabled, actual.record_enabled);
     TEST_ASSERT_EQUAL(expected.autostart_streaming, actual.autostart_streaming);
+    TEST_ASSERT_EQUAL(expected.check_updates, actual.check_updates);
     TEST_ASSERT_EQUAL(expected.window.has_position, actual.window.has_position);
     if (expected.window.has_position) {
         TEST_ASSERT_EQUAL_INT(expected.window.x, actual.window.x);
@@ -194,6 +196,12 @@ void test_autostart(void) {
     TEST_ASSERT_FALSE(parse("{\"autostart_streaming\": 1}", 1).autostart_streaming);
     TEST_ASSERT_TRUE(parse("{\"record_enabled\": true}", 0).record_enabled);
     TEST_ASSERT_FALSE(parse("{\"record_enabled\": \"yes\"}", 1).record_enabled);
+}
+
+void test_check_updates(void) {
+    TEST_ASSERT_TRUE(parse("{}", 0).check_updates);
+    TEST_ASSERT_FALSE(parse("{\"check_updates\": false}", 0).check_updates);
+    TEST_ASSERT_TRUE(parse("{\"check_updates\": \"no\"}", 1).check_updates);
 }
 
 /* ── AddRecentSkin ───────────────────────────────────────────────────────── */
@@ -328,6 +336,7 @@ int main(void) {
     RUN_TEST(test_recent_skins_from_file);
     RUN_TEST(test_window);
     RUN_TEST(test_autostart);
+    RUN_TEST(test_check_updates);
     RUN_TEST(test_add_recent_skin);
     RUN_TEST(test_missing_file_is_a_first_run);
     RUN_TEST(test_save_creates_the_directory_and_loads_back);

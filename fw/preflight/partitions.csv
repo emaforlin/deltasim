@@ -1,0 +1,2 @@
+# Name, Type, SubType, Offset, Size, Flags
+preflight, app, factory, 0x20000, 1M,

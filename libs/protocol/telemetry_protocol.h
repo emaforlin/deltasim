@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /**
  * @file telemetry_protocol.h
  * @brief Binary packet protocol between the exporter (host) and the dash.
@@ -218,6 +219,7 @@ typedef struct {
 #define TELEM_DEVINFO_LAYOUT_AB_OTA_KEYS 2		 /* layout: the same slots, nvs_keys, the table at 0x10000 (#157) */
 #define TELEM_DEVINFO_FLAG_ROLLED_BACK (1u << 0)	 /* an image was rolled back at this boot */
 #define TELEM_DEVINFO_FLAG_PENDING_VERIFY (1u << 1) /* the running image awaits its self-test */
+#define TELEM_DEVINFO_FLAG_HARDENED (1u << 2)		/* download mode disabled for good: set by #160 only */
 #define TELEM_DEVINFO_FW_VERSION_LEN 32
 
 typedef struct __attribute__((packed)) {
@@ -324,6 +326,7 @@ TELEMETRY_STATIC_ASSERT(sizeof(telemetry_device_info_t) <= TELEMETRY_MAX_PAYLOAD
 #define TELEM_POWERTRAIN_MIN_PAYLOAD 30	 /* up to oil_temp */
 #define TELEM_TYRES_MIN_PAYLOAD 32
 #define TELEM_SESSION_ID_MIN_PAYLOAD 48
+#define TELEM_DEVINFO_MIN_PAYLOAD 38 /* up to fw_version */
 
 /* Pin the layouts that firmware already in the field reads. The consumer copies a
  * payload by offset, so a field inserted mid-struct moves every field after it, and
@@ -342,7 +345,8 @@ TELEMETRY_STATIC_ASSERT(sizeof(telemetry_powertrain_t) == 34, "powertrain layout
  * so a field added to the wire struct must be reflected here too. */
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_system_command_t) == TELEM_CMD_HEADER_SIZE + TELEM_CMD_MAX_ARGS,
 						"system command header size out of sync with wire struct");
-TELEMETRY_STATIC_ASSERT(sizeof(telemetry_device_info_t) == 38, "device info layout changed: append, then update this");
+TELEMETRY_STATIC_ASSERT(sizeof(telemetry_device_info_t) == TELEM_DEVINFO_MIN_PAYLOAD,
+						"device info layout changed: append, then update this");
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_xfer_begin_t) == 53, "xfer begin layout changed");
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_xfer_data_t) == TELEMETRY_MAX_PAYLOAD, "xfer data must fill the payload cap");
 TELEMETRY_STATIC_ASSERT(sizeof(telemetry_xfer_ack_t) == 8, "xfer ack layout changed");

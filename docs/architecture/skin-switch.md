@@ -4,17 +4,17 @@ How the dash changes skin at runtime (`SET_SKIN <name>`, `RELOAD_SKIN`), picks t
 skin to boot, and recovers when a skin is broken. It is the same code on the firmware and
 in the simulation. The original design, with requirements FR-1…FR-18 and NFR-1…NFR-4 that
 older comments may still cite, is in the
-[specs as of b3d9571](https://github.com/e22labs/simracing_dash/tree/b3d9571/docs/skin-switch).
+[specs as of b3d9571](https://github.com/emaforlin/deltasim/tree/b3d9571/docs/skin-switch).
 
 ## Pieces
 
-| Piece | Where | Job |
-|---|---|---|
-| `skin_catalog` | `libs/skin_engine/include/skin_catalog.h` | Names, paths, `.active`, boot order. Pure C: no LVGL, no FreeRTOS. |
-| `skin_engine` stage / commit | `libs/skin_engine/include/skin_engine.h` | Parse without LVGL, then tear down and build under the lock, with rollback. |
-| `render_engine_refresh_all()` | `libs/render_engine/include/render_engine.h` | Writes every valid group once into the new widgets. |
-| `dash_app_dispatch()` | `libs/dash_app/dash_app.c` | The whole switch, once for both platforms. |
-| Platform hooks | `fw/main/main.c` (`hook_before_commit`, `hook_after_commit`) | Firmware only: backlight and LCD resync. The simulation passes none. |
+| Piece                         | Where                                                        | Job                                                                         |
+| ----------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| `skin_catalog`                | `libs/skin_engine/include/skin_catalog.h`                    | Names, paths, `.active`, boot order. Pure C: no LVGL, no FreeRTOS.          |
+| `skin_engine` stage / commit  | `libs/skin_engine/include/skin_engine.h`                     | Parse without LVGL, then tear down and build under the lock, with rollback. |
+| `render_engine_refresh_all()` | `libs/render_engine/include/render_engine.h`                 | Writes every valid group once into the new widgets.                         |
+| `dash_app_dispatch()`         | `libs/dash_app/dash_app.c`                                   | The whole switch, once for both platforms.                                  |
+| Platform hooks                | `fw/main/main.c` (`hook_before_commit`, `hook_after_commit`) | Firmware only: backlight and LCD resync. The simulation passes none.        |
 
 ## Flow
 
@@ -111,13 +111,13 @@ sequenceDiagram
     back to back. F5 sends `RELOAD_SKIN` through the same dispatch.
   - Error screens, all produced in `libs/dash_app/dash_app.c`:
 
-    | Situation | Text |
-    |---|---|
-    | Storage unavailable (firmware: no SD card) | `No SD card` |
-    | No skin under the root | `No skin found under\n<root>` |
-    | Resolved path >= `SKIN_DIR_MAX` | `Skin path too long:\n<name or dir>` |
-    | `skin.json` or an asset fails to load | `Skin '<name>' failed to load\n(<reason>)` |
-    | UI build fails | `Skin '<name>' failed to build` |
+    | Situation                                  | Text                                       |
+    | ------------------------------------------ | ------------------------------------------ |
+    | Storage unavailable (firmware: no SD card) | `No SD card`                               |
+    | No skin under the root                     | `No skin found under\n<root>`              |
+    | Resolved path >= `SKIN_DIR_MAX`            | `Skin path too long:\n<name or dir>`       |
+    | `skin.json` or an asset fails to load      | `Skin '<name>' failed to load\n(<reason>)` |
+    | UI build fails                             | `Skin '<name>' failed to build`            |
 
     `<reason>` is `skin_engine_stage_error_str()` when `skin.json` is missing or invalid
     (`missing skin.json`, `invalid skin.json`), else `skin_engine_load_error_str()`, the same
@@ -125,13 +125,13 @@ sequenceDiagram
 
 ## `skin_engine_commit()`
 
-| Result | Meaning |
-|---|---|
-| `SKIN_SWITCH_OK` | New skin built, page 0 shown. |
-| `SKIN_SWITCH_NOOP` | Same directory, loaded, not on the error screen, not forced. `dash_app` catches this first with `skin_engine_is_current()`, so no hook runs. |
-| `SKIN_SWITCH_REJECTED` | Only from `skin_engine_switch()` / `reload()`: staging failed, nothing touched. |
-| `SKIN_SWITCH_ROLLED_BACK` | The new skin failed after the old one was gone; the previous one is rebuilt. |
-| `SKIN_SWITCH_FAILED` | Nothing could be built: the error screen is up and `fallback_active` is set. |
+| Result                    | Meaning                                                                                                                                      |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SKIN_SWITCH_OK`          | New skin built, page 0 shown.                                                                                                                |
+| `SKIN_SWITCH_NOOP`        | Same directory, loaded, not on the error screen, not forced. `dash_app` catches this first with `skin_engine_is_current()`, so no hook runs. |
+| `SKIN_SWITCH_REJECTED`    | Only from `skin_engine_switch()` / `reload()`: staging failed, nothing touched.                                                              |
+| `SKIN_SWITCH_ROLLED_BACK` | The new skin failed after the old one was gone; the previous one is rebuilt.                                                                 |
+| `SKIN_SWITCH_FAILED`      | Nothing could be built: the error screen is up and `fallback_active` is set.                                                                 |
 
 The order inside a commit:
 
@@ -153,13 +153,13 @@ the error screen. A JSON that broke is still caught at stage time and the skin s
 
 ## Locking and threads
 
-| Function | LVGL lock | Thread (firmware) |
-|---|---|---|
-| `skin_catalog_*` | not needed | any |
-| `skin_engine_stage` / `skin_staged_discard` | not needed | any |
-| `skin_engine_commit` / `switch` / `reload` / `show_error` | **required** | render task (Core 0) |
-| `render_engine_refresh_all` | **required** | render task |
-| `skin_catalog_write_active` | not needed; held in practice | render task |
+| Function                                                  | LVGL lock                    | Thread (firmware)    |
+| --------------------------------------------------------- | ---------------------------- | -------------------- |
+| `skin_catalog_*`                                          | not needed                   | any                  |
+| `skin_engine_stage` / `skin_staged_discard`               | not needed                   | any                  |
+| `skin_engine_commit` / `switch` / `reload` / `show_error` | **required**                 | render task (Core 0) |
+| `render_engine_refresh_all`                               | **required**                 | render task          |
+| `skin_catalog_write_active`                               | not needed; held in practice | render task          |
 
 - **Staging runs under the lock anyway.** It is one 5–50 KB JSON read, and moving it out
   of the drain loop would break the ordering of later commands.
@@ -201,13 +201,13 @@ SD reads into PSRAM contend with the RGB DMA and desync or tear the panel
 
 ## Decisions
 
-| Decision | Instead of | Why |
-|---|---|---|
-| Address skins by directory name | an index into a listing | The wire already carries a 32-char name (#46). Indices shift when a skin is added, and the host cannot list skins. |
-| Backlight off during the switch | a "Loading…" screen | Anything drawn would tear during the SD reads, and boot already proved the backlight-off + resync sequence. |
-| Persist to `.active` on the SD card | NVS | NVS writes go to internal flash and suspend the PSRAM cache the RGB LCD needs (`CONFIG_SPIRAM_XIP_FROM_PSRAM` is off). |
-| Reset to page 0 | keep the page index | Page N of one skin has nothing to do with page N of another. |
-| Host trigger is the exporter's stdin console (and GUI) | a one-shot CLI | The COM port is exclusive on Windows: a second process cannot open it while the exporter streams. |
+| Decision                                               | Instead of              | Why                                                                                                                    |
+| ------------------------------------------------------ | ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Address skins by directory name                        | an index into a listing | The wire already carries a 32-char name (#46). Indices shift when a skin is added, and the host cannot list skins.     |
+| Backlight off during the switch                        | a "Loading…" screen     | Anything drawn would tear during the SD reads, and boot already proved the backlight-off + resync sequence.            |
+| Persist to `.active` on the SD card                    | NVS                     | NVS writes go to internal flash and suspend the PSRAM cache the RGB LCD needs (`CONFIG_SPIRAM_XIP_FROM_PSRAM` is off). |
+| Reset to page 0                                        | keep the page index     | Page N of one skin has nothing to do with page N of another.                                                           |
+| Host trigger is the exporter's stdin console (and GUI) | a one-shot CLI          | The COM port is exclusive on Windows: a second process cannot open it while the exporter streams.                      |
 
 ## Tests and limits
 
