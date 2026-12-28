@@ -15,7 +15,7 @@ checks the repo out. `gh.sh` is called by its path:
 
 ## 2. GitHub access
 
-The repo (`emaforlin/simracing_dash`) is private and the `gh` CLI is not installed, so `gh.sh`
+The repo (`emaforlin/deltasim`) is private and the `gh` CLI is not installed, so `gh.sh`
 talks to the REST API with curl. It needs `bash`, `curl` and `python` (any 3.x; set `$PYTHON` if it
 is not on `PATH` as `python`). `jq` is not needed.
 

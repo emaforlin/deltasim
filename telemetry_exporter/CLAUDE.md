@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-A Windows-only C++20 application that reads telemetry data from simracing games via shared memory and transmits it over a serial port using a custom binary protocol. Part of the SimRacing_Dash monorepo.
+A Windows-only C++20 application that reads telemetry data from simracing games via shared memory and transmits it over a serial port using a custom binary protocol. Part of the deltasim monorepo.
 
 ## Build
 
@@ -167,7 +167,7 @@ built on the `Make…()` command builders the GUI will use too; both are tested 
 `update-fw <file>` installs an image on the dash over the telemetry link (#125).
 `ExporterSession::UpdateFirmware()` reads the file and runs `CheckFirmwareImage()`; a
 refused file is logged and nothing is written. So is an image for another partition layout
-than `DashInfoTracker::Info()`'s; with no DEVICE_INFO yet it sends GET_INFO and does not start. Then each `Tick()` runs only
+than `DashInfoTracker::Info()`'s; with no DEVICE*INFO yet it sends GET_INFO and does not start. Then each `Tick()` runs only
 `FirmwareSender::Tick()`: the pump, the recorder, the bindings and `PollDash()` pause,
 and `Send()` refuses commands, so nothing lands between XFER frames and nothing of the
 update is recorded. ENTER_UPDATE takes the session's next seq. The sender switches the
@@ -177,10 +177,9 @@ lines as `kDash`. The session logs progress every 10 %. On a failure it logs the
 and telemetry resumes; a pulled cable is `SerialState::kLost` as usual. On `OK` it
 resets `CarSkinSwitcher`, then waits up to 30 s for the new image's self-test
 (`InstallWatch` in `app/dash/dash_info.h`, portable, GET_INFO every 5 s): a DEVICE_INFO
-with `PENDING_VERIFY` is not a verdict. It logs `update-fw: installed <version> on ota_<n>`
-or `update-fw: rolled back to <version>`. `FirmwareUpdateResult::may_be_installed` marks an
+with `PENDING_VERIFY` is not a verdict. It logs `update-fw: installed <version> on ota*<n>`or`update-fw: rolled back to <version>`. `FirmwareUpdateResult::may_be_installed`marks an
 update that ended after END without a RESULT, where the session must not claim the dash
-kept its firmware. `UpdateFirmwareImage()` is the same path for an image already in memory: the GUI's offer of the published firmware (`FirmwareUpdater`, #128) ends there.
+kept its firmware.`UpdateFirmwareImage()` is the same path for an image already in memory: the GUI's offer of the published firmware (`FirmwareUpdater`, #128) ends there.
 
 ### Screen bindings
 
