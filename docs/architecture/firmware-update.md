@@ -315,6 +315,12 @@ There are two build profiles. Both are the same firmware; only signing differs.
   the owner's machine. Its public half is `fw/release_key.pub.pem`, and
   `tools/release_fw.py` checks every release against it. See
   [publishing-firmware.md](../guides/publishing-firmware.md).
+- **The exporter checks a download too** (#224). The GUI's one-click update sends only an
+  image signed with `fw/release_key.pub.pem`, compiled into the exporter, whatever profile
+  the dash runs. `CheckFirmwareSignature()` (`app/update/firmware_signature.h`) computes the
+  image's digest and verifies the RSA-PSS signature with Mbed TLS; it never uses the key
+  inside the signature block. No option skips it. `update-fw <file>` does not check the
+  signature: it is how a user installs a build of their own.
 
 ## Sender (`tools/xfer_send.py`)
 
@@ -379,7 +385,7 @@ nothing has to close the COM port first.
 - **The checks run before ENTER_UPDATE**, so a wrong file never darkens the dash. The dash
   still checks the header and, on a release, the signature at END.
 - **The GUI offers the published firmware** and checks the download against
-  `stable.json` (size, sha256, version) before calling `UpdateFirmwareImage()`
+  `stable.json` (size, sha256, version) and its signature with the release key before calling `UpdateFirmwareImage()`
   (#128; [the exporter's README](../../telemetry_exporter/README.md#firmware-updates-from-the-gui)).
 - **The dash's layout** comes from the last DEVICE_INFO since the port opened. Without one,
   `update-fw` sends GET_INFO, says so and does not start.
@@ -460,6 +466,10 @@ dropped and counted in `xfer_dropped`.
   - `tests/exporter/test_firmware_image.cpp`: a good image and its version; no `0xE9`,
     another chip, no `esp_app_desc_t` and over 4 MB, each with its own message; the
     partition layout, with and without a descriptor.
+  - `tests/exporter/test_firmware_signature.cpp`: images signed by `espsecure.py`; another
+    key, a changed or truncated image and a changed signature are refused.
+  - `tests/exporter/test_firmware_download.cpp`: a download that fails any check, the
+    signature included, gives no image.
   - `tests/exporter/test_firmware_sender.cpp`: `FirmwareSender` against an in-memory dash
     that runs `telemetry_consumer` and `libs/fw_update`, with a baud on each side:
     - the image arrives byte-equal, at 921600 and at 115200, and progress never decreases

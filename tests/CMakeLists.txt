@@ -226,3 +226,12 @@ add_host_test(test_rate_meter exporter/test_rate_meter.cpp log_buffer)
 add_host_test(test_firmware_policy exporter/test_firmware_policy.cpp updater)
 add_host_test(test_firmware_manifest exporter/test_firmware_manifest.cpp updater)
 add_host_test(test_firmware_download exporter/test_firmware_download.cpp updater)
+
+# telemetry_exporter: the release signature of a download (#224). Images signed by
+# espsecure.py with throwaway keys: exporter/fixtures/README.md.
+add_host_test(test_firmware_signature exporter/test_firmware_signature.cpp updater SimRacing::FwUpdateCore)
+target_compile_definitions(test_firmware_signature PRIVATE EXPORTER_RELEASE_KEY="${EXPORTER_RELEASE_KEY}")
+foreach(_test test_firmware_download test_firmware_signature)
+    target_compile_definitions(${_test} PRIVATE
+        EXPORTER_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/exporter/fixtures")
+endforeach()

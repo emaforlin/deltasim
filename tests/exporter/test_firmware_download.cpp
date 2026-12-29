@@ -16,6 +16,7 @@
 #include "firmware_download.h"
 #include "firmware_manifest.h"
 #include "firmware_updater.h"
+#include "fixture_file.h"
 #include "io/xfer/firmware_image.h"
 
 void setUp(void) {}
@@ -56,10 +57,11 @@ struct Rig {
 		auto fake = std::make_unique<FakeHttp>();
 		http = fake.get();
 		updater =
-			std::make_unique<FirmwareUpdater>(std::move(fake), kBase, [this](LogLevel level, const std::string &text) {
-				std::lock_guard<std::mutex> lock(mutex);
-				log.push_back({level, text});
-			});
+			std::make_unique<FirmwareUpdater>(std::move(fake), kBase, FixtureText("signed.pub.pem"),
+											  [this](LogLevel level, const std::string &text) {
+												  std::lock_guard<std::mutex> lock(mutex);
+												  log.push_back({level, text});
+											  });
 	}
 
 	std::vector<Line> Lines() {
@@ -181,28 +183,33 @@ void test_sha256_hex(void) {
 }
 
 void test_downloaded_firmware_checks(void) {
-	const std::vector<uint8_t> image = make_image(5000);
+	const std::vector<uint8_t> image = FixtureBytes("signed.fw");
+	const std::string key = FixtureText("signed.pub.pem");
 	const FirmwareManifest m = ManifestOf(image);
-	TEST_ASSERT_EQUAL_STRING("", CheckDownloadedFirmware(image, m).c_str());
+	TEST_ASSERT_EQUAL_STRING("", CheckDownloadedFirmware(image, m, key).c_str());
 
-	TEST_ASSERT_EQUAL_STRING("the download is 4999 bytes, the manifest says 5000",
-							 CheckDownloadedFirmware(make_image(4999), m).c_str());
+	TEST_ASSERT_EQUAL_STRING("the download is 8191 bytes, the manifest says 8192",
+							 CheckDownloadedFirmware(make_image(8191), m, key).c_str());
 
 	std::vector<uint8_t> changed = image;
 	changed.back() ^= 1;
 	const std::string sha =
 		"its sha256 is " + Sha256Hex(changed.data(), changed.size()) + ", the manifest says " + m.sha256;
-	TEST_ASSERT_EQUAL_STRING(sha.c_str(), CheckDownloadedFirmware(changed, m).c_str());
+	TEST_ASSERT_EQUAL_STRING(sha.c_str(), CheckDownloadedFirmware(changed, m, key).c_str());
 
 	/* The manifest's sha is this image's: only the version differs. */
 	const std::vector<uint8_t> old = make_image(5000, "1.3.0");
 	TEST_ASSERT_EQUAL_STRING("it is firmware 1.3.0, the manifest says 1.4.0",
-							 CheckDownloadedFirmware(old, ManifestOf(old)).c_str());
+							 CheckDownloadedFirmware(old, ManifestOf(old), key).c_str());
 
 	const std::vector<uint8_t> junk(5000, 0x11);
 	TEST_ASSERT_EQUAL_STRING(CheckFirmwareImage(junk).message.c_str(),
-							 CheckDownloadedFirmware(junk, ManifestOf(junk)).c_str());
+							 CheckDownloadedFirmware(junk, ManifestOf(junk), key).c_str());
 	TEST_ASSERT_FALSE(CheckFirmwareImage(junk).ok());
+
+	const std::vector<uint8_t> unsigned_image = make_image(8192);
+	TEST_ASSERT_EQUAL_STRING("it is not signed with the release key",
+							 CheckDownloadedFirmware(unsigned_image, ManifestOf(unsigned_image), key).c_str());
 }
 
 void test_a_bad_manifest_is_one_line_and_no_offer(void) {
@@ -244,8 +251,17 @@ void test_a_bad_download_is_dropped(void) {
 	DownloadFails(m, {false, {}, "HTTP 403"}, "HTTP 403");
 }
 
+/* Whoever replaces fw.bin and stable.json together passes every other check (#224). */
+void test_a_download_without_the_release_signature_is_dropped(void) {
+	const std::vector<uint8_t> unsigned_image = make_image(8192);
+	DownloadFails(ManifestOf(unsigned_image), Ok(unsigned_image), "it is not signed with the release key");
+
+	const std::vector<uint8_t> other_key = FixtureBytes("signed_other.fw");
+	DownloadFails(ManifestOf(other_key), Ok(other_key), "it is not signed with the release key");
+}
+
 void test_a_good_download_is_taken_once(void) {
-	const std::vector<uint8_t> image = make_image(5000);
+	const std::vector<uint8_t> image = FixtureBytes("signed.fw");
 	Rig rig;
 	rig.http->responses[kManifestUrl] = Ok(ManifestJson(ManifestOf(image)));
 	rig.updater->StartCheck();
@@ -287,6 +303,7 @@ int main(void) {
 	RUN_TEST(test_an_unreachable_server_is_one_line);
 	RUN_TEST(test_a_good_check_offers_the_update);
 	RUN_TEST(test_a_bad_download_is_dropped);
+	RUN_TEST(test_a_download_without_the_release_signature_is_dropped);
 	RUN_TEST(test_a_good_download_is_taken_once);
 	RUN_TEST(test_the_check_runs_once);
 	return UNITY_END();

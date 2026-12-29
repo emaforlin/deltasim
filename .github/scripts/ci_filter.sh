@@ -34,6 +34,10 @@ else
             # tests/ builds the preflight's verdict and line (preflight_core).
             fw/preflight/*)
                 firmware=true; host_tests=true; simulation=true ;;
+            # Compiled into the exporter, whose libraries tests/ builds. No firmware
+            # build reads it.
+            fw/release_key.pub.pem)
+                host_tests=true; simulation=true; exporter=true ;;
             fw/*)
                 firmware=true ;;
             CMakeLists.txt | CMakePresets.json | cmake/* | telemetry_exporter/*)

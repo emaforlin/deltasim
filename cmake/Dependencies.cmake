@@ -72,6 +72,20 @@ FetchContent_Declare(
     GIT_SHALLOW    TRUE
 )
 
+# Mbed TLS — the exporter's check of a downloaded firmware's signature. Fetching
+# only downloads: SOURCE_SUBDIR names a directory that does not exist, and
+# telemetry_exporter/app/update builds the few sources it needs. Its own
+# CMakeLists would read our ENABLE_TESTING as "build Mbed TLS's tests", and needs
+# its framework submodule.
+FetchContent_Declare(
+    mbedtls
+    GIT_REPOSITORY https://github.com/Mbed-TLS/mbedtls.git
+    GIT_TAG        v3.6.8
+    GIT_SHALLOW    TRUE
+    GIT_SUBMODULES ""
+    SOURCE_SUBDIR  download-only
+)
+
 # FetchContent_MakeAvailable() plus the fix-ups the dependencies need. Safe to
 # call again for something already fetched (tests/ under the root does).
 # A macro, not a function: FetchContent_MakeAvailable() sets <dep>_SOURCE_DIR

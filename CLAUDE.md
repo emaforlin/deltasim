@@ -57,7 +57,7 @@ idf.py monitor                  # serial monitor at 115200 baud
 
 The repo has two independent build systems:
 
-1. **Root CMake** — standard CMake for every desktop build: the simulation, `tests/` and `telemetry_exporter/` (the latter two also configure on their own). Every `FetchContent` dependency (LVGL, cJSON, Unity, Dear ImGui) is declared once in `cmake/Dependencies.cmake`, pinned to a release tag; LVGL matches `fw/dependencies.lock`. Builds the portable libraries straight from `libs/` through `cmake/SharedLibraries.cmake`, which `tests/` includes too. The simulation's `lv_conf.h` is `simulation/lv_conf.h` (wraps `libs/lv_conf/lv_conf.h`).
+1. **Root CMake** — standard CMake for every desktop build: the simulation, `tests/` and `telemetry_exporter/` (the latter two also configure on their own). Every `FetchContent` dependency (LVGL, cJSON, Unity, Dear ImGui, Mbed TLS) is declared once in `cmake/Dependencies.cmake`, pinned to a release tag; LVGL matches `fw/dependencies.lock`. Builds the portable libraries straight from `libs/` through `cmake/SharedLibraries.cmake`, which `tests/` includes too. The simulation's `lv_conf.h` is `simulation/lv_conf.h` (wraps `libs/lv_conf/lv_conf.h`).
 2. **ESP-IDF CMake** (`fw/CMakeLists.txt`) — uses `idf.py` / ESP-IDF's own CMake integration. Cannot be added as a subdirectory of the root build. Picks up `libs/` through `EXTRA_COMPONENT_DIRS` and `libs/lv_conf/` as an include directory. `fw/components/` holds the board drivers only.
 
 `libs/` holds the portable libraries: no board dependency, and ESP-IDF APIs only through `esp_compat`. `libs/` itself must not get a `CMakeLists.txt`: ESP-IDF would then treat the whole directory as one component.

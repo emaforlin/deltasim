@@ -8,8 +8,12 @@
 
 using State = FirmwareUpdaterSnapshot::State;
 
-FirmwareUpdater::FirmwareUpdater(std::unique_ptr<HttpClient> http, std::string base_url, LogSink log)
-    : m_http(std::move(http)), m_base_url(NormalizeBaseUrl(std::move(base_url))), m_log(std::move(log)) {}
+FirmwareUpdater::FirmwareUpdater(std::unique_ptr<HttpClient> http, std::string base_url, std::string release_key_pem,
+                                 LogSink log)
+    : m_http(std::move(http)),
+      m_base_url(NormalizeBaseUrl(std::move(base_url))),
+      m_release_key_pem(std::move(release_key_pem)),
+      m_log(std::move(log)) {}
 
 void FirmwareUpdater::StartCheck() {
     if (m_check_started) {
@@ -85,7 +89,8 @@ void FirmwareUpdater::Download(std::stop_token stop, const FirmwareManifest& man
     m_log(LogLevel::kInfo, "Firmware " + manifest.version + ": downloading " + url + ".");
     HttpResponse response = m_http->Get(url, kFirmwareSlotSize, stop);
 
-    const std::string reason = response.ok ? CheckDownloadedFirmware(response.body, manifest) : response.error;
+    const std::string reason =
+        response.ok ? CheckDownloadedFirmware(response.body, manifest, m_release_key_pem) : response.error;
     std::string error;
     if (reason.empty()) {
         m_log(LogLevel::kInfo, "Firmware " + manifest.version + ": downloaded and checked, " +

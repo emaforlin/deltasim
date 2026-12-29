@@ -128,7 +128,8 @@ Nothing is shown while stopped, with the port closed, before the dash has
 answered, or when the check failed.
 
 - **One click** downloads the image into memory, checks its size, its sha256 and
-  its version against what is published, and then runs `update-fw` (above). A
+  its version against what is published, checks that it is signed with the
+  release key built into the exporter, and then runs `update-fw` (above). A
   download that fails a check is dropped, the reason shows under the button, and
   nothing is sent to the dash.
 - **The button is disabled while telemetry is live**: stop driving first. If
@@ -147,7 +148,9 @@ answered, or when the check failed.
   then.
 - **For a test server**, start the GUI with `--update-url <base>`, where `<base>`
   serves `latest/download/stable.json` and `download/fw-v<version>/fw.bin`. It
-  does not override the opt-out.
+  does not override the opt-out, and the image still has to be signed with the
+  release key. To test with a key of your own, build the exporter with
+  `-DEXPORTER_RELEASE_KEY=<public key .pem>`.
 - **Known limit:** the repo is private for now, and a private repo's release
   files need a login, so the offer only works against a test server until it is
   public (#212).
