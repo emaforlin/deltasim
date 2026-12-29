@@ -68,6 +68,7 @@ add_subdirectory(app/input)
 add_subdirectory(app/config)
 add_subdirectory(app/update)
 add_subdirectory(gui)
+add_subdirectory(app/ipc)
 
 if(NOT EXPORTER_BUILD_APPS)
     return()

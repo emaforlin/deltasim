@@ -238,3 +238,4 @@ endforeach()
 
 # telemetry_exporter: --ipc (#230). A partial change of the settings.
 add_host_test(test_config_patch exporter/test_config_patch.cpp config console)
+add_host_test(test_ipc_protocol exporter/test_ipc_protocol.cpp ipc)
