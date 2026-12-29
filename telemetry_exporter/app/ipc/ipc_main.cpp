@@ -70,6 +70,7 @@ class SessionBackend final : public IpcBackend {
     void Stop() override { m_runner.Stop(); }
     SessionStatus Status() const override { return m_runner.Status(); }
     void Send(PendingCommand command) override { m_runner.Enqueue(std::move(command), "ipc"); }
+    bool CommandsQueued() const override { return m_runner.CommandsQueued(); }
     void SetBindings(const ScreenBindings& bindings) override { m_runner.SetBindings(bindings); }
     void UpdateFirmware(std::vector<uint8_t> image, std::string label) override {
         m_runner.EnqueueFirmwareUpdate(std::move(image), std::move(label));

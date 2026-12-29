@@ -60,7 +60,7 @@ answer, in order:
 | `cancel_capture` | | Ends it as cancelled. Fine when none runs. | |
 | `check_firmware` | | Looks up the published firmware. Can be repeated. | `busy`, `updates_off` (`check_updates` is false) |
 | `download_firmware` | | Downloads and verifies the published firmware and keeps it in memory. | `busy`, `no_update` (nothing published is known) |
-| `install_firmware` | | Installs it, downloading it first if needed. Only when an update is offered. | `busy`, `not_running` (the dash's port is not open), `telemetry_live`, `no_update` (the message says why) |
+| `install_firmware` | | Installs it, downloading it first if needed. Only when an update is offered, which is checked again when the download ends (`result` `not_started` if not). | `busy`, `not_running` (the dash's port is not open), `telemetry_live`, `no_update` (the message says why) |
 | `cancel` | | Ends the transfer (`XFER_ABORT`), or else the download. | `nothing_to_cancel` |
 | `quit` | | Same as closing stdin. | |
 
@@ -116,7 +116,9 @@ Stdin closing, or `quit`, means quit:
 - A download is dropped (`cancelled`, if it was to be installed).
 - An install that is queued or being sent runs to its `result`; then the process exits 0.
   It does not wait for the self-test: the dash does that alone.
-- Meanwhile only `cancel` is obeyed; any other command answers `quitting`.
+- A command already answered with a `reply` to `send` is handed to the session first.
+- Meanwhile only `cancel` is obeyed; any other command answers `quitting`. After stdin
+  closed no further line arrives, so a transfer can only be cancelled after a `quit`.
 - Otherwise the process exits at once.
 
 ## Threads
@@ -163,4 +165,4 @@ system's code page can't be opened: the files are opened with the narrow C API.
 | One answer per command, with an optional `id` | Answering only with state changes would not say which command failed. |
 | The server polls copies of the session's and the updater's status | Callbacks from their threads would have to write, or lock against the writer; a slow parent would then stall a transfer. |
 | File descriptor 1 is pointed at stderr before anything else runs | Every line on stdout is a message by construction, not because each print in the program was checked. |
-| `cancel` is obeyed while quitting | The parent that closed stdin by mistake, or changed its mind, can still stop a transfer. |
+| `cancel` is obeyed while quitting | A parent that sent `quit` and changed its mind can still stop a transfer. |

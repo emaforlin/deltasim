@@ -437,16 +437,22 @@ void IpcServer::HandOver() {
     VerifiedFirmware firmware = std::move(*m_verified);
     m_verified.reset();
 
-    /* Again, since the download took its time. */
+    /* Again, since the download took its time: a restart may have found another dash. */
     const SessionStatus status = m_backend.Status();
-    const char* why = nullptr;
+    std::string why;
     if (!status.running || status.serial != SerialState::kOpen) {
         why = "the dash's port is not open";
     } else if (status.telemetry_live) {
         why = "telemetry is live; stop driving and try again";
+    } else if (status.dash.empty()) {
+        why = "the dash has not answered yet";
+    } else if (const FirmwareDecision decision = Decide(status, Snapshot().manifest);
+               decision.action != FirmwareAction::kOfferUpdate) {
+        why = decision.reason.empty() ? "no update is offered for this dash" : decision.reason;
     }
-    if (why) {
-        m_log.Add(LogLevel::kError, "Firmware " + firmware.version + ": not installed: " + why + ".");
+    if (!why.empty()) {
+        const char* stop = why.ends_with('.') ? "" : ".";
+        m_log.Add(LogLevel::kError, "Firmware " + firmware.version + ": not installed: " + why + stop);
         QueueResult(Outcome::kNotStarted, firmware.version, why);
         return;
     }
@@ -502,7 +508,8 @@ bool IpcServer::Tick() {
     m_results.clear();
     WriteTelemetry(status);
 
-    return !m_quitting || Sending(status);
+    /* A command that was answered with a reply must reach the session before it stops. */
+    return !m_quitting || Sending(status) || m_backend.CommandsQueued();
 }
 
 void IpcServer::WriteIfChanged(const std::string& line, std::string* last) const {

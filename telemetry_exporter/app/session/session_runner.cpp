@@ -48,6 +48,11 @@ void SessionRunner::Enqueue(PendingCommand command, std::string source) {
     m_commands.push_back({std::move(command), std::move(source)});
 }
 
+bool SessionRunner::CommandsQueued() const {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return !m_commands.empty();
+}
+
 void SessionRunner::EnqueueFirmwareUpdate(std::vector<uint8_t> image, std::string label) {
     std::lock_guard<std::mutex> lock(m_mutex);
     if (!m_status.running) {

@@ -107,6 +107,7 @@ public:
 	void Send(PendingCommand command) override {
 		calls.push_back("send " + DescribeCommand(command));
 	}
+	bool CommandsQueued() const override { return queued; }
 	void SetBindings(const ScreenBindings &bindings) override {
 		calls.push_back("bindings " + bindings.key_next);
 	}
@@ -132,6 +133,7 @@ public:
 	std::vector<uint8_t> sent_image;
 	std::optional<int> key;
 	std::optional<CapturedButton> button;
+	bool queued = false; /* the worker has not taken a command yet */
 };
 
 fs::path FreshDirectory() {
@@ -728,6 +730,49 @@ void test_closing_stdin_does_not_wait_for_the_self_test(void) {
 	TEST_ASSERT_FALSE(rig.Tick());
 }
 
+void test_an_install_is_checked_against_the_dash_that_is_there_when_the_download_ends(void) {
+	Rig rig;
+	rig.Connect();
+	rig.Check();
+	rig.http.hold_image = true;
+	rig.Replies(R"({"cmd":"install_firmware"})");
+	/* Another dash on the port, already on a newer version. */
+	rig.backend.status.dash_info->fw_version = "1.5.0";
+	rig.backend.status.dash = FormatDashInfo(*rig.backend.status.dash_info);
+	rig.http.hold_image = false;
+	rig.TickUntil([&] { return !rig.Events("result").empty(); });
+	TEST_ASSERT_TRUE(rig.Outcomes() == Strings{"not_started"});
+	TEST_ASSERT_TRUE(Contains(rig.Last("result"), "Firmware 1.5.0 is up to date."));
+	TEST_ASSERT_EQUAL_size_t(0, rig.Calls("update"));
+}
+
+void test_an_install_is_not_sent_to_a_dash_that_has_not_answered(void) {
+	Rig rig;
+	rig.Connect();
+	rig.Check();
+	rig.http.hold_image = true;
+	rig.Replies(R"({"cmd":"install_firmware"})");
+	/* Restarted, on a port whose dash has said nothing yet. */
+	rig.backend.status.dash_info.reset();
+	rig.backend.status.dash.clear();
+	rig.http.hold_image = false;
+	rig.TickUntil([&] { return !rig.Events("result").empty(); });
+	TEST_ASSERT_TRUE(rig.Outcomes() == Strings{"not_started"});
+	TEST_ASSERT_TRUE(Contains(rig.Last("result"), "the dash has not answered yet"));
+	TEST_ASSERT_EQUAL_size_t(0, rig.Calls("update"));
+}
+
+void test_quitting_waits_for_the_queued_commands(void) {
+	Rig rig;
+	rig.Replies(R"({"cmd":"start"})");
+	rig.backend.queued = true;
+	rig.server->OnInput("{\"cmd\":\"send\",\"line\":\"backlight off\"}\n{\"cmd\":\"quit\"}\n");
+	TEST_ASSERT_EQUAL_size_t(1, rig.Calls("send "));
+	TEST_ASSERT_TRUE(rig.Tick());
+	rig.backend.queued = false;
+	TEST_ASSERT_FALSE(rig.Tick());
+}
+
 void test_a_second_check_asks_again(void) {
 	Rig rig;
 	rig.Check();
@@ -767,6 +812,8 @@ int main(void) {
 	RUN_TEST(test_a_second_image_is_refused_while_an_install_downloads);
 	RUN_TEST(test_telemetry_coming_back_during_the_download_stops_the_install);
 	RUN_TEST(test_a_failed_download_is_reported);
+	RUN_TEST(test_an_install_is_checked_against_the_dash_that_is_there_when_the_download_ends);
+	RUN_TEST(test_an_install_is_not_sent_to_a_dash_that_has_not_answered);
 	RUN_TEST(test_cancel_during_the_download);
 	RUN_TEST(test_cancel_during_the_transfer);
 	RUN_TEST(test_a_verdict_does_not_end_the_next_install);
@@ -774,6 +821,7 @@ int main(void) {
 	RUN_TEST(test_closing_stdin_ends_an_idle_server);
 	RUN_TEST(test_closing_stdin_drops_a_download);
 	RUN_TEST(test_closing_stdin_does_not_wait_for_the_self_test);
+	RUN_TEST(test_quitting_waits_for_the_queued_commands);
 	RUN_TEST(test_a_second_check_asks_again);
 	RUN_TEST(test_check_updates_off_asks_nothing);
 	return UNITY_END();

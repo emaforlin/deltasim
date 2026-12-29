@@ -8,7 +8,7 @@
  * GUI thread only queues commands and reads status copies.
  *
  * Start(), Stop() and Running() belong to one thread (the GUI's). Enqueue(),
- * SetBindings() and Status() may be called from any thread. The log sink is
+ * CommandsQueued(), SetBindings() and Status() may be called from any thread. The log sink is
  * called from the worker thread as well as from the caller of Start()/Stop().
  */
 
@@ -46,6 +46,9 @@ class SessionRunner {
 
     /** @brief Send `command` on the worker's next tick. Dropped when stopped. */
     void Enqueue(PendingCommand command, std::string source);
+
+    /** @brief The worker has not taken every queued command yet. Once it has, Stop() lets it send them. */
+    bool CommandsQueued() const;
 
     /** @brief Start update-fw with `image` on the worker's next tick, before the queued commands. Dropped when stopped;
      *         replaces one not yet started. */

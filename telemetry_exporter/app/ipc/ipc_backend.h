@@ -28,6 +28,8 @@ class IpcBackend {
     virtual void Stop() = 0;
     virtual SessionStatus Status() const = 0;
     virtual void Send(PendingCommand command) = 0;
+    /* A command is still waiting for the session: stopping now would lose it. */
+    virtual bool CommandsQueued() const = 0;
     virtual void SetBindings(const ScreenBindings& bindings) = 0;
     virtual void UpdateFirmware(std::vector<uint8_t> image, std::string label) = 0;
     virtual void CancelFirmwareUpdate() = 0;
