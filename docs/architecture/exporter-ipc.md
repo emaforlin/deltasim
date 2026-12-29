@@ -128,7 +128,7 @@ Stdin closing, or `quit`, means quit:
 | reader | blocked in `_read()` on stdin; hands the bytes to the main thread |
 | main | runs the commands and writes every line, every 16 ms |
 
-The reader cannot be interrupted, so the process ends with `_Exit()` after stopping the
+The reader cannot be interrupted, so the process ends with `_exit()` after stopping the
 session.
 
 ## Known limit

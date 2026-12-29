@@ -2,10 +2,10 @@
 
 #include <fcntl.h>
 #include <io.h>
+#include <process.h>
 
 #include <chrono>
 #include <cstdio>
-#include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <mutex>
@@ -164,5 +164,5 @@ int RunIpc(const std::vector<std::string>& args) {
     /* Not a return: the reader is still in _read(), and a normal exit can wait for
      * it, or for a pending HTTP request. */
     runner.Stop();
-    std::_Exit(0);
+    _exit(0);  // not std::_Exit(): the msvcrt MinGW the CI uses does not link it
 }
