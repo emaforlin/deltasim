@@ -235,3 +235,6 @@ foreach(_test test_firmware_download test_firmware_signature)
     target_compile_definitions(${_test} PRIVATE
         EXPORTER_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/exporter/fixtures")
 endforeach()
+
+# telemetry_exporter: --ipc (#230). A partial change of the settings.
+add_host_test(test_config_patch exporter/test_config_patch.cpp config console)
