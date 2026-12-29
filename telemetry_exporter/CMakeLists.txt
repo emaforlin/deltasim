@@ -81,6 +81,7 @@ add_subdirectory(app/session)
 
 add_executable(telemetry_exporter
     main.cpp
+    app/ipc/ipc_main.h app/ipc/ipc_main.cpp  # --ipc (#230)
 )
 
 simracing_set_cxx20(telemetry_exporter)
@@ -93,6 +94,8 @@ target_link_libraries(telemetry_exporter
     common
     console
     input
+    ipc
+    platform
 )
 
 # Fully static, MinGW runtime included, like the GUI: the exe the CI uploads
