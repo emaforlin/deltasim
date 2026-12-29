@@ -380,8 +380,7 @@ bool ExporterSession::UpdateFirmware(const std::string& path) {
     std::vector<uint8_t> image;
     std::string error;
     if (!ReadFirmwareFile(path, &image, &error)) {
-        LogError("update-fw: " + error);
-        return false;
+        return RefuseFirmwareUpdate(error);
     }
     return StartFirmwareTransfer(std::move(image), path);
 }
@@ -392,20 +391,16 @@ bool ExporterSession::UpdateFirmwareImage(std::vector<uint8_t> image, const std:
 
 bool ExporterSession::CanStartFirmwareUpdate() {
     if (!Running()) {
-        LogError("update-fw: the exporter is not running.");
-        return false;
+        return RefuseFirmwareUpdate("the exporter is not running.");
     }
     if (m_firmware) {
-        LogError("update-fw: an update is already running.");
-        return false;
+        return RefuseFirmwareUpdate("an update is already running.");
     }
     if (!m_serial) {
-        LogError("update-fw: there is no dash to update: start the exporter with --port.");
-        return false;
+        return RefuseFirmwareUpdate("there is no dash to update: start the exporter with --port.");
     }
     if (m_serial_lost) {
-        LogError("update-fw: " + m_port + " is lost; try again once it is back.");
-        return false;
+        return RefuseFirmwareUpdate(m_port + " is lost; try again once it is back.");
     }
     return true;
 }
@@ -418,8 +413,9 @@ bool ExporterSession::StartFirmwareTransfer(std::vector<uint8_t> image, const st
      * here), or a dash with no update mode. */
     const std::optional<DashDeviceInfo>& dash = m_dash_info.Info();
     if (!dash) {
-        LogError("update-fw: the dash has not said which firmware it runs (DEVICE_INFO); asking again, retry in a "
-                 "moment. A dash that never answers has no update mode: flash it once by cable (idf.py flash).");
+        RefuseFirmwareUpdate(
+            "the dash has not said which firmware it runs (DEVICE_INFO); asking again, retry in a "
+            "moment. A dash that never answers has no update mode: flash it once by cable (idf.py flash).");
         Send(MakeGetInfo(), "update-fw");
         return false;
     }
@@ -429,14 +425,16 @@ bool ExporterSession::StartFirmwareTransfer(std::vector<uint8_t> image, const st
     /* The session's seq, like Send(): the dash's dedupe must not take a second
      * attempt's ENTER_UPDATE for a repeat of the first. */
     if (!m_firmware->Start(std::move(image), m_command_seq++, dash->layout)) {
-        LogError("update-fw: " + label + ": " + m_firmware->result()->reason);
+        const std::string reason = label + ": " + m_firmware->result()->reason;
         m_firmware.reset();
         m_xfer_link.reset();
+        RefuseFirmwareUpdate(reason);
         CheckSerial();  // a write that failed closed the port
         return false;
     }
     m_firmware_progress_step = 0;
     const FirmwareImageCheck& check = m_firmware->image();
+    m_firmware_report.version = check.version;
     Log("update-fw: " + label + ": " + (check.project.empty() ? "" : check.project + " ") + check.version + ", " +
         std::to_string(size) + " bytes. Telemetry paused; entering update mode at " +
         std::to_string(kXferDefaultBaud) + " baud.");
@@ -473,6 +471,7 @@ void ExporterSession::EndFirmwareUpdate() {
     CheckSerial();  // a pulled cable: SerialState::kLost, reopened every second
 
     if (result.ok()) {
+        Report(FirmwareReport::Outcome::kAccepted, "the dash accepted " + version + " and reboots into it");
         Log("update-fw: the dash accepted " + version + " and reboots into it; waiting for its self-test, about 10 s " +
             "after boot. Telemetry resumes at " + std::to_string(kSerialBaud) + " baud.");
         m_install.Start(SteadyNow());
@@ -481,6 +480,9 @@ void ExporterSession::EndFirmwareUpdate() {
         return;
     }
     LogError("update-fw: failed: " + result.reason);
+    Report(result.code == FirmwareUpdateResult::Code::kCancelled ? FirmwareReport::Outcome::kCancelled
+                                                                 : FirmwareReport::Outcome::kFailed,
+           result.reason, result.may_be_installed);
     /* A retry the dash never took, because it is still rebooting or testing the last
      * image, leaves that image's verdict to come. Any other attempt replaced it. */
     if (result.code != FirmwareUpdateResult::Code::kRefused && result.code != FirmwareUpdateResult::Code::kNoReady) {
@@ -506,7 +508,31 @@ void ExporterSession::WatchInstall() {
     }
 }
 
+void ExporterSession::Report(FirmwareReport::Outcome outcome, const std::string& message, bool may_be_installed) {
+    m_firmware_report.number++;
+    m_firmware_report.outcome = outcome;
+    m_firmware_report.message = message;
+    m_firmware_report.may_be_installed = may_be_installed;
+}
+
+bool ExporterSession::RefuseFirmwareUpdate(const std::string& reason) {
+    LogError("update-fw: " + reason);
+    m_firmware_report.version.clear();
+    Report(FirmwareReport::Outcome::kNotStarted, reason);
+    return false;
+}
+
+void ExporterSession::CancelFirmwareUpdate() {
+    if (!m_firmware) {
+        return;
+    }
+    m_firmware->Cancel();  // leaves a result: m_firmware exists only while the sender runs
+    EndFirmwareUpdate();
+}
+
 void ExporterSession::ReportInstall(const InstallReport& report) {
+    Report(report.installed ? FirmwareReport::Outcome::kInstalled : FirmwareReport::Outcome::kNotInstalled,
+           report.message);
     if (report.installed) {
         Log("update-fw: " + report.message);
     } else {
@@ -582,6 +608,7 @@ SessionStatus ExporterSession::Status() const {
         status.firmware_total = progress.total;
     }
     status.awaiting_install_verdict = m_install.Active();
+    status.firmware_report = m_firmware_report;
     status.latest = m_telemetry->Latest();
     return status;
 }

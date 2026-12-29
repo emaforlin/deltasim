@@ -18,6 +18,7 @@ bool SessionRunner::Start(const ExporterConfig& config) {
         m_commands.clear();
         m_bindings.reset();
         m_firmware_update.reset();
+        m_cancel_update = false;
         m_status = m_session.Status();
     }
     m_worker = std::jthread([this](std::stop_token stop) { Run(stop); });
@@ -35,6 +36,7 @@ void SessionRunner::Stop() {
     m_commands.clear();
     m_bindings.reset();
     m_firmware_update.reset();
+    m_cancel_update = false;
     m_status = SessionStatus{};
 }
 
@@ -54,6 +56,13 @@ void SessionRunner::EnqueueFirmwareUpdate(std::vector<uint8_t> image, std::strin
     m_firmware_update.emplace(std::move(image), std::move(label));
 }
 
+void SessionRunner::CancelFirmwareUpdate() {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (m_status.running) {
+        m_cancel_update = true;
+    }
+}
+
 void SessionRunner::SetBindings(const ScreenBindings& bindings) {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_bindings = bindings;
@@ -69,11 +78,13 @@ void SessionRunner::Run(std::stop_token stop) {
         std::deque<TriggeredCommand> commands;
         std::optional<ScreenBindings> bindings;
         std::optional<std::pair<std::vector<uint8_t>, std::string>> firmware_update;
+        bool cancel_update = false;
         {
             std::lock_guard<std::mutex> lock(m_mutex);
             commands = std::exchange(m_commands, {});
             bindings = std::exchange(m_bindings, std::nullopt);
             firmware_update = std::exchange(m_firmware_update, std::nullopt);
+            cancel_update = std::exchange(m_cancel_update, false);
         }
 
         // The session is used unlocked: only this thread touches it now.
@@ -82,6 +93,9 @@ void SessionRunner::Run(std::stop_token stop) {
         }
         if (firmware_update) {
             m_session.UpdateFirmwareImage(std::move(firmware_update->first), firmware_update->second);
+        }
+        if (cancel_update) {
+            m_session.CancelFirmwareUpdate();
         }
         for (const TriggeredCommand& queued : commands) {
             m_session.Send(queued.command, queued.source);
