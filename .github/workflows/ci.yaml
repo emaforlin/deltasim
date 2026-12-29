@@ -19,7 +19,7 @@ concurrency:
 
 env:
   # -Werror for our own targets in the host tests, simulation and exporter
-  # (never LVGL, cJSON or Unity). The presets read it from the environment.
+  # (never LVGL, cJSON, Unity or Mbed TLS). The presets read it from the environment.
   # Off until the warnings are cleaned up; flip to ON here to gate on them. The
   # firmware already builds with IDF's -Werror=all.
   WARNINGS_AS_ERRORS: OFF
@@ -71,7 +71,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build
 
-      # FetchContent checkouts (Unity, cJSON). Only the sources and the
+      # FetchContent checkouts (Unity, cJSON, Mbed TLS). Only the sources and the
       # populate sub-builds are cached, never compiled objects.
       # The sub-builds' CMakeCache.txt holds absolute paths, and the checkout path
       # contains the repository name, so every fetchcontent key does too: a cache
@@ -115,7 +115,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libsdl2-dev ninja-build
 
-      # FetchContent checkouts (LVGL, cJSON, Unity)
+      # FetchContent checkouts (LVGL, cJSON, Unity, Mbed TLS)
       - uses: actions/cache@v4
         with:
           path: |
@@ -252,7 +252,7 @@ jobs:
             --triplet x64-mingw-static --host-triplet x64-mingw-static `
             --x-install-root "$env:RUNNER_TEMP\vcpkg-installed"
 
-      # FetchContent checkouts (cJSON, Dear ImGui)
+      # FetchContent checkouts (cJSON, Dear ImGui, Mbed TLS)
       - uses: actions/cache@v4
         with:
           path: |

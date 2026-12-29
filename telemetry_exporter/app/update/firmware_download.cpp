@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 
+#include "firmware_signature.h"
 #include "io/xfer/firmware_image.h"
 #include "xfer_sha256.h"
 
@@ -22,7 +23,8 @@ std::string Sha256Hex(const uint8_t* data, size_t len) {
     return hex;
 }
 
-std::string CheckDownloadedFirmware(const std::vector<uint8_t>& bytes, const FirmwareManifest& m) {
+std::string CheckDownloadedFirmware(const std::vector<uint8_t>& bytes, const FirmwareManifest& m,
+                                    std::string_view public_key_pem) {
     if (bytes.size() != m.size) {
         return "the download is " + std::to_string(bytes.size()) + " bytes, the manifest says " +
                std::to_string(m.size);
@@ -41,5 +43,5 @@ std::string CheckDownloadedFirmware(const std::vector<uint8_t>& bytes, const Fir
     if (image.version != m.version) {
         return "it is firmware " + image.version + ", the manifest says " + m.version;
     }
-    return "";
+    return CheckFirmwareSignature(bytes, public_key_pem);
 }

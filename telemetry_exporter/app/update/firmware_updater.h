@@ -4,7 +4,7 @@
  *
  * One job at a time: the check, once, then downloads on request. Nothing is written to
  * disk; a download that fails a check is dropped, so TakeVerified() only ever gives
- * the manifest's firmware. StartCheck() and StartDownload() belong to one thread (the
+ * the manifest's firmware, signed with the release key. StartCheck() and StartDownload() belong to one thread (the
  * GUI's); Snapshot() and TakeVerified() may be called from any. The log sink is called
  * from the worker. Platform-free; tested in tests/exporter/test_firmware_download.cpp.
  */
@@ -39,7 +39,8 @@ struct FirmwareUpdaterSnapshot {
 
 class FirmwareUpdater {
  public:
-    FirmwareUpdater(std::unique_ptr<HttpClient> http, std::string base_url, LogSink log);
+    /** @param release_key_pem The key a download must be signed with: kReleaseKeyPem, but for the tests. */
+    FirmwareUpdater(std::unique_ptr<HttpClient> http, std::string base_url, std::string release_key_pem, LogSink log);
     ~FirmwareUpdater() = default;  // m_worker requests stop and joins
     FirmwareUpdater(const FirmwareUpdater&) = delete;
     FirmwareUpdater& operator=(const FirmwareUpdater&) = delete;
@@ -61,6 +62,7 @@ class FirmwareUpdater {
 
     const std::unique_ptr<HttpClient> m_http;  // used by the worker, unlocked
     const std::string m_base_url;
+    const std::string m_release_key_pem;
     const LogSink m_log;
     bool m_check_started = false;  // the owning thread's
 

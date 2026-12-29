@@ -23,6 +23,7 @@ builds fetch. Each one keeps its own licence.
 | cJSON v1.7.18 (the firmware uses the copy inside ESP-IDF, v1.7.19) | firmware, simulation, exporter, tests | MIT, Copyright (c) 2009-2017 Dave Gamble and cJSON contributors |
 | Unity v2.6.0 | tests | MIT, Copyright (c) \<year\> 2007-24 Mike Karlesky, Mark VanderVoord, Greg Williams |
 | Dear ImGui v1.92.9b | exporter GUI | MIT, Copyright (c) 2014-2026 Omar Cornut |
+| Mbed TLS v3.6.8 (the firmware uses the copy inside ESP-IDF) | exporter, tests | Apache-2.0 (or GPL-2.0-or-later; used here under Apache-2.0). Copyright The Mbed TLS Contributors |
 | ESP-IDF v5.5.3 | firmware, preflight image | Apache-2.0, Espressif Systems (Shanghai) CO LTD. It includes components under their own licences, FreeRTOS (MIT) among them |
 | SDL2 | simulation, exporter GUI | zlib licence |
 

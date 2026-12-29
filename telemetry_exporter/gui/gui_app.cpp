@@ -12,6 +12,7 @@
 #include "app/input/input_names.h"
 #include "app/platform/http_client_win.h"
 #include "app/update/firmware_manifest.h"
+#include "app/update/release_key.h"
 #include "app/update/update_args.h"
 
 namespace {
@@ -91,7 +92,7 @@ GuiApp::GuiApp(const std::vector<std::string>& args) : m_config_path(DefaultConf
         m_log.Add(LogLevel::kInfo, "Firmware check: off (\"check_updates\": false in exporter.json).");
     } else {
         const std::string base = update_args.base_url.value_or(kDefaultUpdateBaseUrl);
-        m_updater = std::make_unique<FirmwareUpdater>(MakeWinHttpClient(), base, m_log.Sink());
+        m_updater = std::make_unique<FirmwareUpdater>(MakeWinHttpClient(), base, kReleaseKeyPem, m_log.Sink());
         if (update_args.base_url) {
             m_log.Add(LogLevel::kInfo, "Firmware check: using " + base + " (--update-url).");
         }

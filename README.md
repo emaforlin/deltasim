@@ -91,10 +91,10 @@ Two settings come from outside the presets:
   variable, or pass it once per build tree (`cmake --preset sim -DSDL2_DIR=…` or
   `make config SDL2_DIR=…`); CMake caches it. Without it, CMake searches the
   system (`libsdl2-dev` on Linux).
-- `WARNINGS_AS_ERRORS=ON` adds `-Werror` to our own targets (not LVGL, cJSON or
-  Unity).
+- `WARNINGS_AS_ERRORS=ON` adds `-Werror` to our own targets (not LVGL, cJSON,
+  Unity or Mbed TLS).
 
-Every dependency (LVGL, cJSON, Unity, Dear ImGui) is declared once, pinned to a
+Every dependency (LVGL, cJSON, Unity, Dear ImGui, Mbed TLS) is declared once, pinned to a
 release tag, in [`cmake/Dependencies.cmake`](cmake/Dependencies.cmake). LVGL is
 the same version the firmware locks in `fw/dependencies.lock`.
 
@@ -288,10 +288,10 @@ Pushes to `main` and manual runs always run every job.
 
 | Job        | Runner                 | What it covers                                                                                                                                                                                                                                                                                                                 | Runs on a PR that changes                                                                                            |
 | :--------- | :--------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------- |
-| Host tests | `ubuntu-latest`        | Workflow preset `host-tests`: every test in `tests/`, including the exporter-to-firmware round trips (`test_telemetry_packer`, `test_console_commands`) that check both halves of `telemetry_protocol.h` against each other                                                                                                    | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `tests/`, `tools/`, `telemetry_exporter/`, `fw/preflight/` |
+| Host tests | `ubuntu-latest`        | Workflow preset `host-tests`: every test in `tests/`, including the exporter-to-firmware round trips (`test_telemetry_packer`, `test_console_commands`) that check both halves of `telemetry_protocol.h` against each other                                                                                                    | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `tests/`, `tools/`, `telemetry_exporter/`, `fw/release_key.pub.pem`, `fw/preflight/` |
 | Simulation | `ubuntu-latest`        | Workflow presets `sim-test` and `sim-test-asan`: builds `simulation_main`, runs `test_skin_switch` headless against real LVGL and the host tests, once plain and once with ASan                                                                                                                                                | The host tests' paths, plus `simulation/`                                                                            |
 | Firmware   | `espressif/idf:v5.5.3` | `idf.py build` in `fw/`, and the preflight image in `fw/preflight/` (`fw/preflight/test/ci.sh`: its build, the security-option guard, no eFuse writer linked, QEMU), with the IDF version from `fw/dependencies.lock`. It builds the default profile, unsigned, then the release profile with a throwaway key. Uploads nothing | `fw/`, `libs/`                                                                                                       |
-| Exporter   | `windows-latest`       | Builds the CLI and the GUI with MinGW GCC 15.2 and static SDL2 from vcpkg. Uploads both `.exe` files as the `exporter-<sha>` artifact                                                                                                                                                                                          | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `telemetry_exporter/`                                      |
+| Exporter   | `windows-latest`       | Builds the CLI and the GUI with MinGW GCC 15.2 and static SDL2 from vcpkg. Uploads both `.exe` files as the `exporter-<sha>` artifact                                                                                                                                                                 | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `telemetry_exporter/`, `fw/release_key.pub.pem`             |
 
 The firmware job keeps IDF's ccache between runs (capped at 500 MB, restored
 from the newest run, so a PR starts from `main`'s) and prints its hit rate

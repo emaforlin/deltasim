@@ -38,7 +38,8 @@ cable flash for each of them.
 
 2. **Back it up off the machine**, for example in a password manager or on an encrypted
    USB drive kept apart from the computer. There is no other copy, and no way to make a
-   new one that dashes already in the field accept.
+   new one that dashes already in the field accept. The exporters already installed do
+   not accept another key either, and they do not update themselves.
 
 3. **Point the script at it.** `build` takes `--key <file>`, or `DELTASIM_RELEASE_KEY`
    from the environment (for example in `~/.profile`).
@@ -145,7 +146,7 @@ version instead.
 
 **`--preview`** makes the release a pre-release (`--prerelease`), which `latest` never
 points at, so no exporter offers it. Try it with the GUI's `--update-url` against a test
-server. A pre-release uses its version: publish the fix as the next one. To release a
+server, which needs the release key's signature too. A pre-release uses its version: publish the fix as the next one. To release a
 preview that was good, delete its local tag (`git tag -d fw-v1.4.0`; the pre-release and
 its tag on GitHub stay), tag the same commit with the next version (`git tag fw-v1.4.1`)
 and run `build` and `publish` again: `build` refuses a commit with two release tags.
@@ -178,8 +179,11 @@ downloads `releases/download/` + `path`:
 | `sha256`, `size` | `fw.bin`, signature included                                                                        |
 | `released`       | the time of `build`, in UTC                                                                         |
 
-There is one channel, `stable`, and no separate signature: the dash checks the image's
-RSA signature itself, so a tampered manifest cannot install foreign code.
+There is one channel, `stable`, and the manifest itself is not signed. The image is: the
+exporter checks a download's RSA signature with `fw/release_key.pub.pem`, compiled into
+it, before it sends anything to the dash. So replacing `fw.bin` and `stable.json` together
+cannot install foreign code from the GUI, whatever build the dash runs. A dash on a release
+checks the signature again; a dash on a default build does not.
 
 ## A bad release
 

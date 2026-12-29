@@ -18,8 +18,8 @@ if(EXPORTER_BUILD_APPS AND NOT WIN32)
 endif()
 
 # cJSON, for the settings file (app/config/), built static so nothing has to ship
-# a DLL next to the exe.
-simracing_fetch(cjson)
+# a DLL next to the exe. Mbed TLS, sources only, for app/update/.
+simracing_fetch(cjson mbedtls)
 
 # Threads::Threads, for std::thread and std::jthread off Windows.
 find_package(Threads REQUIRED)
