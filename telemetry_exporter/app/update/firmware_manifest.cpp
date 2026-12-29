@@ -144,6 +144,8 @@ std::string NormalizeBaseUrl(std::string base) {
     return base;
 }
 
-std::string ManifestUrl(const std::string& base) { return base + "latest/download/stable.json"; }
+std::string ManifestUrl(const std::string& base, const std::string& version) {
+    return base + "download/fw-v" + version + "/stable.json";
+}
 
 std::string FirmwareUrl(const std::string& base, const FirmwareManifest& m) { return base + "download/" + m.path; }

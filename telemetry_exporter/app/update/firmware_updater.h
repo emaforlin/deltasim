@@ -2,10 +2,11 @@
  * @file firmware_updater.h
  * @brief Checks the published firmware and downloads it, on a thread of its own (#128).
  *
- * One job at a time: the check, once, then downloads on request. Nothing is written to
- * disk; a download that fails a check is dropped, so TakeVerified() only ever gives
- * the manifest's firmware, signed with the release key. StartCheck() and StartDownload() belong to one thread (the
- * GUI's); Snapshot() and TakeVerified() may be called from any. The log sink is called
+ * One job at a time: the check, once, then downloads on request. The check reads the
+ * release list (firmware_releases.h) and then the newest firmware release's manifest.
+ * Nothing is written to disk; a download that fails a check is dropped, so
+ * TakeVerified() only ever gives the manifest's firmware, signed with the release key.
+ * StartCheck() and StartDownload() belong to one thread (the GUI's); Snapshot() and TakeVerified() may be called from any. The log sink is called
  * from the worker. Platform-free; tested in tests/exporter/test_firmware_download.cpp.
  */
 
@@ -58,6 +59,11 @@ class FirmwareUpdater {
 
  private:
     void Check(std::stop_token stop);
+    /* A GET, or "stopped" without one when the owner is closing. */
+    HttpResponse Get(const std::string& url, size_t max_bytes, std::stop_token stop);
+    /* Each logs its one line when it finds nothing; FetchManifest() logs the good end too. */
+    std::optional<std::string> FindNewestRelease(std::stop_token stop);
+    std::optional<FirmwareManifest> FetchManifest(const std::string& version, std::stop_token stop);
     void Download(std::stop_token stop, const FirmwareManifest& manifest);
 
     const std::unique_ptr<HttpClient> m_http;  // used by the worker, unlocked
