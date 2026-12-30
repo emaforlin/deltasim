@@ -159,6 +159,14 @@ answered, or when the check failed.
   files need a login, so the offer only works against a test server until it is
   public (#212).
 
+### Driving it from another program (--ipc)
+
+`telemetry_exporter --ipc` is how the Companion app runs the exporter: it takes one
+JSON command per line on stdin and answers with JSON lines on stdout. It starts
+nothing until told to, and uses the GUI's [settings file](#settings-file), so close
+the GUI first. The messages are in
+[exporter-ipc.md](../docs/architecture/exporter-ipc.md).
+
 ### Page switching from a key or a wheel button
 
 The next / previous dash page can be bound to a keyboard key or to a button
@@ -282,7 +290,8 @@ as you change it:
 
 A field it can't use falls back to its default, and the rest of the file still
 loads. The command-line exporter does not read this file; its flags are its
-only input.
+only input. [`--ipc`](#driving-it-from-another-program---ipc) reads and writes it
+too.
 
 Known limit: a recording path with characters outside your system's code page
 (e.g. some accented or non-Latin folder names) can't be opened yet; the

@@ -8,7 +8,7 @@
  * GUI thread only queues commands and reads status copies.
  *
  * Start(), Stop() and Running() belong to one thread (the GUI's). Enqueue(),
- * SetBindings() and Status() may be called from any thread. The log sink is
+ * CommandsQueued(), SetBindings() and Status() may be called from any thread. The log sink is
  * called from the worker thread as well as from the caller of Start()/Stop().
  */
 
@@ -47,9 +47,15 @@ class SessionRunner {
     /** @brief Send `command` on the worker's next tick. Dropped when stopped. */
     void Enqueue(PendingCommand command, std::string source);
 
+    /** @brief The worker has not taken every queued command yet. Once it has, Stop() lets it send them. */
+    bool CommandsQueued() const;
+
     /** @brief Start update-fw with `image` on the worker's next tick, before the queued commands. Dropped when stopped;
      *         replaces one not yet started. */
     void EnqueueFirmwareUpdate(std::vector<uint8_t> image, std::string label);
+
+    /** @brief End the transfer on the worker's next tick; nothing if none runs. */
+    void CancelFirmwareUpdate();
 
     /** @brief Replace the screen bindings on the worker's next tick. */
     void SetBindings(const ScreenBindings& bindings);
@@ -66,6 +72,7 @@ class SessionRunner {
     std::deque<TriggeredCommand> m_commands;
     std::optional<ScreenBindings> m_bindings;
     std::optional<std::pair<std::vector<uint8_t>, std::string>> m_firmware_update;  // image and label
+    bool m_cancel_update = false;
     SessionStatus m_status;
 
     std::jthread m_worker;  // last, so it stops before the members it uses go away

@@ -15,6 +15,7 @@ whatever stays true about the design moves here, and the issue keeps the history
 ## Index
 
 - [architecture/data-flow.html](architecture/data-flow.html): the telemetry path from game to LCD (open in a browser).
+- [architecture/exporter-ipc.md](architecture/exporter-ipc.md): the exporter's `--ipc` mode: the JSON commands and events the Companion app drives it with, its threads and how it ends.
 - [architecture/firmware-update.md](architecture/firmware-update.md): the XFER bulk transfer and update mode that write an image into the inactive OTA slot, and the exporter's `update-fw` that sends it.
 - [architecture/preflight-image.md](architecture/preflight-image.md): the diagnostic image a customer flashes to know whether the board is the supported one: its checks, its serial line, its flash layout and the guard that keeps it from touching an eFuse.
 - [architecture/skin-switch.md](architecture/skin-switch.md): runtime skin switching, boot skin, rollback and error screen.

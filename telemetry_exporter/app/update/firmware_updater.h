@@ -52,6 +52,9 @@ class FirmwareUpdater {
     /** @brief Download the manifest's firmware. False while busy or without a manifest. */
     bool StartDownload();
 
+    /** @brief Ask a running download to stop; it ends as a failed one. The owning thread's. */
+    void CancelDownload();
+
     FirmwareUpdaterSnapshot Snapshot() const;
 
     /** @brief The downloaded and checked image, once per verified download. */

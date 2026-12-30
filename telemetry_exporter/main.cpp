@@ -5,10 +5,12 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "app/console/console_commands.h"
 #include "common/exporter_config.h"
 #include "app/input/input_names.h"
+#include "app/ipc/ipc_main.h"
 #include "iracing_provider.h"
 #include "app/session/exporter_session.h"
 
@@ -54,7 +56,12 @@ void PrintUsage() {
                  "\n"
                  "While it runs, the exporter reads commands for the dash from stdin\n"
                  "(skin <name>, reload, page <n>, next, prev, backlight, overlay, reboot,\n"
-                 "update-fw <file>). Type 'help' for details.\n";
+                 "update-fw <file>). Type 'help' for details.\n"
+                 "\n"
+                 "  --ipc [--update-url <base>]\n"
+                 "            Must come first. Takes JSON lines on stdin and answers with JSON\n"
+                 "            lines on stdout, for the Companion app\n"
+                 "            (docs/architecture/exporter-ipc.md).\n";
 }
 
 Options ParseArgs(int argc, char** argv) {
@@ -162,6 +169,10 @@ int RunDumpVars() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc > 1 && std::strcmp(argv[1], "--ipc") == 0) {
+        return RunIpc(std::vector<std::string>(argv + 2, argv + argc));
+    }
+
     Options opts = ParseArgs(argc, argv);
     if (!opts.valid) {
         PrintUsage();

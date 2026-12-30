@@ -45,6 +45,16 @@ bool FirmwareUpdater::StartDownload() {
     return true;
 }
 
+void FirmwareUpdater::CancelDownload() {
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_snapshot.state != State::kDownloading) {
+            return;
+        }
+    }
+    m_worker.request_stop();
+}
+
 FirmwareUpdaterSnapshot FirmwareUpdater::Snapshot() const {
     std::lock_guard<std::mutex> lock(m_mutex);
     return m_snapshot;
