@@ -285,6 +285,32 @@ void test_a_good_download_is_taken_once(void) {
 	TEST_ASSERT_FALSE(rig.updater->TakeVerified().has_value());
 }
 
+/* A download that only ends when it is told to stop. */
+class StuckHttp : public HttpClient {
+public:
+	HttpResponse Get(const std::string &url, size_t, std::stop_token stop) override {
+		if (url == kManifestUrl)
+			return Ok(ManifestJson(ManifestOf(make_image(5000))));
+		while (!stop.stop_requested())
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		return {false, {}, "stopped"};
+	}
+};
+
+void test_a_download_can_be_cancelled(void) {
+	FirmwareUpdater updater(std::make_unique<StuckHttp>(), kBase, FixtureText("signed.pub.pem"),
+							[](LogLevel, const std::string &) {});
+	updater.CancelDownload(); /* nothing runs */
+	updater.StartCheck();
+	WaitIdle(updater);
+	TEST_ASSERT_TRUE(updater.StartDownload());
+	updater.CancelDownload();
+	WaitIdle(updater);
+	TEST_ASSERT_FALSE(updater.TakeVerified().has_value());
+	TEST_ASSERT_EQUAL_STRING("Firmware 1.4.0: stopped; nothing was sent to the dash.",
+							 updater.Snapshot().error.c_str());
+}
+
 void test_the_check_runs_once(void) {
 	Rig rig;
 	rig.updater->StartCheck();
@@ -305,6 +331,7 @@ int main(void) {
 	RUN_TEST(test_a_bad_download_is_dropped);
 	RUN_TEST(test_a_download_without_the_release_signature_is_dropped);
 	RUN_TEST(test_a_good_download_is_taken_once);
+	RUN_TEST(test_a_download_can_be_cancelled);
 	RUN_TEST(test_the_check_runs_once);
 	return UNITY_END();
 }

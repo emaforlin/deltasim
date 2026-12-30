@@ -1,6 +1,8 @@
 add_library(config
     config_file.h
     config_file.cpp
+    config_patch.h
+    config_patch.cpp
     car_skin_map.h
     car_skin_map.cpp
 )

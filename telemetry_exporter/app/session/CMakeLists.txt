@@ -1,5 +1,6 @@
 add_library(session
     exporter_session.h
+    session_status.h
     exporter_session.cpp
     session_runner.h
     session_runner.cpp

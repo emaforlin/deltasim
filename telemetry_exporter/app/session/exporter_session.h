@@ -21,6 +21,7 @@
 
 #include "app/console/console_commands.h"
 #include "app/dash/dash_info.h"
+#include "app/session/session_status.h"
 #include "common/exporter_config.h"
 #include "common/log_sink.h"
 #include "common/normalized_telemetry.h"
@@ -37,32 +38,6 @@ class XferLink;
 
 /* One Tick() per this, matching the ~60 Hz the sims publish at. */
 constexpr auto kSessionTickInterval = std::chrono::milliseconds(16);
-
-enum class SerialState {
-    kOff,   // no port configured
-    kOpen,  // streaming to it
-    kLost,  // it went away mid-session (unplugged, dash rebooted); reopened about once a second
-};
-
-/** What a status bar shows. A copy, so it can cross threads. */
-struct SessionStatus {
-    bool running = false;
-    std::string game;             // provider name; empty while stopped
-    bool telemetry_live = false;  // frames arriving; false until the first, and after ~1 s without one
-    uint64_t frames = 0;          // frames read from the sim since Start()
-    SerialState serial = SerialState::kOff;
-    std::string port;  // device path while open, e.g. \\.\COM3
-    bool recording = false;
-    /* "dash: fw <version>, protocol <major>.<minor>" or kDashUnknownText; empty
-     * without a port and while the answer to GET_INFO is awaited (#122). */
-    std::string dash;
-    std::optional<DashDeviceInfo> dash_info;  // DashInfoTracker::Info(): the last DEVICE_INFO since the port opened
-    bool updating_firmware = false;           // a transfer runs (UpdatingFirmware())
-    uint32_t firmware_acked = 0;              // FirmwareSender::progress() while it runs
-    uint32_t firmware_total = 0;
-    bool awaiting_install_verdict = false;  // InstallWatch active: RESULT OK, self-test pending
-    NormalizedTelemetry latest{};
-};
 
 class ExporterSession {
  public:
@@ -126,6 +101,9 @@ class ExporterSession {
 
     bool UpdatingFirmware() const { return m_firmware != nullptr; }
 
+    /** @brief End the transfer now (XFER_ABORT); nothing if none runs. */
+    void CancelFirmwareUpdate();
+
     /**
      * @brief Retry a lost port when it is due, read what the dash sent (its log
      *        lines and DEVICE_INFO), poll the key/button bindings (sending what
@@ -161,6 +139,9 @@ class ExporterSession {
     /** After RESULT OK: ask the rebooted dash until its self-test has a verdict or 30 s pass. */
     void WatchInstall();
     void ReportInstall(const InstallReport& report);
+    void Report(FirmwareReport::Outcome outcome, const std::string& message, bool may_be_installed = false);
+    /** Log why update-fw did not start and report kNotStarted. Always false. */
+    bool RefuseFirmwareUpdate(const std::string& reason);
 
     LogSink m_log;
     ScreenBindings m_bindings;
@@ -188,6 +169,7 @@ class ExporterSession {
     std::unique_ptr<FirmwareSender> m_firmware;  // while a transfer runs
     int m_firmware_progress_step = 0;            // tenths of the image logged so far
     InstallWatch m_install;                      // after RESULT OK, until the self-test's verdict
+    FirmwareReport m_firmware_report;            // the last update's; Stop() keeps it
 };
 
 #endif /* EXPORTER_SESSION_H */
