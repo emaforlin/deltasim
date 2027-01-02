@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use exporter_client::{Client, LogFile, Options, Timing};
+use exporter_client::{CaptureTarget, Client, DashCommand, LogFile, Options, Timing};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
@@ -118,6 +118,31 @@ fn answers_go_to_whoever_asked() {
     });
     let settings = bench.client.set_settings(json!({"port": "COM5"})).unwrap();
     assert_eq!(settings, json!({"port": "COM5", "game": "acc"}));
+}
+
+#[test]
+fn the_controls_requests_reach_the_exporter() {
+    let bench = bench("", json!({}));
+    bench.ready();
+    assert_eq!(
+        bench.client.list_joysticks().unwrap(),
+        json!([{"id": 0, "name": "Wheel"}])
+    );
+    bench.client.send(&DashCommand::Page { index: 3 }).unwrap();
+    bench.client.capture(CaptureTarget::Button).unwrap();
+    bench.client.cancel_capture().unwrap();
+    bench.until_event("the press", |event| {
+        event["event"] == "captured" && event["target"] == "button" && event["key"] == "F9"
+    });
+    let asked = bench.commands();
+    for command in [
+        "list_joysticks",
+        "send page 3",
+        "capture button",
+        "cancel_capture",
+    ] {
+        assert!(asked.iter().any(|c| c == command), "{command}: {asked:?}");
+    }
 }
 
 #[test]

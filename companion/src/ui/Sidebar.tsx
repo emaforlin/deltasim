@@ -1,8 +1,9 @@
-import { LayoutDashboard, Settings } from "lucide-react";
+import { Gamepad2, LayoutDashboard, Settings } from "lucide-react";
 
-// Firmware (#234), Controls (#235) and Skin editor (#237) join when they are built.
+// Firmware (#234) and Skin editor (#237) join when they are built.
 const TABS = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { id: "controls", label: "Controls", icon: Gamepad2 },
   { id: "settings", label: "Settings", icon: Settings },
 ] as const;
 

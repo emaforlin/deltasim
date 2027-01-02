@@ -10,7 +10,7 @@ import {
 } from "../src/state/format.ts";
 import { initialState, LOG_LINES, reducer, type AppState } from "../src/state/reducer.ts";
 import type { ExporterEvent } from "../src/state/types.ts";
-import { link, log, play, settings, state, telemetry } from "./events.ts";
+import { link, log, play, settings, state, telemetry, firmware } from "./events.ts";
 
 describe("reducer", () => {
   it("folds the events in", () => {
@@ -55,6 +55,14 @@ describe("reducer", () => {
     expect(now.settings?.port).toBe("COM5");
     expect(now.log.map((line) => line.text)).toEqual(["b", "c"]);
     expect(now.seq).toBe(3);
+  });
+});
+
+describe("the firmware's phase", () => {
+  it("is folded in, and forgotten with the process that said it", () => {
+    expect(play(link("running")).firmwarePhase).toBeNull();
+    expect(play(link("running"), firmware("sending"), firmware("testing")).firmwarePhase).toBe("testing");
+    expect(play(link("running"), firmware("sending"), link("restarting")).firmwarePhase).toBeNull();
   });
 });
 

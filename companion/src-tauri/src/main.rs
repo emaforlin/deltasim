@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use exporter_client::{Client, LogFile, Options, RequestError, Timing};
+use exporter_client::{CaptureTarget, Client, DashCommand, LogFile, Options, RequestError, Timing};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
@@ -58,6 +58,24 @@ struct SettingsPatch {
     autostart_streaming: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     record_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bindings: Option<BindingsPatch>,
+}
+
+/// The exporter merges these member by member: only what changes is sent.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct BindingsPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    key_next: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    key_prev: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    button_next: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    button_prev: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    joystick: Option<i8>,
 }
 
 /* (async): off the main thread, which has to keep the window alive while they wait. */
@@ -90,6 +108,26 @@ fn set_settings(client: State<Client>, patch: SettingsPatch) -> Result<(), Failu
 #[tauri::command(async)]
 fn list_ports(client: State<Client>) -> Result<Value, Failure> {
     Ok(client.list_ports()?)
+}
+
+#[tauri::command(async)]
+fn list_joysticks(client: State<Client>) -> Result<Value, Failure> {
+    Ok(client.list_joysticks()?)
+}
+
+#[tauri::command(async)]
+fn send_command(client: State<Client>, command: DashCommand) -> Result<(), Failure> {
+    Ok(client.send(&command)?)
+}
+
+#[tauri::command(async)]
+fn capture(client: State<Client>, target: CaptureTarget) -> Result<(), Failure> {
+    Ok(client.capture(target)?)
+}
+
+#[tauri::command(async)]
+fn cancel_capture(client: State<Client>) -> Result<(), Failure> {
+    Ok(client.cancel_capture()?)
 }
 
 /// Asks where to record and turns recording on. Changes nothing if the user cancels.
@@ -175,6 +213,10 @@ fn main() {
             stop_streaming,
             set_settings,
             list_ports,
+            list_joysticks,
+            send_command,
+            capture,
+            cancel_capture,
             choose_record_file,
             open_log_folder,
         ])

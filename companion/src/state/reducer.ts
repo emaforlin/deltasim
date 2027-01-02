@@ -28,6 +28,8 @@ export interface AppState {
   session: SessionState | null;
   telemetry: Telemetry | null;
   settings: Settings | null;
+  /** The `phase` of the last `firmware` event; null without an exporter. */
+  firmwarePhase: string | null;
   /** Why the last session could not start. */
   startError: string | null;
   log: LogLine[];
@@ -41,6 +43,7 @@ export const initialState: AppState = {
   session: null,
   telemetry: null,
   settings: null,
+  firmwarePhase: null,
   startError: null,
   log: [],
 };
@@ -78,7 +81,11 @@ function fold(state: AppState, event: ExporterEvent): AppState {
       if (event.status !== "running") {
         next.session = null;
         next.telemetry = null;
+        next.firmwarePhase = null;
       }
+      return next;
+    case "firmware":
+      next.firmwarePhase = event.phase;
       return next;
     case "state":
       next.session = event;

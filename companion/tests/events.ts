@@ -19,6 +19,8 @@ export const settings = (changes: Partial<Settings> = {}): Unnumbered => ({
     record_path: "",
     record_enabled: false,
     autostart_streaming: false,
+    bindings: { key_next: "", key_prev: "", button_next: 0, button_prev: 0, joystick: -1 },
+    recent_skins: [],
     ...changes,
   },
 });
@@ -44,6 +46,8 @@ export const telemetry = (): Unnumbered => ({
   fuel: 38.2,
   lap_time_ms: 108311,
 });
+
+export const firmware = (phase: string): Unnumbered => ({ event: "firmware", phase });
 
 export const log = (text: string): Unnumbered => ({ event: "log", level: "info", text, time: 0 });
 

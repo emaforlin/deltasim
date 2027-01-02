@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use crate::dash_command::{CaptureTarget, DashCommand};
 use crate::log_file::LogFile;
 use crate::recording;
 use crate::view::{Snapshot, View};
@@ -189,6 +190,36 @@ impl Client {
     /// `[{"port":"COM5","description":".."}]`
     pub fn list_ports(&self) -> Answer {
         Ok(self.shared.request(json!({"cmd": "list_ports"}))?["ports"].take())
+    }
+
+    /// `[{"id":0,"name":".."}]`
+    pub fn list_joysticks(&self) -> Answer {
+        Ok(self.shared.request(json!({"cmd": "list_joysticks"}))?["joysticks"].take())
+    }
+
+    /// Sends the dash a command; the session has to be running.
+    pub fn send(&self, command: &DashCommand) -> Result<(), RequestError> {
+        self.shared
+            .request(json!({"cmd": "send", "line": command.line()}))
+            .map(drop)
+    }
+
+    /// Waits for the next press; it comes later, as a `captured` event.
+    pub fn capture(&self, target: CaptureTarget) -> Result<(), RequestError> {
+        let target = match target {
+            CaptureTarget::Key => "key",
+            CaptureTarget::Button => "button",
+        };
+        self.shared
+            .request(json!({"cmd": "capture", "target": target}))
+            .map(drop)
+    }
+
+    /// Ends a capture as cancelled; fine when none runs.
+    pub fn cancel_capture(&self) -> Result<(), RequestError> {
+        self.shared
+            .request(json!({"cmd": "cancel_capture"}))
+            .map(drop)
     }
 
     /// Ends the exporter and waits for it: for `Timing::quit` at most, unless it is sending
