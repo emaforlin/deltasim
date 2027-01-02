@@ -26,6 +26,16 @@ builds fetch. Each one keeps its own licence.
 | Mbed TLS v3.6.8 (the firmware uses the copy inside ESP-IDF) | exporter, tests | Apache-2.0 (or GPL-2.0-or-later; used here under Apache-2.0). Copyright The Mbed TLS Contributors |
 | ESP-IDF v5.5.3 | firmware, preflight image | Apache-2.0, Espressif Systems (Shanghai) CO LTD. It includes components under their own licences, FreeRTOS (MIT) among them |
 | SDL2 | simulation, exporter GUI | zlib licence |
+| Tauri 2 and its dialog, opener and single-instance plugins | Companion | MIT (or Apache-2.0; used here under MIT). Copyright (c) 2017 - Present Tauri Apps Contributors |
+| serde and serde_json | Companion | MIT (or Apache-2.0; used here under MIT). The authors name no copyright holder |
+| chrono | Companion | MIT (or Apache-2.0; used here under MIT). Copyright (c) 2014, Kang Seonghoon, and contributors |
+| React | Companion | MIT, Copyright (c) Meta Platforms, Inc. and affiliates |
+| Lucide | Companion | ISC, Copyright (c) Lucide Icons and Contributors; some icons are from Feather, MIT, Copyright (c) Cole Bemis |
+| Tailwind CSS | Companion | MIT, Copyright (c) Tailwind Labs, Inc. |
+
+These are the Companion's direct dependencies. All the components of the Windows app, direct
+and indirect, are in [companion/THIRD_PARTY_LICENSES.md](companion/THIRD_PARTY_LICENSES.md) with
+their licence texts.
 
 ## Licence texts
 
