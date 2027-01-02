@@ -406,10 +406,13 @@ void test_a_good_download_is_taken_once(void) {
 	TEST_ASSERT_FALSE(rig.updater->TakeVerified().has_value());
 }
 
-/* A download that only ends when it is told to stop. */
+/* A download that only ends when it is told to stop. The check, the release list
+ * and then the manifest, answers at once. */
 class StuckHttp : public HttpClient {
 public:
 	HttpResponse Get(const std::string &url, size_t, std::stop_token stop) override {
+		if (url == kListUrl)
+			return ListOf({"fw-v1.4.0"});
 		if (url == kManifestUrl)
 			return Ok(ManifestJson(ManifestOf(make_image(5000))));
 		while (!stop.stop_requested())
