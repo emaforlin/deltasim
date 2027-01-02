@@ -19,8 +19,9 @@ exporter (`exporter-client/fake-exporter/`).
 The exporter is the `telemetry_exporter.exe` next to the app, or `DELTA_EXPORTER`. They must
 come from the same commit: a `hello` with another `protocol` is an error that stops there.
 
-After `hello` the client asks for the settings, and starts streaming if `autostart_streaming`
-is on. If the process ends, or says no `hello` within 10 s, it is started again after 1, 2,
+After `hello` the client asks for the settings, again while the answer times out (the window
+can do nothing without them; the log says so once), and starts streaming if
+`autostart_streaming` is on. If the process ends, or says no `hello` within 10 s, it is started again after 1, 2,
 5, 10 and then every 30 s; one that lived for 60 s starts the waits over. A new process
 streams again if the last one was asked to.
 
@@ -44,7 +45,9 @@ A window listens first and then asks for a snapshot: the last event of each kind
 
 ## Files
 
-- The settings are the exporter's `exporter.json`. The Companion keeps none of its own.
+- The settings are the exporter's `exporter.json`. The Companion keeps none of its own. A
+  change the exporter could not save (`save_failed`) stays in its memory and applies at the
+  next `start`, so the client asks for the settings again and the window shows those.
 - `companion.log`, and `companion.1.log` to `companion.4.log`, 1 MB each, in
   `%LOCALAPPDATA%\com.e22labs.deltacompanion\logs`: the exporter's `log` events and stderr,
   its restarts and its exit codes.

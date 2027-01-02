@@ -168,10 +168,22 @@ impl Client {
 
     /// Changes only the members given. @return all the settings, which are also emitted.
     pub fn set_settings(&self, patch: Value) -> Answer {
-        let reply = self
+        let answer = self
             .shared
-            .request(json!({"cmd": "set_settings", "settings": patch}))?;
-        Ok(self.shared.emit_settings(&reply))
+            .request(json!({"cmd": "set_settings", "settings": patch}));
+        match answer {
+            Ok(reply) => Ok(self.shared.emit_settings(&reply)),
+            Err(error) => {
+                if error.code == "save_failed" {
+                    // Not saved, but changed in memory, and the next start uses it: the
+                    // window must show what the exporter has, not what the file has.
+                    if let Ok(reply) = self.shared.request(json!({"cmd": "get_settings"})) {
+                        self.shared.emit_settings(&reply);
+                    }
+                }
+                Err(error)
+            }
+        }
     }
 
     /// `[{"port":"COM5","description":".."}]`
@@ -408,14 +420,8 @@ impl Shared {
     /// The first requests to a process: the settings for the window, and a session if the
     /// user wants one at launch or had one when the last process died.
     fn begin(&self, launch: bool) {
-        let settings = match self.request(json!({"cmd": "get_settings"})) {
-            Ok(reply) => self.emit_settings(&reply),
-            Err(error) => {
-                self.options
-                    .log
-                    .write("companion", &format!("get_settings: {error}"));
-                return;
-            }
+        let Some(settings) = self.first_settings() else {
+            return;
         };
         let wanted = self.state.lock().unwrap().streaming;
         if !wanted && !(launch && settings["autostart_streaming"] == true) {
@@ -429,6 +435,30 @@ impl Shared {
                 );
                 self.view
                     .emit(json!({"event": "start_error", "message": error.message}));
+            }
+        }
+    }
+
+    /// Without the settings the window can do nothing, so a `get_settings` that times out is
+    /// sent again, as long as the process lives; each try waits `Timing::answer`. The first
+    /// failure is told in the window's log.
+    fn first_settings(&self) -> Option<Value> {
+        let mut told = false;
+        loop {
+            let error = match self.request(json!({"cmd": "get_settings"})) {
+                Ok(reply) => return Some(self.emit_settings(&reply)),
+                Err(error) if error.code == "not_connected" => return None,
+                Err(error) => error,
+            };
+            if !told {
+                self.say(
+                    "error",
+                    &format!("Could not read the exporter's settings: {}", error.message),
+                );
+                told = true;
+            }
+            if error.code != "timeout" {
+                return None;
             }
         }
     }

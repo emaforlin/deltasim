@@ -34,7 +34,7 @@ fn launch(dir: TempDir, mode: &str, exe: PathBuf) -> Bench {
         log: LogFile::new(dir.path().join("logs")),
         timing: Timing {
             // Long enough for a loaded machine, unless the test waits for it to run out.
-            answer: if matches!(mode, "silent" | "mute") {
+            answer: if matches!(mode, "silent" | "mute" | "late_settings") {
                 Duration::from_millis(700)
             } else {
                 Duration::from_secs(10)
@@ -149,6 +149,44 @@ fn a_missing_answer_times_out() {
     bench.ready();
     assert_eq!(bench.client.list_ports().unwrap_err().code, "timeout");
     assert!(bench.client.set_settings(json!({"port": "COM5"})).is_ok());
+}
+
+#[test]
+fn settings_the_exporter_could_not_save_are_shown_as_it_has_them() {
+    let bench = bench("unsaved", json!({"port": "COM4"}));
+    bench.ready();
+    let error = bench
+        .client
+        .set_settings(json!({"port": "COM5"}))
+        .unwrap_err();
+    assert_eq!(error.code, "save_failed");
+    let last = bench
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|event| event["event"] == "settings")
+        .cloned()
+        .unwrap();
+    assert_eq!(last["settings"]["port"], "COM5");
+}
+
+#[test]
+fn settings_that_do_not_come_are_asked_for_again() {
+    let bench = bench("late_settings", json!({"port": "COM5"}));
+    bench.ready();
+    assert!(
+        bench.count(|event| {
+            event["event"] == "log"
+                && event["level"] == "error"
+                && event["text"]
+                    .as_str()
+                    .is_some_and(|text| text.starts_with("Could not read the exporter's settings"))
+        }) == 1
+    );
+    let asked = bench.commands();
+    assert_eq!(asked.iter().filter(|c| *c == "get_settings").count(), 2);
 }
 
 #[test]

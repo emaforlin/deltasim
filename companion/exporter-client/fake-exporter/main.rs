@@ -55,16 +55,21 @@ fn main() {
         say(json!({"event": "firmware", "phase": "sending", "offer": null, "error": null}));
     }
 
+    let mut settings_asked = 0;
     for line in std::io::stdin().lock().lines() {
         let command: Value = serde_json::from_str(&line.unwrap()).unwrap();
         let name = command["cmd"].as_str().unwrap();
         note(name);
+        if name == "get_settings" {
+            settings_asked += 1;
+        }
         let mut reply = json!({"event": "reply", "cmd": name, "id": command["id"]});
         let refuse = |code: &str| json!({"event": "error", "cmd": name, "id": command["id"], "code": code, "message": format!("refused: {code}")});
         match name {
             "start" if mode == "refuse" => reply = refuse("start_failed"),
             "start" => say(json!({"event": "state", "running": true})),
             "stop" => say(json!({"event": "state", "running": false})),
+            "get_settings" if mode == "late_settings" && settings_asked == 1 => continue,
             "get_settings" => reply["settings"] = settings.clone(),
             "set_settings" => {
                 for (key, value) in command["settings"].as_object().unwrap() {
@@ -73,8 +78,13 @@ fn main() {
                 if settings["port"] == "die" {
                     std::process::exit(3);
                 }
-                fs::write(&settings_path, settings.to_string()).unwrap();
-                reply["settings"] = settings.clone();
+                if mode == "unsaved" {
+                    // As the exporter: kept in memory, not in the file.
+                    reply = refuse("save_failed");
+                } else {
+                    fs::write(&settings_path, settings.to_string()).unwrap();
+                    reply["settings"] = settings.clone();
+                }
             }
             "list_ports" if mode == "silent" => continue,
             "list_ports" => {
