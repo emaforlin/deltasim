@@ -77,7 +77,13 @@ std::vector<ComPortInfo> ListComPorts() {
         const bool has_name = SetupDiGetDeviceRegistryPropertyW(set, &info, SPDRP_FRIENDLYNAME, nullptr,
                                                                 reinterpret_cast<BYTE*>(friendly),
                                                                 sizeof(friendly) - sizeof(wchar_t), nullptr);
-        ports.push_back({port, has_name ? ToUtf8(friendly) : port});
+        wchar_t enumerator[64] = {};
+        const bool bluetooth =
+            SetupDiGetDeviceRegistryPropertyW(set, &info, SPDRP_ENUMERATOR_NAME, nullptr,
+                                              reinterpret_cast<BYTE*>(enumerator),
+                                              sizeof(enumerator) - sizeof(wchar_t), nullptr) &&
+            _wcsicmp(enumerator, L"BTHENUM") == 0;
+        ports.push_back({port, has_name ? ToUtf8(friendly) : port, bluetooth});
     }
     SetupDiDestroyDeviceInfoList(set);
 
