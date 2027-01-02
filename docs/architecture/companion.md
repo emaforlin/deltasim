@@ -43,6 +43,15 @@ A window listens first and then asks for a snapshot: the last event of each kind
 500 log lines and the `seq` they reach. Events up to that number are repeats. `state`,
 `telemetry`, `firmware` and `progress` are forgotten when the process that sent them ends.
 
+## Key and button bindings
+
+The exporter reads the keyboard and the wheels, so it captures the press (`capture`); it does
+not know which binding the press is for, and the window does. One capture runs at a time: the
+window holds the binding until the exporter's `captured` says how it ended, Cancel included, so
+the end of one capture is never taken for that of the next. Only a live `captured` changes a
+setting, not the one a snapshot keeps. The captured key reaches the window too, which ignores
+it until it is released: F5 would reload the window, and a held Enter would press Change again.
+
 ## Files
 
 - The settings are the exporter's `exporter.json`. The Companion keeps none of its own. A
@@ -60,5 +69,6 @@ A window listens first and then asks for a snapshot: the last event of each kind
 |---|---|
 | The port is chosen by hand | Finding the dash by itself is #229. An empty port means "send nothing" today, so the list says "Choose a port", not "Automatic". |
 | No Windows job object that kills the child with the app | It would cut a firmware transfer if the app crashed. The closed stdin ends the exporter anyway. |
-| The views call a few named commands | One that passed any JSON on would let the page send a firmware file or any console line. |
+| The views call a few named commands | One that passed any JSON on would let the page send a firmware file or any console line. The dash's commands are a closed list, `DashCommand`, which Rust turns into console lines. |
+| The dash's commands are also blocked during the new firmware's self-test | A reboot then rolls the update back. The exporter would still send it. |
 | The port, the game and the recording are locked while streaming | They apply at the next `start`, so a change would seem to do nothing. |
