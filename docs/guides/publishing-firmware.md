@@ -2,8 +2,9 @@
 
 How the owner publishes a firmware version for users, by hand, from the development
 machine (#126). A firmware version is a GitHub Release of `emaforlin/deltasim`,
-tagged `fw-v<version>`, with `fw.bin` and `stable.json` attached (#213): every GitHub
-Release of this repo is a firmware release. Nothing runs in CI: the release key never leaves this machine, and the
+tagged `fw-v<version>`, with `fw.bin` and `stable.json` attached (#213). Not every
+release of the repo is firmware: other products have their own tag prefix, and the
+exporter reads only `fw-v*` (#227). Nothing runs in CI: the release key never leaves this machine, and the
 firmware job's builds are signed with a throwaway key that no dash in the field
 accepts. The exporter is not published this way.
 
@@ -122,30 +123,32 @@ tools/release_fw.py publish [--preview]
    and partition layout) and that its signature is the release key's, and that the tag
    `fw-v<version>` exists in this clone.
 2. It refuses a private repo, a draft release of that version, and a version not
-   higher than the release `latest` points at (numeric order: 1.10.0 is higher than
-   1.9.0). A version that already has a release of the same kind goes straight to
-   step 5 (below).
-3. It shows the repo, the latest version and the new one, and asks for `yes`. Anything
-   else publishes nothing.
+   higher than the newest firmware release: the highest `fw-v*` that is neither a
+   draft nor a pre-release (numeric order: 1.10.0 is higher than 1.9.0). A version
+   that already has a release of the same kind goes straight to step 5 (below).
+3. It shows the repo, the newest firmware version and the new one, and asks for `yes`.
+   Anything else publishes nothing.
 4. It pushes the tag to `origin`, then runs
    `gh release create fw-v<version> fw.bin stable.json --verify-tag --latest`, so the
    release is made from that tag and never from the tip of `main`.
-   Its notes link the source and the licence files at that tag.
-5. It downloads `download/fw-v<version>/fw.bin`, `download/fw-v<version>/stable.json`
-   and `latest/download/stable.json` back with no login, from the addresses the exporter
-   uses, and fails if any is not served or differs from the local file.
+   Its notes link the source and the licence files at that tag. `--latest` stays for
+   the exporters built before #227, which read `latest/download/stable.json`.
+5. It downloads `download/fw-v<version>/fw.bin` and `download/fw-v<version>/stable.json`
+   back with no login, from the addresses the exporter uses, and fails if either is not
+   served or differs from the local file. Then, unless it is a preview, it checks that
+   the newest firmware release in GitHub's list is this version or a higher one.
 
 If `gh release create` stops halfway it may leave a draft release: delete it on GitHub
 and run `publish` again. The pushed tag stays.
 
 If step 5 fails, the release is already live: the message says so. Check the release on
 GitHub and run `publish` again. For a version that is already released the same way
-(both release or both `--preview`), it publishes nothing and repeats only the read-back.
+(both release or both `--preview`), it publishes nothing and repeats only step 5.
 A release whose files differ from `fw/build-release` is refused: publish a higher
 version instead.
 
-**`--preview`** makes the release a pre-release (`--prerelease`), which `latest` never
-points at, so no exporter offers it. Try it with the GUI's `--update-url` against a test
+**`--preview`** makes the release a pre-release (`--prerelease`), which is never the
+newest firmware release, so no exporter offers it. Try it with the GUI's `--update-url` against a test
 server, which needs the release key's signature too. A pre-release uses its version: publish the fix as the next one. To release a
 preview that was good, delete its local tag (`git tag -d fw-v1.4.0`; the pre-release and
 its tag on GitHub stay), tag the same commit with the next version (`git tag fw-v1.4.1`)
@@ -153,8 +156,11 @@ and run `build` and `publish` again: `build` refuses a commit with two release t
 
 ## The manifest
 
-`stable.json`, attached to the release next to `fw.bin`. The exporter reads
-`https://github.com/emaforlin/deltasim/releases/latest/download/stable.json` and
+`stable.json`, attached to the release next to `fw.bin`. The exporter reads the list of
+releases from GitHub's API
+(`https://api.github.com/repos/emaforlin/deltasim/releases`), takes the highest `fw-v*`
+that is neither a draft nor a pre-release, reads
+`https://github.com/emaforlin/deltasim/releases/download/fw-v<version>/stable.json` and
 downloads `releases/download/` + `path`:
 
 ```json
@@ -189,7 +195,7 @@ checks the signature again; a dash on a default build does not.
 
 Publish a higher version with the fix (`fw-v1.4.1`). Never delete or replace a
 published release or its files: `publish` refuses a version that has a release, and
-`latest` moves to the fix. A dash that installed the bad one takes the next like any other
+the exporter offers the fix, because it is higher. A dash that installed the bad one takes the next like any other
 update. An image that fails its self-test rolls back on its own, and never becomes the
 version a dash reports.
 

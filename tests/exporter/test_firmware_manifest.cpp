@@ -149,9 +149,9 @@ void test_urls(void) {
 	TEST_ASSERT_EQUAL_STRING("http://h/x/", NormalizeBaseUrl("http://h/x").c_str());
 	TEST_ASSERT_EQUAL_STRING("http://h/x/", NormalizeBaseUrl("http://h/x/").c_str());
 	TEST_ASSERT_EQUAL_STRING("https://github.com/emaforlin/deltasim/releases/", kDefaultUpdateBaseUrl);
-	TEST_ASSERT_EQUAL_STRING("https://github.com/emaforlin/deltasim/releases/latest/download/stable.json",
-							 ManifestUrl(kDefaultUpdateBaseUrl).c_str());
-	TEST_ASSERT_EQUAL_STRING("http://h/latest/download/stable.json", ManifestUrl("http://h/").c_str());
+	TEST_ASSERT_EQUAL_STRING("https://github.com/emaforlin/deltasim/releases/download/fw-v1.4.0/stable.json",
+							 ManifestUrl(kDefaultUpdateBaseUrl, "1.4.0").c_str());
+	TEST_ASSERT_EQUAL_STRING("http://h/download/fw-v1.4.0/stable.json", ManifestUrl("http://h/", "1.4.0").c_str());
 	const ManifestParse parse = ParseFirmwareManifest(Json(Fields()));
 	TEST_ASSERT_TRUE(parse.manifest.has_value());
 	TEST_ASSERT_EQUAL_STRING("https://github.com/emaforlin/deltasim/releases/download/fw-v1.4.0/fw.bin",

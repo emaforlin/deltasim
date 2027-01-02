@@ -226,6 +226,7 @@ add_host_test(test_rate_meter exporter/test_rate_meter.cpp log_buffer)
 add_host_test(test_firmware_policy exporter/test_firmware_policy.cpp updater)
 add_host_test(test_firmware_manifest exporter/test_firmware_manifest.cpp updater)
 add_host_test(test_firmware_download exporter/test_firmware_download.cpp updater)
+add_host_test(test_firmware_releases exporter/test_firmware_releases.cpp updater)
 
 # telemetry_exporter: the release signature of a download (#224). Images signed by
 # espsecure.py with throwaway keys: exporter/fixtures/README.md.

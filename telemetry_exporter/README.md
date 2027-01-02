@@ -136,20 +136,24 @@ answered, or when the check failed.
   telemetry starts again during the download, nothing is installed.
 - **Update by cable** means `idf.py flash`, as in
   [Updating the dash's firmware](#updating-the-dashs-firmware).
-- **What the check sends:** one GET of
-  `https://github.com/emaforlin/deltasim/releases/latest/download/stable.json`
-  per start, the `stable.json` of the repo's latest GitHub Release, with
-  User-Agent `DeltaSimExporter`, no cookies and nothing about you or the dash.
-  The download is a GET of `<base>download/fw-v<version>/fw.bin`. GitHub answers
-  both with a redirect to its file host, over HTTPS. Pre-releases are never
-  offered.
+- **What the check sends:** two GETs per start. First the repo's release list,
+  `https://api.github.com/repos/emaforlin/deltasim/releases?per_page=100&page=1`
+  (one more GET for each further 100 releases), then
+  `<base>download/fw-v<version>/stable.json` for the highest `fw-v*` release.
+  They carry User-Agent `DeltaSimExporter`, no cookies and nothing about you or
+  the dash. The download is a GET of `<base>download/fw-v<version>/fw.bin`.
+  GitHub answers the two files with a redirect to its file host, over HTTPS; the
+  API's answer is not redirected. Drafts and pre-releases are never offered.
 - **To turn it off**, close the GUI and set `"check_updates": false` in
   `exporter.json` (see [Settings file](#settings-file)). Nothing is requested
   then.
 - **For a test server**, start the GUI with `--update-url <base>`, where `<base>`
-  serves `latest/download/stable.json` and `download/fw-v<version>/fw.bin`. It
-  does not override the opt-out, and the image still has to be signed with the
-  release key. To test with a key of your own, build the exporter with
+  serves `releases.json`, `download/fw-v<version>/stable.json` and
+  `download/fw-v<version>/fw.bin`. The smallest `releases.json` is
+  `[{"tag_name": "fw-v1.4.0", "draft": false, "prerelease": false}]`. A fork's
+  GitHub releases address (`https://github.com/<owner>/<repo>/releases/`) works
+  too. `--update-url` does not override the opt-out, and the image still has to be
+  signed with the release key. To test with a key of your own, build the exporter with
   `-DEXPORTER_RELEASE_KEY=<public key .pem>`.
 - **Known limit:** the repo is private for now, and a private repo's release
   files need a login, so the offer only works against a test server until it is

@@ -4,6 +4,7 @@
 
 #include "firmware_download.h"
 #include "firmware_manifest.h"
+#include "firmware_releases.h"
 #include "io/xfer/firmware_image.h"
 
 using State = FirmwareUpdaterSnapshot::State;
@@ -66,14 +67,70 @@ std::optional<VerifiedFirmware> FirmwareUpdater::TakeVerified() {
 
 /* Each job logs before it publishes its end, so whoever sees it idle sees its lines. */
 
+namespace {
+
+std::string Unreachable(const std::string& url, const std::string& error) {
+    return "Firmware check: could not reach " + url + ": " + error + "; not checking again until the next start.";
+}
+
+std::string Unusable(const std::string& url, const std::string& error) {
+    return "Firmware check: " + url + ": " + error + "; not checking again until the next start.";
+}
+
+}  // namespace
+
 void FirmwareUpdater::Check(std::stop_token stop) {
-    const std::string url = ManifestUrl(m_base_url);
-    const HttpResponse response = m_http->Get(url, kManifestMaxBytes, stop);
+    std::optional<FirmwareManifest> manifest;
+    if (const std::optional<std::string> version = FindNewestRelease(stop)) {
+        manifest = FetchManifest(*version, stop);
+    }
+
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_snapshot.manifest = std::move(manifest);
+    m_snapshot.checked = true;
+    m_snapshot.state = State::kIdle;
+}
+
+HttpResponse FirmwareUpdater::Get(const std::string& url, size_t max_bytes, std::stop_token stop) {
+    if (stop.stop_requested()) {
+        return {false, {}, "stopped"};
+    }
+    return m_http->Get(url, max_bytes, stop);
+}
+
+std::optional<std::string> FirmwareUpdater::FindNewestRelease(std::stop_token stop) {
+    std::vector<Release> releases;
+    for (int page = 1; page <= kReleaseListMaxPages; page++) {
+        const std::string url = ReleaseListUrl(m_base_url, page);
+        const HttpResponse response = Get(url, kReleaseListMaxBytes, stop);
+        if (!response.ok) {
+            m_log(LogLevel::kInfo, Unreachable(url, response.error));
+            return std::nullopt;
+        }
+        const ReleaseListParse parse = ParseReleaseList(std::string(response.body.begin(), response.body.end()));
+        if (!parse.releases) {
+            m_log(LogLevel::kError, Unusable(url, parse.error));
+            return std::nullopt;
+        }
+        releases.insert(releases.end(), parse.releases->begin(), parse.releases->end());
+        if (parse.releases->size() < static_cast<size_t>(kReleasesPerPage)) break;
+    }
+
+    std::optional<std::string> newest = NewestFirmwareVersion(releases);
+    if (!newest) {
+        m_log(LogLevel::kInfo,
+              "Firmware check: no firmware release is published; not checking again until the next start.");
+    }
+    return newest;
+}
+
+std::optional<FirmwareManifest> FirmwareUpdater::FetchManifest(const std::string& version, std::stop_token stop) {
+    const std::string url = ManifestUrl(m_base_url, version);
+    const HttpResponse response = Get(url, kManifestMaxBytes, stop);
 
     std::optional<FirmwareManifest> manifest;
     if (!response.ok) {
-        m_log(LogLevel::kInfo, "Firmware check: could not reach " + url + ": " + response.error +
-                                   "; not checking again until the next start.");
+        m_log(LogLevel::kInfo, Unreachable(url, response.error));
     } else {
         ManifestParse parse = ParseFirmwareManifest(std::string(response.body.begin(), response.body.end()));
         manifest = std::move(parse.manifest);
@@ -83,15 +140,10 @@ void FirmwareUpdater::Check(std::stop_token stop) {
                                        std::to_string(manifest->proto_minor) + ", layout " +
                                        std::to_string(manifest->layout) + ").");
         } else {
-            m_log(LogLevel::kError, "Firmware check: " + url + ": " + parse.error +
-                                        "; not checking again until the next start.");
+            m_log(LogLevel::kError, Unusable(url, parse.error));
         }
     }
-
-    std::lock_guard<std::mutex> lock(m_mutex);
-    m_snapshot.manifest = std::move(manifest);
-    m_snapshot.checked = true;
-    m_snapshot.state = State::kIdle;
+    return manifest;
 }
 
 void FirmwareUpdater::Download(std::stop_token stop, const FirmwareManifest& manifest) {

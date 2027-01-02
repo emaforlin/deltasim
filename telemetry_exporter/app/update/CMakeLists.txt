@@ -35,6 +35,7 @@ add_library(updater
     semver.h semver.cpp
     firmware_policy.h firmware_policy.cpp
     firmware_manifest.h firmware_manifest.cpp
+    firmware_releases.h firmware_releases.cpp
     update_args.h update_args.cpp
     http_client.h
     firmware_download.h firmware_download.cpp

@@ -4,6 +4,7 @@
 
 #include <unity.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <map>
@@ -25,12 +26,18 @@ void tearDown(void) {}
 namespace {
 
 const std::string kBase = "http://test/";
-const std::string kManifestUrl = "http://test/latest/download/stable.json";
+const std::string kListUrl = "http://test/releases.json?per_page=100&page=1";
+const std::string kManifestUrl = "http://test/download/fw-v1.4.0/stable.json";
 const std::string kImageUrl = "http://test/download/fw-v1.4.0/fw.bin";
 
 class FakeHttp : public HttpClient {
 public:
-	HttpResponse Get(const std::string &url, size_t max_bytes, std::stop_token) override {
+	HttpResponse Get(const std::string &url, size_t max_bytes, std::stop_token stop) override {
+		/* A request in flight: it answers only once the owner is closing. */
+		while (url == held_url && !stop.stop_requested()) {
+			holding = true;
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
 		std::lock_guard<std::mutex> lock(mutex);
 		requests.push_back(url);
 		const auto it = responses.find(url);
@@ -44,7 +51,26 @@ public:
 	std::mutex mutex;
 	std::map<std::string, HttpResponse> responses;
 	std::vector<std::string> requests;
+	std::string held_url; // set before StartCheck()
+	std::atomic<bool> holding{false};
 };
+
+HttpResponse Ok(const std::vector<uint8_t> &body) { return {true, body, ""}; }
+
+HttpResponse Ok(const std::string &body) { return Ok(std::vector<uint8_t>(body.begin(), body.end())); }
+
+/* A page of the release list: one published release per tag. */
+HttpResponse ListOf(const std::vector<std::string> &tags) {
+	std::string json = "[";
+	for (const std::string &tag : tags) {
+		if (json.size() > 1)
+			json += ",";
+		json += "{\"tag_name\": \"" + tag + "\", \"draft\": false, \"prerelease\": false}";
+	}
+	return Ok(json + "]");
+}
+
+std::string ListUrl(int page) { return "http://test/releases.json?per_page=100&page=" + std::to_string(page); }
 
 struct Line {
 	LogLevel level;
@@ -56,6 +82,7 @@ struct Rig {
 	Rig() {
 		auto fake = std::make_unique<FakeHttp>();
 		http = fake.get();
+		http->responses[kListUrl] = ListOf({"fw-v1.4.0"});
 		updater =
 			std::make_unique<FirmwareUpdater>(std::move(fake), kBase, FixtureText("signed.pub.pem"),
 											  [this](LogLevel level, const std::string &text) {
@@ -82,10 +109,6 @@ void WaitIdle(const FirmwareUpdater &updater) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 	}
 }
-
-HttpResponse Ok(const std::vector<uint8_t> &body) { return {true, body, ""}; }
-
-HttpResponse Ok(const std::string &body) { return Ok(std::vector<uint8_t>(body.begin(), body.end())); }
 
 /* As in test_firmware_image.cpp: an ESP32-S3 application image. */
 void put_u16(std::vector<uint8_t> &image, size_t at, uint16_t v) {
@@ -137,10 +160,8 @@ FirmwareAction Action(const FirmwareUpdater &updater) {
 	return DecideFirmwareAction(dash, kExporterProtocol, updater.Snapshot().manifest).action;
 }
 
-/* Check `manifest_response`, expect no offer and exactly one log line. */
-void CheckGivesNothing(const HttpResponse &manifest_response, LogLevel level) {
-	Rig rig;
-	rig.http->responses[kManifestUrl] = manifest_response;
+/* Check over `rig`'s server, expect no offer and exactly one log line. */
+void ExpectNothing(Rig &rig, LogLevel level) {
 	rig.updater->StartCheck();
 	WaitIdle(*rig.updater);
 	TEST_ASSERT_TRUE(rig.updater->Snapshot().checked);
@@ -149,6 +170,24 @@ void CheckGivesNothing(const HttpResponse &manifest_response, LogLevel level) {
 	TEST_ASSERT_FALSE(rig.updater->StartDownload());
 	TEST_ASSERT_EQUAL_size_t(1, rig.Lines().size());
 	TEST_ASSERT_EQUAL_INT(static_cast<int>(level), static_cast<int>(rig.Lines()[0].level));
+}
+
+/* A usable list, then a manifest answering `manifest_response`. */
+void CheckGivesNothing(const HttpResponse &manifest_response, LogLevel level) {
+	Rig rig;
+	rig.http->responses[kManifestUrl] = manifest_response;
+	ExpectNothing(rig, level);
+}
+
+/* A release list answering `list_response`: the one line is `line`, and no manifest is asked for. */
+void ListGivesNothing(const HttpResponse &list_response, LogLevel level, const std::string &line) {
+	Rig rig;
+	rig.http->responses[kListUrl] = list_response;
+	ExpectNothing(rig, level);
+	const std::string text = "Firmware check: " + line + "; not checking again until the next start.";
+	TEST_ASSERT_EQUAL_STRING(text.c_str(), rig.Lines()[0].text.c_str());
+	std::lock_guard<std::mutex> lock(rig.http->mutex);
+	TEST_ASSERT_EQUAL_size_t(1, rig.http->requests.size());
 }
 
 /* A good check, then a download answering `response`: no image, and `error` once in the log. */
@@ -234,6 +273,88 @@ void test_a_good_check_offers_the_update(void) {
 							 rig.Lines()[0].text.c_str());
 }
 
+void test_a_newer_companion_release_does_not_hide_the_firmware(void) {
+	Rig rig;
+	rig.http->responses[kListUrl] = ListOf({"companion-v2.0.0", "fw-v1.4.0", "fw-v1.3.0"});
+	rig.http->responses[kManifestUrl] = Ok(ManifestJson(ManifestOf(make_image(5000))));
+	rig.updater->StartCheck();
+	WaitIdle(*rig.updater);
+	TEST_ASSERT_EQUAL_INT(static_cast<int>(FirmwareAction::kOfferUpdate), static_cast<int>(Action(*rig.updater)));
+	TEST_ASSERT_EQUAL_STRING("1.4.0", rig.updater->Snapshot().manifest->version.c_str());
+	std::lock_guard<std::mutex> lock(rig.http->mutex);
+	TEST_ASSERT_EQUAL_size_t(2, rig.http->requests.size());
+	TEST_ASSERT_EQUAL_STRING(kListUrl.c_str(), rig.http->requests[0].c_str());
+	TEST_ASSERT_EQUAL_STRING(kManifestUrl.c_str(), rig.http->requests[1].c_str());
+}
+
+void test_a_failed_release_list_is_one_line_and_no_offer(void) {
+	for (const char *error : {"HTTP 403", "HTTP 429", "could not connect"}) {
+		ListGivesNothing({false, {}, error}, LogLevel::kInfo, "could not reach " + kListUrl + ": " + error);
+	}
+	ListGivesNothing(Ok(std::string("<html>")), LogLevel::kError, kListUrl + ": not JSON");
+	ListGivesNothing(Ok(std::string("{\"message\": \"x\"}")), LogLevel::kError, kListUrl + ": not a list of releases");
+	ListGivesNothing(Ok(std::string("[]")), LogLevel::kInfo, "no firmware release is published");
+	ListGivesNothing(ListOf({"companion-v1.0.0"}), LogLevel::kInfo, "no firmware release is published");
+}
+
+void test_the_lookup_reads_every_page(void) {
+	std::vector<std::string> others(100, "companion-v1.0.0");
+	{
+		Rig rig;
+		rig.http->responses[ListUrl(1)] = ListOf(others);
+		rig.http->responses[ListUrl(2)] = ListOf({"fw-v1.4.0"});
+		rig.http->responses[kManifestUrl] = Ok(ManifestJson(ManifestOf(make_image(5000))));
+		rig.updater->StartCheck();
+		WaitIdle(*rig.updater);
+		TEST_ASSERT_EQUAL_INT(static_cast<int>(FirmwareAction::kOfferUpdate),
+							  static_cast<int>(Action(*rig.updater)));
+	}
+
+	/* A firmware release on page 1 is not enough when page 2 fails. */
+	others.front() = "fw-v1.4.0";
+	Rig rig;
+	rig.http->responses[ListUrl(1)] = ListOf(others);
+	rig.http->responses[ListUrl(2)] = {false, {}, "HTTP 403"};
+	rig.http->responses[kManifestUrl] = Ok(ManifestJson(ManifestOf(make_image(5000))));
+	ExpectNothing(rig, LogLevel::kInfo);
+	std::lock_guard<std::mutex> lock(rig.http->mutex);
+	TEST_ASSERT_EQUAL_size_t(2, rig.http->requests.size());
+}
+
+void test_the_lookup_stops_after_ten_pages(void) {
+	Rig rig;
+	std::vector<std::string> tags(100, "companion-v1.0.0");
+	for (int page = 1; page <= 11; page++) {
+		rig.http->responses[ListUrl(page)] = ListOf(tags);
+	}
+	tags.back() = "fw-v1.4.0";
+	rig.http->responses[ListUrl(10)] = ListOf(tags);
+	rig.http->responses[kManifestUrl] = Ok(ManifestJson(ManifestOf(make_image(5000))));
+	rig.updater->StartCheck();
+	WaitIdle(*rig.updater);
+	TEST_ASSERT_EQUAL_INT(static_cast<int>(FirmwareAction::kOfferUpdate), static_cast<int>(Action(*rig.updater)));
+	std::lock_guard<std::mutex> lock(rig.http->mutex);
+	TEST_ASSERT_EQUAL_size_t(11, rig.http->requests.size()); // 10 pages and the manifest
+	TEST_ASSERT_EQUAL_STRING(ListUrl(10).c_str(), rig.http->requests[9].c_str());
+	TEST_ASSERT_EQUAL_STRING(kManifestUrl.c_str(), rig.http->requests[10].c_str());
+}
+
+void test_closing_asks_for_nothing_more(void) {
+	Rig rig;
+	rig.http->held_url = kListUrl;
+	rig.updater->StartCheck();
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+	while (!rig.http->holding) {
+		TEST_ASSERT_TRUE_MESSAGE(std::chrono::steady_clock::now() < deadline, "the list was not asked for");
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	rig.updater.reset(); // stops and joins, while the list is in flight
+	TEST_ASSERT_EQUAL_size_t(1, rig.Lines().size());
+	const std::string line =
+		"Firmware check: could not reach " + kManifestUrl + ": stopped; not checking again until the next start.";
+	TEST_ASSERT_EQUAL_STRING(line.c_str(), rig.Lines()[0].text.c_str());
+}
+
 void test_a_bad_download_is_dropped(void) {
 	const std::vector<uint8_t> image = make_image(5000);
 	const FirmwareManifest m = ManifestOf(image);
@@ -285,10 +406,13 @@ void test_a_good_download_is_taken_once(void) {
 	TEST_ASSERT_FALSE(rig.updater->TakeVerified().has_value());
 }
 
-/* A download that only ends when it is told to stop. */
+/* A download that only ends when it is told to stop. The check, the release list
+ * and then the manifest, answers at once. */
 class StuckHttp : public HttpClient {
 public:
 	HttpResponse Get(const std::string &url, size_t, std::stop_token stop) override {
+		if (url == kListUrl)
+			return ListOf({"fw-v1.4.0"});
 		if (url == kManifestUrl)
 			return Ok(ManifestJson(ManifestOf(make_image(5000))));
 		while (!stop.stop_requested())
@@ -318,7 +442,7 @@ void test_the_check_runs_once(void) {
 	rig.updater->StartCheck();
 	WaitIdle(*rig.updater);
 	std::lock_guard<std::mutex> lock(rig.http->mutex);
-	TEST_ASSERT_EQUAL_size_t(1, rig.http->requests.size());
+	TEST_ASSERT_EQUAL_size_t(2, rig.http->requests.size()); // the list, and the manifest's 404
 }
 
 int main(void) {
@@ -328,6 +452,11 @@ int main(void) {
 	RUN_TEST(test_a_bad_manifest_is_one_line_and_no_offer);
 	RUN_TEST(test_an_unreachable_server_is_one_line);
 	RUN_TEST(test_a_good_check_offers_the_update);
+	RUN_TEST(test_a_newer_companion_release_does_not_hide_the_firmware);
+	RUN_TEST(test_a_failed_release_list_is_one_line_and_no_offer);
+	RUN_TEST(test_the_lookup_reads_every_page);
+	RUN_TEST(test_the_lookup_stops_after_ten_pages);
+	RUN_TEST(test_closing_asks_for_nothing_more);
 	RUN_TEST(test_a_bad_download_is_dropped);
 	RUN_TEST(test_a_download_without_the_release_signature_is_dropped);
 	RUN_TEST(test_a_good_download_is_taken_once);

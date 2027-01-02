@@ -19,13 +19,14 @@ fw/release_key.pub.pem, and writes the manifest next to it.
 
 publish rebuilds nothing. It checks fw.bin against stable.json and the release
 key again, refuses a private repo, a version that is already released and one
-not higher than the latest release, and asks for a typed `yes`. Then it pushes
-the tag, creates the GitHub Release fw-v<version> of emaforlin/deltasim
-with fw.bin and stable.json attached (gh release create), and downloads both
-back with no login, from the addresses the exporter uses. --preview makes it a
-pre-release, which `latest` never points at. Run again for a version that is
-already released the same way, it publishes nothing and repeats only that
-read-back.
+not higher than the newest firmware release (the highest fw-v* that is neither a
+draft nor a pre-release), and asks for a typed `yes`. Then it pushes the tag,
+creates the GitHub Release fw-v<version> of emaforlin/deltasim with fw.bin and
+stable.json attached (gh release create), downloads both back with no login, from
+the addresses the exporter uses, and checks that GitHub's list shows it as the
+newest firmware release. --preview makes it a pre-release, which is never the
+newest firmware release. Run again for a version that is already released the
+same way, it publishes nothing and repeats only that check.
 
 Python standard library and GitHub's CLI (gh), signed in. tools/test_release_fw.py
 tests it without the network, GitHub or ESP-IDF.
@@ -110,6 +111,12 @@ def is_newer(new, published):
     return parse_version(new) > parse_version(published)
 
 
+def newest_firmware(releases):
+    """The highest fw-v* tag of (tag, is_draft, is_prerelease) rows, without drafts and pre-releases; None if none."""
+    tags = [tag for tag, draft, prerelease in releases if not draft and not prerelease and tag_version(tag)]
+    return max(tags, key=lambda tag: parse_version(tag_version(tag)), default=None)
+
+
 # ── The image and the manifest ─────────────────────────────────────────────
 
 
@@ -147,9 +154,9 @@ def firmware_key(version):
     return f"{release_tag_of(version)}/{FW_NAME}"
 
 
-def manifest_url(base=RELEASES_URL):
-    """The latest release's manifest, as the exporter asks for it."""
-    return f"{base}latest/download/{MANIFEST_NAME}"
+def manifest_url(version, base=RELEASES_URL):
+    """The manifest of a version's release, as the exporter asks for it."""
+    return download_url(f"{release_tag_of(version)}/{MANIFEST_NAME}", base)
 
 
 def download_url(path, base=RELEASES_URL):
@@ -239,14 +246,22 @@ class GitHubReleases:
         except ValueError:
             raise ReleaseError(f"gh release view {tag} did not answer JSON: {r.stdout.strip()!r}") from None
 
-    def latest_tag(self):
-        """The tag of the release that `latest` points at, or None if there is none."""
-        r = self._gh("api", f"repos/{self.repo}/releases/latest", "--jq", ".tag_name")
+    def newest_firmware_tag(self):
+        """The tag of the newest firmware release (newest_firmware), or None if there is none."""
+        r = self._gh(
+            "api", "--paginate", f"repos/{self.repo}/releases?per_page=100",
+            "--jq", ".[] | [.tag_name, .draft, .prerelease] | @tsv",
+        )
         if r.returncode != 0:
-            if "Not Found" in r.stderr or "(HTTP 404)" in r.stderr:
-                return None
-            raise ReleaseError(f"cannot read the latest release of {self.repo}: {r.stderr.strip()}")
-        return r.stdout.strip() or None
+            raise ReleaseError(f"cannot list the releases of {self.repo}: {r.stderr.strip()}")
+        rows = []
+        for line in r.stdout.splitlines():
+            fields = line.split("\t")
+            if len(fields) != 3:
+                raise ReleaseError(f"cannot list the releases of {self.repo}: gh answered the row {line!r}")
+            tag, draft, prerelease = fields
+            rows.append((tag, draft == "true", prerelease == "true"))
+        return newest_firmware(rows)
 
     def create(self, tag, files, prerelease):
         """The release, from the tag already pushed (--verify-tag): gh never makes a tag of its own."""
@@ -258,6 +273,7 @@ class GitHubReleases:
             "--title", f"Firmware {version}{' (preview)' if prerelease else ''}",
             "--notes", release_notes(tag),
         ]
+        # --latest: exporters built before #227 read latest/download/stable.json.
         cmd += ["--prerelease"] if prerelease else ["--latest"]
         r = self._gh(*cmd)
         if r.returncode != 0:
@@ -466,22 +482,26 @@ def publish(env, preview=False):
         # The same publish again, after one that stopped in the read-back: check the files, change nothing.
         env.say(f"{tag} is already {'a pre-release' if preview else 'a release'} of {releases.repo}: "
                 "reading its files back, nothing is published")
-        read_back(env, version, data, manifest_raw, latest=not preview and releases.latest_tag() == tag)
+        read_back(env, releases, version, data, manifest_raw, offered=not preview)
         env.say(f"{tag}: both files read back equal with no login")
         return
 
-    latest_tag = releases.latest_tag()
-    latest = tag_version(latest_tag) if latest_tag else None
-    if latest_tag and latest is None:
-        raise ReleaseError(f"the latest release of {releases.repo} is {latest_tag!r}, not a firmware release: fix it by hand first")
-    if latest is not None and not is_newer(version, latest):
-        raise ReleaseError(f"{version} is not higher than the latest release {latest}")
+    newest_tag = releases.newest_firmware_tag()
+    newest = tag_version(newest_tag) if newest_tag else None
+    if newest is not None and not is_newer(version, newest):
+        raise ReleaseError(f"{version} is not higher than the newest firmware release {newest}")
 
+    if not preview:
+        effect = "becomes the newest firmware"
+    elif newest is not None:
+        effect = f"a pre-release: exporters keep offering {newest}"
+    else:
+        effect = "a pre-release: exporters offer nothing"
     summary = [
         f"repo       {releases.repo}",
-        f"latest     {latest or 'none'}",
+        f"newest     {newest or 'none'}",
         f"new        {version}, {manifest['size']} bytes, sha256 {manifest['sha256']}",
-        f"release    {tag}, " + ("a pre-release: latest stays at " + (latest or "none") if preview else "becomes latest"),
+        f"release    {tag}, {effect}",
         f"tag        {tag} is pushed to origin",
     ]
     env.say("\n".join(summary))
@@ -490,20 +510,19 @@ def publish(env, preview=False):
 
     git(env, "push", "origin", f"refs/tags/{tag}")
     releases.create(tag, [p.fw_bin, p.manifest], prerelease=preview)
-    read_back(env, version, data, manifest_raw, latest=not preview)
-    where = "as a pre-release" if preview else "as the latest release"
+    read_back(env, releases, version, data, manifest_raw, offered=not preview)
+    where = "as a pre-release" if preview else "as the newest firmware release"
     env.say(f"published {version} {where} of {releases.repo}; both files read back equal with no login")
 
 
-def read_back(env, version, data, manifest_raw, latest):
+def read_back(env, releases, version, data, manifest_raw, offered):
     """Download the release's files with no login, where the exporter does, and compare them with the local ones.
+    Then, if exporters are to offer it, check that GitHub's list has nothing older as the newest firmware.
 
     It runs once the release is live, so a failure says so: running publish again repeats only this check.
     """
     tag = release_tag_of(version)
-    reads = [(download_url(firmware_key(version)), data), (download_url(f"{tag}/{MANIFEST_NAME}"), manifest_raw)]
-    if latest:
-        reads.append((manifest_url(), manifest_raw))
+    reads = [(download_url(firmware_key(version)), data), (manifest_url(version), manifest_raw)]
     for url, local in reads:
         try:
             status, remote = env.anonymous_get(url)
@@ -519,6 +538,18 @@ def read_back(env, version, data, manifest_raw, latest):
                 f"{tag} is published, but {url} differs from the local file: the release has other files than "
                 "fw/build-release. Check the release on GitHub; to replace it, tag and build a higher version"
             )
+    if not offered:
+        return
+    try:
+        newest_tag = releases.newest_firmware_tag()
+    except ReleaseError as e:
+        raise ReleaseError(f"{tag} is published, but {e}. Run publish again to repeat only this check") from None
+    # A higher release already out is fine.
+    if newest_tag is None or is_newer(version, tag_version(newest_tag)):
+        raise ReleaseError(
+            f"{tag} is published, but the newest firmware release GitHub lists is {newest_tag or 'none'}: exporters "
+            f"do not offer {version}. Check the release on GitHub, then run publish again to repeat only this check"
+        )
 
 
 # ── Command line ───────────────────────────────────────────────────────────
@@ -530,7 +561,7 @@ def main(argv=None, env=None):
     b = sub.add_parser("build", help="build and sign fw/build-release/fw.bin and write stable.json")
     b.add_argument("--key", help=f"the release signing key (default: ${KEY_ENV})")
     pub = sub.add_parser("publish", help="create the GitHub Release fw-v<version> with fw.bin and stable.json")
-    pub.add_argument("--preview", action="store_true", help="a pre-release, which latest never points at")
+    pub.add_argument("--preview", action="store_true", help="a pre-release, which is never the newest firmware release")
     args = parser.parse_args(argv)
     env = env or Env()
     try:

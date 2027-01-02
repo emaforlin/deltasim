@@ -47,7 +47,6 @@ class FakeReleases:
         self.repo = rf.GITHUB_REPO
         self.private = False
         self.releases = {}  # tag -> {"isDraft", "isPrerelease", "files": {name: bytes}}
-        self.latest = None  # the tag latest points at
         self.created = []  # (tag, [file names], prerelease), in order
         self.mangle = None  # a file name whose stored bytes differ from what was sent
 
@@ -58,8 +57,8 @@ class FakeReleases:
         r = self.releases.get(tag)
         return None if r is None else {"tagName": tag, "isDraft": r["isDraft"], "isPrerelease": r["isPrerelease"]}
 
-    def latest_tag(self):
-        return self.latest
+    def newest_firmware_tag(self):
+        return rf.newest_firmware([(tag, r["isDraft"], r["isPrerelease"]) for tag, r in self.releases.items()])
 
     def create(self, tag, files, prerelease):
         stored = {}
@@ -67,28 +66,23 @@ class FakeReleases:
             data = Path(f).read_bytes()
             stored[Path(f).name] = data + b"x" if Path(f).name == self.mangle else data
         self.releases[tag] = {"isDraft": False, "isPrerelease": prerelease, "files": stored}
-        if not prerelease:
-            self.latest = tag
         self.created.append((tag, [Path(f).name for f in files], prerelease))
 
     def add(self, version, prerelease=False, draft=False):
-        tag = rf.release_tag_of(version)
-        self.releases[tag] = {"isDraft": draft, "isPrerelease": prerelease, "files": {"fw.bin": make_image(version)}}
-        if not prerelease and not draft:
-            self.latest = tag
+        files = {"fw.bin": make_image(version)}
+        self.add_tag(rf.release_tag_of(version), prerelease=prerelease, draft=draft, files=files)
+
+    def add_tag(self, tag, prerelease=False, draft=False, files=None):
+        """A release of any tag, another product's too."""
+        self.releases[tag] = {"isDraft": draft, "isPrerelease": prerelease, "files": files or {}}
 
     def anonymous_get(self, url):
         if self.private:
             return 404, b""
         base = rf.RELEASES_URL
-        if url.startswith(base + "latest/download/"):
-            if self.latest is None:
-                return 404, b""
-            tag, name = self.latest, url[len(base + "latest/download/") :]
-        elif url.startswith(base + "download/"):
-            tag, name = url[len(base + "download/") :].split("/", 1)
-        else:
+        if not url.startswith(base + "download/"):
             return 404, b""
+        tag, name = url[len(base + "download/") :].split("/", 1)
         files = self.releases.get(tag, {}).get("files", {})
         return (200, files[name]) if name in files else (404, b"")
 
@@ -220,6 +214,20 @@ class VersionTests(unittest.TestCase):
         self.assertFalse(rf.is_newer("0.9.9", "1.0.0"))
 
 
+    def test_newest_firmware_is_the_highest_published_version(self):
+        def rows(*tags):
+            return [(tag, False, False) for tag in tags]
+
+        self.assertEqual(rf.newest_firmware(rows("fw-v0.9.0", "fw-v0.10.0", "fw-v0.2.0")), "fw-v0.10.0")
+        self.assertEqual(rf.newest_firmware(rows("companion-v9.0.0", "fw-v1.4.0")), "fw-v1.4.0")
+        malformed = ("fw-v9", "fw-v9.0", "fw-v09.0.0", "fw-v9.0.0-rc.1", "fw-v9.0.0+x", "v9.0.0", "FW-v9.0.0", "")
+        self.assertEqual(rf.newest_firmware(rows(*malformed, "fw-v1.4.0")), "fw-v1.4.0")
+        unpublished = [("fw-v3.0.0", True, False), ("fw-v2.0.0", False, True)]
+        self.assertEqual(rf.newest_firmware(unpublished + rows("fw-v1.4.0")), "fw-v1.4.0")
+        self.assertIsNone(rf.newest_firmware(unpublished + rows("companion-v1.0.0")))
+        self.assertIsNone(rf.newest_firmware([]))
+
+
 # ── The manifest ───────────────────────────────────────────────────────────
 
 
@@ -242,7 +250,9 @@ class ManifestTests(unittest.TestCase):
     def test_urls_are_the_exporters(self):
         # telemetry_exporter/app/update/firmware_manifest.h: kDefaultUpdateBaseUrl, ManifestUrl(), FirmwareUrl().
         self.assertEqual(rf.RELEASES_URL, "https://github.com/emaforlin/deltasim/releases/")
-        self.assertEqual(rf.manifest_url(), "https://github.com/emaforlin/deltasim/releases/latest/download/stable.json")
+        self.assertEqual(
+            rf.manifest_url("1.4.0"), "https://github.com/emaforlin/deltasim/releases/download/fw-v1.4.0/stable.json"
+        )
         self.assertEqual(
             rf.download_url(rf.firmware_key("1.4.0")),
             "https://github.com/emaforlin/deltasim/releases/download/fw-v1.4.0/fw.bin",
@@ -383,7 +393,7 @@ class PublishTests(RepoTestCase):
         files = self.gh.releases["fw-v1.4.0"]["files"]
         self.assertEqual(files["fw.bin"], self.p.fw_bin.read_bytes())
         self.assertEqual(files["stable.json"], self.p.manifest.read_bytes())
-        self.assertEqual(self.gh.latest, "fw-v1.4.0")
+        self.assertEqual(self.gh.newest_firmware_tag(), "fw-v1.4.0")
 
     def test_the_manifest_names_the_releases_own_fw_bin(self):
         self.publish()
@@ -410,20 +420,19 @@ class PublishTests(RepoTestCase):
             [
                 rf.RELEASES_URL + "download/fw-v1.4.0/fw.bin",
                 rf.RELEASES_URL + "download/fw-v1.4.0/stable.json",
-                rf.RELEASES_URL + "latest/download/stable.json",
             ],
         )
 
     def test_first_release_has_nothing_published(self):
         self.publish()
-        self.assertIn("latest     none", self.env.shown)
+        self.assertIn("newest     none", self.env.shown)
 
     def test_shows_both_versions_before_asking(self):
         self.gh.add("1.3.2")
         self.publish()
-        self.assertIn("latest     1.3.2", self.env.shown)
+        self.assertIn("newest     1.3.2", self.env.shown)
         self.assertIn("new        1.4.0", self.env.shown)
-        self.assertIn("becomes latest", self.env.shown)
+        self.assertIn("becomes the newest firmware", self.env.shown)
 
     def test_publishes_nothing_without_a_typed_yes(self):
         for answer in ("", "y", "YES", "no", "yes please"):
@@ -463,15 +472,15 @@ class PublishTests(RepoTestCase):
         self.publish()
         self.assertNothingPublished()
         self.assertFalse(self.env.asked)
-        self.assertEqual(len(self.env.gets), 3)
+        self.assertEqual(len(self.env.gets), 2)
         self.assertIn("nothing is published", "\n".join(self.env.output))
 
-    def test_publishing_again_skips_latest_once_a_higher_release_is_out(self):
+    def test_publishing_again_succeeds_once_a_higher_release_is_out(self):
         self.publish()
         self.gh.add("1.5.0")
-        self.env.gets.clear()
+        self.env.output.clear()
         self.publish()
-        self.assertNotIn(rf.manifest_url(), self.env.gets)
+        self.assertIn("both files read back equal", "\n".join(self.env.output))
 
     def test_publishing_again_refuses_a_release_with_other_files(self):
         self.gh.add("1.4.0")
@@ -479,10 +488,10 @@ class PublishTests(RepoTestCase):
         self.assertRefused(self.publish, "fw-v1.4.0 is published, but", "other files", "higher version")
         self.assertNothingPublished()
 
-    def test_refuses_a_version_not_higher_than_the_latest_release(self):
-        for latest in ("1.4.1", "1.10.0", "2.0.0"):
-            self.gh.add(latest)
-            self.assertRefused(self.publish, f"not higher than the latest release {latest}")
+    def test_refuses_a_version_not_higher_than_the_newest_firmware_release(self):
+        for newest in ("1.4.1", "1.10.0", "2.0.0"):
+            self.gh.add(newest)
+            self.assertRefused(self.publish, f"not higher than the newest firmware release {newest}")
             self.assertFalse(self.env.asked)
             self.assertNothingPublished()
 
@@ -490,12 +499,44 @@ class PublishTests(RepoTestCase):
         self.gh.add("1.3.2")
         self.gh.add("1.5.0", prerelease=True)
         self.publish()
-        self.assertEqual(self.gh.latest, "fw-v1.4.0")
+        self.assertEqual(self.gh.newest_firmware_tag(), "fw-v1.4.0")
 
-    def test_refuses_a_latest_release_that_is_not_firmware(self):
-        self.gh.latest = "companion-v0.1.0"
-        self.assertRefused(self.publish, "not a firmware release")
-        self.assertNothingPublished()
+    def test_a_companion_release_does_not_block_a_firmware_release(self):
+        self.gh.add("1.3.2")
+        self.gh.add_tag("companion-v2.0.0")
+        self.publish()
+        self.assertIn("newest     1.3.2", self.env.shown)
+        self.assertEqual(self.gh.created, [("fw-v1.4.0", ["fw.bin", "stable.json"], False)])
+
+    def test_fails_when_the_list_does_not_show_the_new_release(self):
+        self.gh.add("1.3.2")
+        for listed in ("fw-v1.3.2", None):
+            self.gh.releases.pop("fw-v1.4.0", None)
+            self.gh.newest_firmware_tag = lambda: listed
+            self.assertRefused(
+                self.publish, "fw-v1.4.0 is published, but", f"GitHub lists is {listed or 'none'}", "publish again"
+            )
+
+    def test_fails_when_the_releases_cannot_be_listed_after_the_release_is_created(self):
+        listing = self.gh.newest_firmware_tag
+
+        def fail_once_created():
+            if self.gh.created:
+                raise rf.ReleaseError("cannot list the releases of emaforlin/deltasim: HTTP 502")
+            return listing()
+
+        self.gh.newest_firmware_tag = fail_once_created
+        self.assertRefused(self.publish, "fw-v1.4.0 is published, but", "cannot list", "publish again")
+
+    def test_a_previews_read_back_does_not_list_the_releases(self):
+        listing = self.gh.newest_firmware_tag
+
+        def only_before_creating():
+            self.assertEqual(self.gh.created, [])
+            return listing()
+
+        self.gh.newest_firmware_tag = only_before_creating
+        self.publish(preview=True)
 
     def test_refuses_a_fw_bin_that_does_not_match_stable_json(self):
         data = bytearray(self.p.fw_bin.read_bytes())
@@ -544,7 +585,6 @@ class PublishTests(RepoTestCase):
     def test_fails_when_a_file_reads_back_different(self):
         for name in ("fw.bin", "stable.json"):
             self.gh.releases.clear()
-            self.gh.latest = None
             self.gh.mangle = name
             self.assertRefused(self.publish, "fw-v1.4.0 is published, but", f"fw-v1.4.0/{name}", "differs from the local file")
 
@@ -563,7 +603,7 @@ class PublishTests(RepoTestCase):
 
         self.gh.anonymous_get = cut
         self.assertRefused(self.publish, "fw-v1.4.0 is published, but", "IncompleteRead", "publish again")
-        self.assertEqual(self.gh.latest, "fw-v1.4.0")
+        self.assertEqual(self.gh.newest_firmware_tag(), "fw-v1.4.0")
         # The second run publishes nothing and only reads back.
         self.gh.anonymous_get = get
         self.gh.created.clear()
@@ -571,15 +611,18 @@ class PublishTests(RepoTestCase):
         self.publish()
         self.assertNothingPublished()
 
-    def test_preview_is_a_pre_release_that_latest_never_points_at(self):
+    def test_preview_is_a_pre_release_that_is_never_the_newest_firmware(self):
         self.gh.add("1.3.2")
         self.publish(preview=True)
         self.assertEqual(self.gh.created, [("fw-v1.4.0", ["fw.bin", "stable.json"], True)])
-        self.assertEqual(self.gh.latest, "fw-v1.3.2")
-        self.assertIn("a pre-release: latest stays at 1.3.2", self.env.shown)
-        self.assertNotIn(rf.manifest_url(), self.env.gets)
+        self.assertEqual(self.gh.newest_firmware_tag(), "fw-v1.3.2")
+        self.assertIn("a pre-release: exporters keep offering 1.3.2", self.env.shown)
         # A pre-release needs its tag on GitHub too.
         self.assertEqual(self.env.ran("git", "push"), [["git", "push", "origin", "refs/tags/fw-v1.4.0"]])
+
+    def test_a_first_preview_leaves_exporters_with_nothing(self):
+        self.publish(preview=True)
+        self.assertIn("a pre-release: exporters offer nothing", self.env.shown)
 
     def test_main_exits_1_on_a_refusal(self):
         self.env.answer = "no"
@@ -710,12 +753,25 @@ class GitHubReleasesTests(unittest.TestCase):
         with self.assertRaises(rf.ReleaseError):
             self.releases(1, stderr="HTTP 401: Bad credentials").release("fw-v1.4.0")
 
-    def test_latest_tag(self):
-        self.assertEqual(self.releases(stdout="fw-v1.3.2\n").latest_tag(), "fw-v1.3.2")
-        self.assertEqual(self.calls[0][:3], ["gh", "api", "repos/emaforlin/deltasim/releases/latest"])
-        self.assertIsNone(self.releases(1, stderr="gh: Not Found (HTTP 404)").latest_tag())
+    def test_newest_firmware_tag(self):
+        rows = [
+            "companion-v9.0.0\tfalse\tfalse",
+            "fw-v2.0.0\ttrue\tfalse",
+            "fw-v1.5.0\tfalse\ttrue",
+            "fw-v1.3.2\tfalse\tfalse",
+        ]
+        self.assertEqual(self.releases(stdout="\n".join(rows) + "\n").newest_firmware_tag(), "fw-v1.3.2")
+        command = [
+            "gh", "api", "--paginate", "repos/emaforlin/deltasim/releases?per_page=100",
+            "--jq", ".[] | [.tag_name, .draft, .prerelease] | @tsv",
+        ]
+        self.assertEqual(self.calls, [command])
+        self.assertIsNone(self.releases(stdout="").newest_firmware_tag())
         with self.assertRaises(rf.ReleaseError):
-            self.releases(1, stderr="HTTP 401: Bad credentials").latest_tag()
+            self.releases(stdout="fw-v1.3.2\n").newest_firmware_tag()
+        with self.assertRaises(rf.ReleaseError) as cm:
+            self.releases(1, stderr="HTTP 401: Bad credentials").newest_firmware_tag()
+        self.assertIn("401", str(cm.exception))
 
     def test_no_aws(self):
         text = (rf.REPO / "tools" / "release_fw.py").read_text()
