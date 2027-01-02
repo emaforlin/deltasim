@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+/* The skin editor's color tokens -> utilities (bg-base, bg-panel, border-line,
+   text-ink, text-muted, text-accent, ...). */
+@theme {
+  --color-base: #0e1116;
+  --color-panel: #171b22;
+  --color-panel-2: #1c212a;
+  --color-control: #202633;
+  --color-control-hover: #2a3243;
+  --color-line: #273040;
+  --color-ink: #e6e9ef;
+  --color-muted: #8a93a6;
+  --color-accent: #3b82f6;
+  --color-selection: #abf63b;
+  --color-danger: #ef4444;
+  --color-danger-ink: #fca5a5;
+  --color-ok: #22c55e;
+  --color-warn: #f59e0b;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    color-scheme: dark;
+    background-color: var(--color-base);
+    color: var(--color-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line) transparent;
+  }
+}
