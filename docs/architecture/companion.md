@@ -58,7 +58,7 @@ A window listens first and then asks for a snapshot: the last event of each kind
 
 | Decision | Why, and what was not done |
 |---|---|
-| The port is chosen by hand | Finding the dash by itself is #229. An empty port means "send nothing" today, so the list says "Choose a port", not "Automatic". |
+| The port is chosen by hand | The exporter can find the dash by itself (port `"auto"`, #229), but the app's list does not offer it yet. An empty port still means "send nothing", so the list says "Choose a port". |
 | No Windows job object that kills the child with the app | It would cut a firmware transfer if the app crashed. The closed stdin ends the exporter anyway. |
 | The views call a few named commands | One that passed any JSON on would let the page send a firmware file or any console line. |
 | The port, the game and the recording are locked while streaming | They apply at the next `start`, so a change would seem to do nothing. |

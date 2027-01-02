@@ -66,6 +66,9 @@ export function dashStatus({ session, settings }: AppState): Status {
   if (session.serial === "off") {
     return { tone: "warn", bar: "No dash port chosen", card: "No port chosen" };
   }
+  if (session.serial === "searching") {
+    return { tone: "warn", bar: "Looking for the dash…", card: "Looking for it…" };
+  }
   if (session.serial === "lost") {
     return { tone: "danger", bar: "Dash connection lost", card: "Connection lost" };
   }

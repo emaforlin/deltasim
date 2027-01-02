@@ -314,9 +314,10 @@ std::string StateLine(const SessionStatus& status) {
     const JsonPtr json = Event("state");
     cJSON_AddBoolToObject(json.get(), "running", status.running);
     AddString(json.get(), "serial",
-              status.serial == SerialState::kOpen   ? "open"
-              : status.serial == SerialState::kLost ? "lost"
-                                                    : "off");
+              status.serial == SerialState::kOpen        ? "open"
+              : status.serial == SerialState::kLost      ? "lost"
+              : status.serial == SerialState::kSearching ? "searching"
+                                                         : "off");
     std::string_view port = status.port;
     if (port.starts_with("\\\\.\\")) port.remove_prefix(4);
     AddStringOrNull(json.get(), "port", port);
