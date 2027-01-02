@@ -49,7 +49,7 @@ answer, in order:
 
 | `cmd` | Members | Does | Errors besides `quitting` |
 |---|---|---|---|
-| `start` | | Starts the session with the saved settings; restarts it if it runs. `record_path` is used only with `record_enabled`. | `busy`, `bad_settings` (recording on, no file), `start_failed` (the last error the session logged) |
+| `start` | | Starts the session with the saved settings; restarts it if it runs. `record_path` is used only with `record_enabled`. With the port `"auto"`, a missing dash is not a `start_failed`: the session looks for it. | `busy`, `bad_settings` (recording on, no file), `start_failed` (the last error the session logged) |
 | `stop` | | Stops the session. Fine when stopped. | `busy` |
 | `send` | `line` (string) | One console line, `update-fw <file>` included. A skin sent this way joins `recent_skins`, is saved and gives a `settings` event. | `bad_line` (also for an empty line and `help`), `not_running`, `busy`, `no_file` |
 | `get_settings` | | Reply has `"settings"`: the document of `exporter.json`. | |
@@ -79,7 +79,7 @@ queued or being sent.
 | `event` | When | Members |
 |---|---|---|
 | `hello` | first line, once | `protocol` (1, this message set), `dash_protocol` (`"1.1"`) |
-| `state` | after `hello` and on every change | `running`, `serial` (`off`, `open`, `lost`), `port` (`"COM5"` or null), `game` (the provider's name or null), `live`, `recording`, `dash` |
+| `state` | after `hello` and on every change | `running`, `serial` (`off`, `searching`, `open`, `lost`), `port` (`"COM5"` or null), `game` (the provider's name or null), `live`, `recording`, `dash` |
 | `telemetry` | at most every 100 ms, only while new frames arrive | `fps`, `track`, `car`, `car_id`, `gear` (-1 reverse, 0 neutral), `rpm`, `speed` (km/h), `fuel` (l), `lap`, `total_laps`, `position`, `total_cars`, `lap_time_ms`, `last_lap_time_ms`, `best_lap_time_ms`, `water_temp` |
 | `log` | each line the GUI's log would show | `level` (`info`, `error`), `text` |
 | `settings` | the exporter changed them itself (a skin sent) | `settings` |
@@ -88,6 +88,8 @@ queued or being sent.
 | `progress` | while sending, when it moves | `acked`, `total` |
 | `result` | see below | `outcome`, `version`, `message`, `may_be_installed` |
 
+- With the port `"auto"`, `serial` is `searching` while no dash is held, the first time
+  and after a loss, with `port` and `dash` null; it is never `lost`.
 - `dash` is null while there is no answer yet, `{"fw":"0.1.0","protocol":"1.1"}` when
   known, and `{"fw":null,"protocol":null}` for a dash that never answered (pre-1.0).
 - A telemetry value the game does not have is null: a non-finite float, a time <= 0 or

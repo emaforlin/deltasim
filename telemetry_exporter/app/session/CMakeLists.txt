@@ -24,6 +24,8 @@ target_link_libraries(session
     serial
     recorder
     firmware_xfer
+    dash_finder
+    platform
 )
 
 # std::jthread / std::stop_token.

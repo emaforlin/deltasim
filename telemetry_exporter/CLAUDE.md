@@ -21,7 +21,7 @@ make build-exporter
 cmake -S telemetry_exporter -B build/exporter-standalone
 ```
 
-> The CLI and GUI use Windows shared memory and device APIs (`OpenFileMappingW`, `MapViewOfFile`, winmm, setupapi) and only build on Windows (`EXPORTER_BUILD_APPS`, on by default there). The portable libraries (`common`, `game_provider`, `recorder`, `telemetry_packer`, `console`, `input_names`, `config`, `log_buffer`, `dash_stream_reader`, `dash_info`, `firmware_xfer`, `updater`, `ipc`) configure on any host; the host tests link them. `iracing_provider` and `acc_provider` need `<windows.h>`, so `iracing_provider_add_library()` and `acc_provider_add_library()` let tests/ build a copy of each against its stub.
+> The CLI and GUI use Windows shared memory and device APIs (`OpenFileMappingW`, `MapViewOfFile`, winmm, setupapi) and only build on Windows (`EXPORTER_BUILD_APPS`, on by default there). The portable libraries (`common`, `game_provider`, `recorder`, `telemetry_packer`, `console`, `input_names`, `config`, `log_buffer`, `dash_stream_reader`, `dash_info`, `dash_finder`, `firmware_xfer`, `updater`, `ipc`) configure on any host; the host tests link them. `iracing_provider` and `acc_provider` need `<windows.h>`, so `iracing_provider_add_library()` and `acc_provider_add_library()` let tests/ build a copy of each against its stub.
 
 ## Shared Protocol
 
@@ -61,7 +61,8 @@ telemetry_exporter/
     session/        ExporterSession, SessionRunner   (Windows)
     config/         SavedConfig (the GUI's settings file)
     console/        the stdin command parser
-    dash/           dash_info: DEVICE_INFO, the "dash: fw ..." status, update-fw's verdict
+    dash/           dash_info: DEVICE_INFO, the "dash: fw ..." status, update-fw's verdict;
+                    dash_finder: which port the dash is on (port "auto", #229)
     input/          input_names (portable) + input_bindings (Windows)
     platform/       COM port / joystick enumeration, http_client_win  (Windows)
     update/         the firmware offer: manifest, policy, download checks, FirmwareUpdater (#128)
@@ -98,6 +99,7 @@ it, so the CLI and the GUI (#56) stay the same program.
 ### Key abstractions
 
 - **`ExporterSession`** (`app/session/exporter_session.h`) — one run: picks the provider, opens the recorder and serial port, builds the screen bindings, and on each `Tick()` polls the bindings and runs `TelemetryPump::Tick()`. `Send()` is the one path every dash command takes (3× with one seq). `UpdateFirmware()` is the one that isn't: a transfer, during which `Tick()` drives a `FirmwareSender` instead of everything else. Not thread-safe. Status lines go through a `LogSink` (`common/log_sink.h`); the CLI's prints them.
+- **`DashFinder`** (`app/dash/dash_finder.h`) — the search behind port `auto` (#229). Portable: the ports (`DashProbePorts`, at most one open) and the time are injected, one `Tick()` at a time. The session's ports are `SerialProbePorts` (`exporter_session.cpp`).
 - **`FirmwareSender`** (`io/xfer/firmware_sender.h`) — the host side of the XFER bulk transfer (#125), the C++ twin of `tools/xfer_send.py`. Portable: it talks to an `XferLink` (write, read, set the baud) and reads time from an injected clock, one `Tick()` at a time. `progress()` is bytes acknowledged of the total; `result()` a `FirmwareUpdateResult` with a code and a one-line reason. `CheckFirmwareImage()` (`io/xfer/firmware_image.h`) runs first: `0xE9`, the ESP32-S3 chip id, `esp_app_desc_t` and the 4 MB slot, each with its own message; then `CheckFirmwareLayout()`: the image's partition layout must be the dash's, which `Start()` takes from DEVICE_INFO (#157). Protocol and timings: `docs/architecture/firmware-update.md`.
 - **`FirmwareUpdater`** (`app/update/firmware_updater.h`) — the GUI's firmware offer (#128): once, reads GitHub's release list and then the `stable.json` of the highest published `fw-v*` release (`firmware_releases.h`, #227), downloads on request and verifies size, sha256, image version and the release signature (`firmware_signature.h`, #224: Mbed TLS, with `fw/release_key.pub.pem` compiled in), on a thread of its own. Portable: the `HttpClient` is injected, and WinHTTP's is in `app/platform/http_client_win.cpp`. `DecideFirmwareAction()` (`firmware_policy.h`) picks what the Dash panel says. Tested in `tests/exporter/test_firmware_policy.cpp`, `test_firmware_releases.cpp`, `test_firmware_manifest.cpp`, `test_firmware_download.cpp` and `test_firmware_signature.cpp`.
 - **`SessionRunner`** (`app/session/session_runner.h`) — runs an `ExporterSession` on a worker thread every 16 ms, with a locked command queue and a `SessionStatus` snapshot, for the GUI and `--ipc`. `CancelFirmwareUpdate()` ends a running transfer on its next tick.
@@ -114,7 +116,7 @@ it, so the CLI and the GUI (#56) stay the same program.
 ## Usage
 
 ```
-telemetry_exporter [--port <COMn>] [--game acc|iracing] [--record <path.trec>] [--dump-vars]
+telemetry_exporter [--port <COMn>|auto] [--game acc|iracing] [--record <path.trec>] [--dump-vars]
 ```
 
 `--port` names the COM port the dashboard is on (`--port COM5`); the session
@@ -129,6 +131,20 @@ away later (a failed or short write closes it) is `SerialState::kLost`:
 `Tick()` calls `Serial::reopen()` about once a second, and `Send()` records
 commands but doesn't send them meanwhile. Writes time out after 500 ms so a
 stuck port can't freeze the tick.
+
+`--port auto` (`kAutoPort`, also `"port": "auto"` in `exporter.json`) finds the
+dash (#229). `DashFinder` goes over the COM ports present, one at a time: open
+(through `Serial`), `GET_INFO` 3 times with one seq, and `kDashProbeWindow` (1 s)
+for a `DEVICE_INFO`. The port that answers stays open and the session takes it
+over; the port where the dash was last found is asked first. A port that won't
+open or refuses the write is skipped at once, and Bluetooth serial ports are never
+opened (opening one can block for seconds). Only `GET_INFO` is written to a port
+before it answers, and the probes are not recorded. A round without an answer is
+followed by the next `kDashProbeEvery` (1 s) later, for as long as the session
+runs: `Start()` does not fail for lack of a dash, and a lost port starts a new
+search in place of a reopen. Meanwhile the status is `SerialState::kSearching`,
+`Send()` only records and `update-fw` is refused. Tested in
+`tests/exporter/test_dash_finder.cpp`.
 
 The port is read too (#122). Every open and reopen sends `GET_INFO` through
 `Send()` (so it is recorded like any command) and the dash answers with

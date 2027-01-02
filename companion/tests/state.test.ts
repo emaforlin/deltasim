@@ -79,6 +79,7 @@ describe("status", () => {
     expect(bar(dashStatus, state())).toBe("Dash connected · fw 0.1.0");
     expect(bar(dashStatus, state({ dash: { fw: null, protocol: null } }))).toBe("Dash connected · fw unknown");
     expect(bar(dashStatus, state({ serial: "lost", dash: null }))).toBe("Dash connection lost");
+    expect(bar(dashStatus, state({ serial: "searching", port: null, dash: null }))).toBe("Looking for the dash…");
   });
 
   it("tells the game's state", () => {

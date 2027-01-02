@@ -9,8 +9,10 @@
 
 #include "acc_provider.h"
 #include "app/config/car_skin_map.h"
+#include "app/dash/dash_finder.h"
 #include "app/input/input_bindings.h"
 #include "app/input/input_names.h"
+#include "app/platform/devices.h"
 #include "io/packer/telemetry_packer.h"
 #include "io/recorder/recorder.h"
 #include "io/serial/serial.h"
@@ -93,6 +95,25 @@ std::string ToUpper(std::string text) {
 
 }  // namespace
 
+/* DashFinder's view of the COM ports: one Serial at a time. */
+class SerialProbePorts final : public DashProbePorts {
+ public:
+    std::vector<ComPortInfo> List() override { return ListComPorts(); }
+    bool Open(const std::string& port) override {
+        m_serial = std::make_unique<Serial>(NormalizePortName(port).c_str(), kSerialBaud);
+        return m_serial->isOpen();
+    }
+    bool Write(const uint8_t* data, size_t len) override { return m_serial && m_serial->write(data, len); }
+    size_t Read(uint8_t* buffer, size_t capacity) override { return m_serial ? m_serial->read(buffer, capacity) : 0; }
+    bool IsOpen() const override { return m_serial && m_serial->isOpen(); }
+    void Close() override { m_serial.reset(); }
+    /** The port DashFinder left open. */
+    std::unique_ptr<Serial> Take() { return std::move(m_serial); }
+
+ private:
+    std::unique_ptr<Serial> m_serial;
+};
+
 ExporterSession::ExporterSession(LogSink log) : m_log(std::move(log)) {}
 
 ExporterSession::~ExporterSession() { Stop(); }
@@ -160,7 +181,12 @@ bool ExporterSession::Start(const ExporterConfig& config) {
      * that won't open at start fails the start: that is a wrong name or a dash
      * that isn't plugged in, and waiting would look like a silent success.
      * Once running, a port that goes away is reopened (CheckSerial()). */
-    if (!config.port.empty()) {
+    if (config.port == kAutoPort) {
+        m_probe_ports = std::make_unique<SerialProbePorts>();
+        m_finder = std::make_unique<DashFinder>(*m_probe_ports, [this] { return m_command_seq++; }, m_log);
+        m_finder->Start(SteadyNow());
+        Log("Looking for the dash on the serial ports.");
+    } else if (!config.port.empty()) {
         const std::string port = NormalizePortName(config.port);
         m_serial = std::make_unique<Serial>(port.c_str(), kSerialBaud);
         if (!m_serial->isOpen()) {
@@ -215,6 +241,8 @@ void ExporterSession::Stop() {
 
     // TelemetryPump holds raw pointers to the others, so it goes first.
     m_telemetry.reset();
+    m_finder.reset();
+    m_probe_ports.reset();  // closes a port being asked
     m_car_skins.reset();
     m_input.reset();
     m_serial.reset();
@@ -275,7 +303,7 @@ void ExporterSession::Send(const PendingCommand& command, const std::string& sou
         return;
     }
 
-    if (!m_serial && !m_recorder) {
+    if (!m_serial && !m_recorder && !m_finder) {
         Log(source + ": " + DescribeCommand(command) + ", but there is no --port to send it to.");
         return;
     }
@@ -293,7 +321,10 @@ void ExporterSession::Send(const PendingCommand& command, const std::string& sou
     }
 
     const std::string what = DescribeCommand(command) + " (seq " + std::to_string(seq) + ")";
-    if (m_serial && m_serial_lost) {
+    if (Searching()) {
+        LogError(source + ": " + what + " not sent: no dash has been found yet" +
+                 (m_recorder ? "; recorded only." : "."));
+    } else if (m_serial && m_serial_lost) {
         LogError(source + ": " + what + " not sent: " + m_port + " is lost" + (m_recorder ? "; recorded only." : "."));
     } else {
         Log(source + ": sent " + what);
@@ -305,11 +336,45 @@ void ExporterSession::CheckSerial() {
         return;
     }
     m_serial_lost = true;
+    if (m_finder) {
+        /* m_serial stays, closed: this runs inside Send() and PollDash(). AdoptDash() replaces it. */
+        m_finder->Start(SteadyNow());
+        LogError("Lost serial port " + m_port + "; looking for the dash again.");
+        return;
+    }
     m_ticks_until_reopen = kSerialReopenTicks;
     LogError("Lost serial port " + m_port + "; retrying every second.");
 }
 
+bool ExporterSession::Searching() const { return m_finder && m_finder->Searching(); }
+
+void ExporterSession::AdoptDash(const FoundDash& found) {
+    std::unique_ptr<Serial> serial = m_probe_ports->Take();
+    m_telemetry->SetSerial(serial.get());  // before the lost Serial it may point to is destroyed
+    m_serial = std::move(serial);
+    m_serial_lost = false;
+    m_port = NormalizePortName(found.port);
+    Log("Dash found on " + m_port + "; sending telemetry to it at " + std::to_string(kSerialBaud) + " baud.");
+    m_car_skins->Reset();  // as RetrySerial(): the dash may have rebooted, or be another one
+    m_dash_reader.Reset();
+    m_dash_info.OnPortOpened();
+    TakeDeviceInfo(found.info);  // it has answered already: no second GET_INFO
+}
+
+void ExporterSession::TakeDeviceInfo(const DashDeviceInfo& info) {
+    if (const auto message = m_dash_info.OnDeviceInfo(info)) {
+        Log(*message);
+    }
+    if (const auto report = m_install.OnDeviceInfo(info)) {
+        ReportInstall(*report);
+    }
+}
+
 void ExporterSession::RetrySerial() {
+    if (m_finder) {
+        if (const auto found = m_finder->Tick(SteadyNow())) AdoptDash(*found);  // nothing while not searching
+        return;
+    }
     if (!m_serial_lost || --m_ticks_until_reopen > 0) {
         return;
     }
@@ -357,12 +422,7 @@ void ExporterSession::PollDash() {
                 LogError("dash: DEVICE_INFO too short (" + std::to_string(frame.payload.size()) + " bytes), ignored.");
                 continue;
             }
-            if (const auto message = m_dash_info.OnDeviceInfo(*info)) {
-                Log(*message);
-            }
-            if (const auto report = m_install.OnDeviceInfo(*info)) {
-                ReportInstall(*report);
-            }
+            TakeDeviceInfo(*info);
         }
     }
     CheckSerial();  // a failed read closes the port, like a failed write
@@ -395,6 +455,9 @@ bool ExporterSession::CanStartFirmwareUpdate() {
     }
     if (m_firmware) {
         return RefuseFirmwareUpdate("an update is already running.");
+    }
+    if (Searching()) {
+        return RefuseFirmwareUpdate("no dash has been found yet; try again once it is.");
     }
     if (!m_serial) {
         return RefuseFirmwareUpdate("there is no dash to update: start the exporter with --port.");
@@ -596,11 +659,15 @@ SessionStatus ExporterSession::Status() const {
      * than the sim produced it doesn't make the status flicker. */
     status.telemetry_live = m_frames > 0 && !m_reported_disconnect;
     status.frames = m_frames;
-    status.serial = !m_serial ? SerialState::kOff : m_serial_lost ? SerialState::kLost : SerialState::kOpen;
-    status.port = m_port;
     status.recording = m_recorder != nullptr;
-    status.dash = m_dash_info.Status();
-    status.dash_info = m_dash_info.Info();
+    if (Searching()) {
+        status.serial = SerialState::kSearching;  // and no port, nothing known of a dash
+    } else {
+        status.serial = !m_serial ? SerialState::kOff : m_serial_lost ? SerialState::kLost : SerialState::kOpen;
+        status.port = m_port;
+        status.dash = m_dash_info.Status();
+        status.dash_info = m_dash_info.Info();
+    }
     if (m_firmware) {
         status.updating_firmware = true;
         const FirmwareUpdateProgress progress = m_firmware->progress();

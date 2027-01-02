@@ -18,7 +18,7 @@ export interface Port {
 
 export interface SessionState {
   running: boolean;
-  serial: "off" | "open" | "lost";
+  serial: "off" | "searching" | "open" | "lost";
   port: string | null;
   game: string | null;
   live: boolean;

@@ -215,6 +215,9 @@ void GuiApp::DrawStatusBar() {
         case SerialState::kLost:
             StatusItem(kOrange, DisplayPort(m_status.port) + " lost, retrying");
             break;
+        case SerialState::kSearching:
+            StatusItem(kYellow, "Looking for the dash");
+            break;
     }
 
     /* #122: what the dash answered to GET_INFO; empty while it is awaited. */
@@ -242,6 +245,7 @@ std::string GuiApp::PortLabel(const std::string& port) const {
     if (port.empty()) {
         return kNoPortLabel;
     }
+    if (port == kAutoPort) return "Automatic";
     for (const ComPortInfo& info : m_ports) {
         if (info.port == port) return info.description;
     }

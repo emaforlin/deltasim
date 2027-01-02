@@ -14,6 +14,10 @@ class TelemetryPump {
   // Runs a ciycle: poll -> normalize -> pack -> send
   bool Tick();
 
+  // For a session that finds the dash on another port. `serial` must outlive
+  // the pump or the next SetSerial().
+  void SetSerial(Serial* serial) { m_serial = serial; }
+
   // gets the latest normalized telemetry
   const NormalizedTelemetry Latest() const;
 

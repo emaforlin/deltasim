@@ -25,8 +25,11 @@ struct ScreenBindings {
     int joystick = -1;                     // winmm id 0..15; -1: the first one connected
 };
 
+/** ExporterConfig::port: look for the dash on the serial ports (#229). */
+inline constexpr const char* kAutoPort = "auto";
+
 struct ExporterConfig {
-    std::string port;         // as the user names it, e.g. "COM5"; empty: send nothing
+    std::string port;         // as the user names it, e.g. "COM5"; kAutoPort: find the dash; empty: send nothing
     GameChoice game = GameChoice::kAuto;
     std::string record_path;  // empty: don't record
     ScreenBindings bindings;

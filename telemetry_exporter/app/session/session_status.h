@@ -19,6 +19,7 @@ enum class SerialState {
     kOff,   // no port configured
     kOpen,  // streaming to it
     kLost,  // it went away mid-session (unplugged, dash rebooted); reopened about once a second
+    kSearching,  // port "auto": no dash found yet, or it was lost; looking for it
 };
 
 /** How the last firmware update went. A counter rather than a queue: readers compare `number`. */
@@ -38,10 +39,10 @@ struct SessionStatus {
     bool telemetry_live = false;  // frames arriving; false until the first, and after ~1 s without one
     uint64_t frames = 0;          // frames read from the sim since Start()
     SerialState serial = SerialState::kOff;
-    std::string port;  // device path while open, e.g. \\.\COM3
+    std::string port;  // device path while open, e.g. \\.\COM3; empty while searching
     bool recording = false;
     /* "dash: fw <version>, protocol <major>.<minor>" or kDashUnknownText; empty
-     * without a port and while the answer to GET_INFO is awaited (#122). */
+     * without a port, while searching and while the answer to GET_INFO is awaited (#122). */
     std::string dash;
     std::optional<DashDeviceInfo> dash_info;  // DashInfoTracker::Info(): the last DEVICE_INFO since the port opened
     bool updating_firmware = false;           // a transfer runs (UpdatingFirmware())

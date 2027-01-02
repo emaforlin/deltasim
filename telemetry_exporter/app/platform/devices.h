@@ -22,6 +22,7 @@ constexpr int kMaxJoysticks = 16;
 struct ComPortInfo {
     std::string port;         // what --port and ExporterConfig::port take, e.g. "COM3"
     std::string description;  // Device Manager's name, e.g. "USB-SERIAL CH340 (COM3)"
+    bool bluetooth = false;  // a Bluetooth serial port: opening it can block for seconds
 };
 
 /** @brief The serial ports present now, in numeric order (COM3 before COM10). */

@@ -28,13 +28,16 @@
 #include "io/serial/dash_stream_reader.h"
 
 class CarSkinSwitcher;
+class DashFinder;
 class FirmwareSender;
 class IGameProvider;
 class InputBindings;
 class Recorder;
 class Serial;
+class SerialProbePorts;
 class TelemetryPump;
 class XferLink;
+struct FoundDash;
 
 /* One Tick() per this, matching the ~60 Hz the sims publish at. */
 constexpr auto kSessionTickInterval = std::chrono::milliseconds(16);
@@ -52,6 +55,8 @@ class ExporterSession {
      * A game that isn't running yet is not an error: Tick() keeps polling.
      * A recording that won't open is logged and skipped. A port that won't
      * open fails the start; one that goes away later is reopened by Tick().
+     * With kAutoPort there is no port to open yet: Tick() looks for the dash,
+     * and a missing one does not fail the start.
      *
      * @return false if the session could not start; the reason is logged.
      */
@@ -105,7 +110,8 @@ class ExporterSession {
     void CancelFirmwareUpdate();
 
     /**
-     * @brief Retry a lost port when it is due, read what the dash sent (its log
+     * @brief Retry a lost port when it is due (with kAutoPort, take one step of
+     *        the search), read what the dash sent (its log
      *        lines and DEVICE_INFO), poll the key/button bindings (sending what
      *        they trigger), then run one telemetry cycle: poll → pack → send.
      *        While UpdateFirmware() runs, only the transfer moves.
@@ -124,10 +130,16 @@ class ExporterSession {
     bool CanStartFirmwareUpdate();
     bool StartFirmwareTransfer(std::vector<uint8_t> image, const std::string& label);
 
-    /** A failed write closes the Serial; notice that once and start retrying. */
+    /** A failed write closes the Serial; notice that once and start retrying, or searching. */
     void CheckSerial();
-    /** Reopen a lost port every kSerialReopenTicks ticks. */
+    /** Reopen a lost port every kSerialReopenTicks ticks; with kAutoPort, one step of the search. */
     void RetrySerial();
+    /** Port "auto" with no dash held: before the first find, and after a loss. */
+    bool Searching() const;
+    /** Take over the port the dash answered on, still open, and stream to it. */
+    void AdoptDash(const FoundDash& found);
+    /** A DEVICE_INFO, from PollDash() or the search: the status line and update-fw's verdict. */
+    void TakeDeviceInfo(const DashDeviceInfo& info);
     /** The port just opened or reopened: ask the dash who it is (GET_INFO). */
     void AskDashInfo();
     /** Drain what the dash sent: log lines to the sink (LogLevel::kDash), DEVICE_INFO
@@ -149,6 +161,9 @@ class ExporterSession {
     std::unique_ptr<IGameProvider> m_game;
     std::unique_ptr<Recorder> m_recorder;
     std::unique_ptr<Serial> m_serial;
+    /* Port "auto" (#229); both null with any other port. */
+    std::unique_ptr<SerialProbePorts> m_probe_ports;
+    std::unique_ptr<DashFinder> m_finder;
     std::unique_ptr<TelemetryPump> m_telemetry;
     std::unique_ptr<InputBindings> m_input;
     std::string m_port;

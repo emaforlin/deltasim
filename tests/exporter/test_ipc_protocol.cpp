@@ -201,6 +201,16 @@ void test_the_state(void) {
 	status.dash_info.reset();
 	TEST_ASSERT_TRUE(StateLine(status).find(R"("serial":"lost")") != std::string::npos);
 	TEST_ASSERT_TRUE(StateLine(status).find(R"("dash":{"fw":null,"protocol":null})") != std::string::npos);
+
+	/* Port "auto" with no dash held (#229): no port, nothing known of a dash. */
+	status.serial = SerialState::kSearching;
+	status.port.clear();
+	status.dash.clear();
+	status.telemetry_live = false;
+	status.recording = false;
+	Is(R"({"event":"state","running":true,"serial":"searching","port":null,"game":"iRacing","live":false,)"
+	   R"("recording":false,"dash":null})",
+	   StateLine(status));
 }
 
 void test_the_telemetry(void) {

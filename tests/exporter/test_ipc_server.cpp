@@ -380,6 +380,13 @@ void test_settings(void) {
 	TEST_ASSERT_EQUAL_STRING("COM7", LoadConfigFile(rig.config_path).config.exporter.port.c_str());
 	TEST_ASSERT_EQUAL_size_t(0, rig.Calls("bindings"));
 
+	/* "auto" (#229) is a port like any other here: saved, and handed to the session. */
+	rig.Replies(R"({"cmd":"set_settings","settings":{"port":"auto"}})");
+	rig.Replies(R"({"cmd":"start"})");
+	TEST_ASSERT_EQUAL_STRING("auto", rig.backend.started.port.c_str());
+	rig.Replies(R"({"cmd":"stop"})");
+	rig.Replies(R"({"cmd":"set_settings","settings":{"port":"COM7"}})");
+
 	rig.Replies(R"({"cmd":"set_settings","settings":{"bindings":{"key_next":"F9"}}})");
 	TEST_ASSERT_EQUAL_size_t(1, rig.Calls("bindings F9"));
 

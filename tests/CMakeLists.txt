@@ -190,6 +190,7 @@ add_host_test(test_trec_format exporter/test_trec_format.cpp recorder)
 # frames, split apart on one serial stream.
 add_host_test(test_dash_stream_reader exporter/test_dash_stream_reader.cpp dash_stream_reader)
 add_host_test(test_dash_info          exporter/test_dash_info.cpp          dash_info)
+add_host_test(test_dash_finder        exporter/test_dash_finder.cpp        dash_finder)
 
 # telemetry_exporter: update-fw (#125). The image check, then the sender against an
 # in-memory dash that is the firmware's own code: its consumer and libs/fw_update.
