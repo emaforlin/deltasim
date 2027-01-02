@@ -32,7 +32,7 @@ Windows only the portable libraries configure, the ones the host tests link
 ## Usage
 
 ```bash
-telemetry_exporter [--port <COMn>] [--game acc|iracing] [--record <path.trec>] [--dump-vars]
+telemetry_exporter [--port <COMn>|auto] [--game acc|iracing] [--record <path.trec>] [--dump-vars]
                    [--key-next <key>] [--key-prev <key>]
                    [--button-next <n>] [--button-prev <n>] [--joystick <id>]
 ```
@@ -47,6 +47,12 @@ telemetry_exporter [--port <COMn>] [--game acc|iracing] [--record <path.trec>] [
   reboot takes the port with it — the exporter logs it, keeps running and
   reopens it about once a second; console commands typed meanwhile are
   recorded but not sent.
+- `--port auto` — the exporter finds the dash itself: it asks the serial ports
+  one by one who they are, logs which one answered, and looks again if the dash
+  is unplugged or moved to another USB socket. While the dash is missing, each of
+  the PC's other serial devices is opened and sent a `GET_INFO` once per round
+  (Bluetooth serial ports are left alone). A dash with firmware older than 1.0
+  does not answer: choose its port by hand.
 - `--game` — which simulator to read from. Omit it to autodetect whichever one is
   already running.
 - `--record` — capture every packet built to a file, replayable with
@@ -292,6 +298,10 @@ A field it can't use falls back to its default, and the rest of the file still
 loads. The command-line exporter does not read this file; its flags are its
 only input. [`--ipc`](#driving-it-from-another-program---ipc) reads and writes it
 too.
+
+`"port": "auto"` looks for the dash, as `--port auto` does. The GUI shows it as
+"Automatic" but does not offer it in its list: write it in the file, with the GUI
+closed.
 
 Known limit: a recording path with characters outside your system's code page
 (e.g. some accented or non-Latin folder names) can't be opened yet; the
