@@ -4,10 +4,22 @@
 #![cfg(windows)]
 
 use std::sync::mpsc;
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
-use exporter_client::{Client, LogFile, Options, Timing};
+use exporter_client::{CaptureTarget, Client, DashCommand, LogFile, Options, OverlayMode, Timing};
 use serde_json::json;
+
+fn until(what: &str, mut done: impl FnMut() -> bool) {
+    let began = Instant::now();
+    while !done() {
+        assert!(
+            began.elapsed() < Duration::from_secs(10),
+            "timed out waiting for {what}"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+}
 
 #[test]
 #[ignore = "needs DELTA_EXPORTER"]
@@ -46,6 +58,8 @@ fn settings_survive_a_restart_and_it_quits() {
         "record_enabled",
         "record_path",
         "autostart_streaming",
+        "bindings",
+        "recent_skins",
     ] {
         assert!(
             settings.get(key).is_some(),
@@ -63,12 +77,75 @@ fn settings_survive_a_restart_and_it_quits() {
             .code,
         "bad_settings"
     );
+
+    // The Controls view's requests.
+    assert_eq!(
+        client.send(&DashCommand::NextPage).unwrap_err().code,
+        "not_running"
+    );
+    client
+        .set_settings(json!({"bindings": {"key_next": "F9", "button_next": 5, "joystick": 1}}))
+        .unwrap();
+    client.list_joysticks().unwrap();
+    client.capture(CaptureTarget::Button).unwrap();
+    client.cancel_capture().unwrap();
+    until("the capture to be cancelled", || {
+        client
+            .snapshot()
+            .events
+            .iter()
+            .any(|event| event["event"] == "captured" && event["cancelled"] == true)
+    });
+    // With no port it runs and sends nothing, but logs what it was told to send.
+    client.start().unwrap();
+    for command in [
+        DashCommand::NextPage,
+        DashCommand::PreviousPage,
+        DashCommand::Page { index: 2 },
+        DashCommand::Skin { name: "gt3".into() },
+        DashCommand::ReloadSkin,
+        DashCommand::Backlight { on: true },
+        DashCommand::Backlight { on: false },
+        DashCommand::Overlay {
+            mode: OverlayMode::Show,
+        },
+        DashCommand::Overlay {
+            mode: OverlayMode::Hide,
+        },
+        DashCommand::Overlay {
+            mode: OverlayMode::Toggle,
+        },
+        DashCommand::Reboot,
+    ] {
+        client.send(&command).unwrap();
+    }
+    let log = || std::fs::read_to_string(dir.path().join("logs/companion.log")).unwrap_or_default();
+    until("the last command", || log().contains("ipc: REBOOT"));
+    let sent = log();
+    for line in [
+        "CYCLE_SCREEN +1",
+        "CYCLE_SCREEN -1",
+        "SET_SCREEN ",
+        "SET_SKIN gt3",
+        "RELOAD_SKIN",
+        "SET_BACKLIGHT 100%",
+        "SET_BACKLIGHT 0%",
+        "DEBUG_OVERLAY show",
+        "DEBUG_OVERLAY hide",
+        "DEBUG_OVERLAY toggle",
+    ] {
+        assert!(sent.contains(&format!("ipc: {line}")), "{line}: {sent}");
+    }
     client.stop().unwrap();
     client.quit();
 
     let (client, settings) = run();
     assert_eq!(settings["game"], "iracing");
     assert_eq!(settings["record_path"], "C:\\laps\\a.trec");
+    assert_eq!(settings["bindings"]["key_next"], "F9");
+    assert_eq!(settings["bindings"]["button_next"], 5);
+    assert_eq!(settings["bindings"]["joystick"], 1);
+    assert_eq!(settings["recent_skins"], json!(["gt3"]));
     client.quit();
 
     let log = std::fs::read_to_string(dir.path().join("logs/companion.log")).unwrap();
