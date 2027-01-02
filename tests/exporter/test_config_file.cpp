@@ -107,6 +107,13 @@ void test_missing_version_is_taken_as_current(void) {
     TEST_ASSERT_EQUAL_STRING("COM7", config.exporter.port.c_str());
 }
 
+/* Port "auto" (#229) is stored as any other port name. */
+void test_port_auto_is_kept(void) {
+    SavedConfig config = parse("{\"port\": \"auto\"}", 0);
+    TEST_ASSERT_EQUAL_STRING(kAutoPort, config.exporter.port.c_str());
+    TEST_ASSERT_EQUAL_STRING(kAutoPort, parse(ConfigToJson(config).c_str(), 0).exporter.port.c_str());
+}
+
 /* ── Whole-file failures ─────────────────────────────────────────────────── */
 
 void test_broken_json_is_all_defaults(void) {
@@ -327,6 +334,7 @@ int main(void) {
     RUN_TEST(test_defaults_round_trip);
     RUN_TEST(test_empty_object_is_all_defaults);
     RUN_TEST(test_missing_version_is_taken_as_current);
+    RUN_TEST(test_port_auto_is_kept);
     RUN_TEST(test_broken_json_is_all_defaults);
     RUN_TEST(test_other_version_is_all_defaults);
     RUN_TEST(test_bad_field_keeps_the_rest);
