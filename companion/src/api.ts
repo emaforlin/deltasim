@@ -2,7 +2,15 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { ExporterEvent, Port, SettingsPatch, Snapshot } from "./state/types.ts";
+import type {
+  CaptureTarget,
+  DashCommand,
+  ExporterEvent,
+  Joystick,
+  Port,
+  SettingsPatch,
+  Snapshot,
+} from "./state/types.ts";
 
 export interface Api {
   startStreaming(): Promise<void>;
@@ -11,6 +19,10 @@ export interface Api {
   listPorts(): Promise<Port[]>;
   chooseRecordFile(current: string): Promise<void>;
   openLogFolder(): Promise<void>;
+  listJoysticks(): Promise<Joystick[]>;
+  send(command: DashCommand): Promise<void>;
+  capture(target: CaptureTarget): Promise<void>;
+  cancelCapture(): Promise<void>;
 }
 
 export const api: Api = {
@@ -20,6 +32,10 @@ export const api: Api = {
   listPorts: () => invoke("list_ports"),
   chooseRecordFile: (current) => invoke("choose_record_file", { current }),
   openLogFolder: () => invoke("open_log_folder"),
+  listJoysticks: () => invoke("list_joysticks"),
+  send: (command) => invoke("send_command", { command }),
+  capture: (target) => invoke("capture", { target }),
+  cancelCapture: () => invoke("cancel_capture"),
 };
 
 /** Listens first and asks for the snapshot second, so that no event falls in between. */
