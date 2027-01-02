@@ -59,7 +59,11 @@ fn main() {
     for line in std::io::stdin().lock().lines() {
         let command: Value = serde_json::from_str(&line.unwrap()).unwrap();
         let name = command["cmd"].as_str().unwrap();
-        note(name);
+        match name {
+            "send" => note(&format!("send {}", command["line"].as_str().unwrap())),
+            "capture" => note(&format!("capture {}", command["target"].as_str().unwrap())),
+            _ => note(name),
+        }
         if name == "get_settings" {
             settings_asked += 1;
         }
@@ -91,6 +95,13 @@ fn main() {
                 // An answer nobody asked for, first.
                 say(json!({"event": "reply", "cmd": "list_ports", "id": 99999, "ports": []}));
                 reply["ports"] = json!([{"port": "COM5", "description": "CH340 (COM5)"}]);
+            }
+            "list_joysticks" => reply["joysticks"] = json!([{"id": 0, "name": "Wheel"}]),
+            "send" | "cancel_capture" => {}
+            "capture" => {
+                say(reply);
+                say(json!({"event": "captured", "target": command["target"], "key": "F9"}));
+                continue;
             }
             "quit" => break,
             _ => reply = refuse("unknown_command"),

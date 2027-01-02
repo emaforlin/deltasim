@@ -5,10 +5,12 @@
 //! any desktop, against a fake exporter.
 
 mod client;
+mod dash_command;
 mod log_file;
 mod recording;
 mod view;
 
 pub use client::{Client, Options, RequestError, Timing, IPC_PROTOCOL};
+pub use dash_command::{CaptureTarget, DashCommand, OverlayMode};
 pub use log_file::LogFile;
 pub use view::{Snapshot, LOG_LINES};
