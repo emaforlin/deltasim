@@ -1,0 +1,20 @@
+[package]
+name = "exporter-client"
+description = "Runs the telemetry exporter as a child process and talks --ipc to it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+# The child the tests drive in place of telemetry_exporter.
+[[bin]]
+name = "fake-exporter"
+path = "fake-exporter/main.rs"
+test = false

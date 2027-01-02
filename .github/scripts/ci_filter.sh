@@ -13,12 +13,14 @@ firmware=false
 host_tests=false
 simulation=false
 exporter=false
+companion=false
 
 all() {
     firmware=true
     host_tests=true
     simulation=true
     exporter=true
+    companion=true
 }
 
 if [ "${1:-}" = --all ]; then
@@ -37,13 +39,17 @@ else
             # Compiled into the exporter, whose libraries tests/ builds. No firmware
             # build reads it.
             fw/release_key.pub.pem)
-                host_tests=true; simulation=true; exporter=true ;;
+                host_tests=true; simulation=true; exporter=true; companion=true ;;
             fw/*)
                 firmware=true ;;
             CMakeLists.txt | CMakePresets.json | cmake/* | telemetry_exporter/*)
-                host_tests=true; simulation=true; exporter=true ;;
+                host_tests=true; simulation=true; exporter=true; companion=true ;;
             tests/* | tools/*)
                 host_tests=true; simulation=true ;;
+            # Its job packs the exporter of the same commit, from that job's artifact; so
+            # wherever companion is true, exporter is too.
+            companion/*)
+                exporter=true; companion=true ;;
             simulation/*)
                 simulation=true ;;
             # Inert: nothing any job builds or runs reads these.
@@ -63,3 +69,4 @@ echo "firmware=$firmware"
 echo "host_tests=$host_tests"
 echo "simulation=$simulation"
 echo "exporter=$exporter"
+echo "companion=$companion"

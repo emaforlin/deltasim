@@ -54,6 +54,7 @@ fw/                     ESP-IDF firmware for the ESP32-S3 hardware
   preflight/            The preflight image: a separate, unsigned diagnostic project (see below)
 simulation/             Desktop simulation (SDL2 + LVGL)
 telemetry_exporter/     Windows app — reads game telemetry via shared memory, sends over serial
+companion/              Delta Companion, the desktop app that drives the exporter (Tauri: Rust and React; its own build)
 cmake/                  CMake modules (compiler warnings, dependencies, shared libs)
 tests/                  Host unit tests (standalone build, no LVGL/SDL2 required)
 ```
@@ -292,6 +293,7 @@ Pushes to `main` and manual runs always run every job.
 | Simulation | `ubuntu-latest`        | Workflow presets `sim-test` and `sim-test-asan`: builds `simulation_main`, runs `test_skin_switch` headless against real LVGL and the host tests, once plain and once with ASan                                                                                                                                                | The host tests' paths, plus `simulation/`                                                                            |
 | Firmware   | `espressif/idf:v5.5.3` | `idf.py build` in `fw/`, and the preflight image in `fw/preflight/` (`fw/preflight/test/ci.sh`: its build, the security-option guard, no eFuse writer linked, QEMU), with the IDF version from `fw/dependencies.lock`. It builds the default profile, unsigned, then the release profile with a throwaway key. Uploads nothing | `fw/`, `libs/`                                                                                                       |
 | Exporter   | `windows-latest`       | Builds the CLI and the GUI with MinGW GCC 15.2 and static SDL2 from vcpkg. Uploads both `.exe` files as the `exporter-<sha>` artifact                                                                                                                                                                 | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `libs/`, `telemetry_exporter/`, `fw/release_key.pub.pem`             |
+| Companion  | `windows-latest`       | The Delta Companion app: its view tests, its exporter client's tests (against a fake exporter and the one the _Exporter_ job just built), the licence list and the app. Uploads `delta-companion.exe` with that exporter as the `companion-<sha>` artifact | The exporter's paths, plus `companion/` |
 
 The firmware job keeps IDF's ccache between runs (capped at 500 MB, restored
 from the newest run, so a PR starts from `main`'s) and prints its hit rate

@@ -37,6 +37,7 @@ jobs:
       host_tests: ${{ steps.filter.outputs.host_tests }}
       simulation: ${{ steps.filter.outputs.simulation }}
       exporter: ${{ steps.filter.outputs.exporter }}
+      companion: ${{ steps.filter.outputs.companion }}
     steps:
       # The PR merge commit and its first parent, the current main.
       - uses: actions/checkout@v4
@@ -282,4 +283,74 @@ jobs:
           path: |
             build/exporter/bin/telemetry_exporter.exe
             build/exporter/bin/telemetry_exporter_gui.exe
+          if-no-files-found: error
+
+  # ── Delta Companion: the Tauri app, with the exporter of this same commit ──
+  companion:
+    name: Companion
+    needs: [changes, exporter]
+    if: needs.changes.outputs.companion == 'true'
+    runs-on: windows-latest
+    defaults:
+      run:
+        # Not pwsh: npm's own PowerShell script swallows the `--` of its arguments.
+        shell: bash
+        working-directory: companion
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: companion/package-lock.json
+
+      # rustup, on the image, installs what companion/rust-toolchain.toml names.
+      - name: Install Rust
+        run: rustup toolchain install --no-self-update
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            companion/target
+          key: cargo-companion-${{ hashFiles('companion/Cargo.lock', 'companion/rust-toolchain.toml') }}
+
+      - name: Test the views
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+
+      - name: Licences are up to date
+        run: npm run licenses -- --check
+
+      - name: Download the exporter
+        uses: actions/download-artifact@v4
+        with:
+          name: exporter-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/exporter
+
+      # --include-ignored: real_exporter.rs too, against the exporter just built.
+      - name: Test the exporter client
+        env:
+          DELTA_EXPORTER: ${{ runner.temp }}/exporter/telemetry_exporter.exe
+        run: |
+          cargo fmt --all --check
+          cargo test --locked --release -p exporter-client -- --include-ignored
+
+      # No installer yet (#238). First the page, then the app, which embeds it.
+      - name: Build the app
+        run: |
+          npx tauri build --no-bundle -- --locked
+          cargo clippy --locked --release --workspace --all-targets -- -D warnings
+          mkdir "$RUNNER_TEMP/companion"
+          cp target/release/delta-companion.exe "$RUNNER_TEMP/exporter/telemetry_exporter.exe" "$RUNNER_TEMP/companion/"
+
+      # Unpacked, the folder runs as is: the app looks for the exporter next to itself.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: companion-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/companion
           if-no-files-found: error
