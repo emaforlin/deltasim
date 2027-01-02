@@ -91,6 +91,10 @@ ESP32-S3 with octal SPIRAM, 16MB flash, RGB LCD (1024x600), GT911 touch controll
 
 Flash layout 2 in fw/partitions.csv, with the table itself at 0x10000 (`CONFIG_PARTITION_TABLE_OFFSET`, 64 KB for the bootloader): nvs, otadata, phy_init, nvs_keys, two 4 MB OTA slots (ota_0, ota_1) and a 64 KB coredump partition; 0x830000-16 MB is unallocated. An update cannot change the layout, and an image boots only on the one it was built for: `fw.bin` carries its layout in a `telemetry_image_desc_t`, DEVICE_INFO reports the dash's, and both senders refuse a mismatch (`docs/architecture/firmware-update.md`, "Partition layout"). Bootloader rollback is on: a PENDING_VERIFY image validates itself 10 s after boot (fw/main/main.c).
 
+### Companion app
+
+`companion/` is the Delta Companion, the Windows app a driver opens (Tauri: Rust, React and TypeScript). It has its own Cargo and npm builds, outside the root CMake (`companion/README.md`). It runs `telemetry_exporter --ipc` as a child process and never opens the serial port itself. `exporter-client/` is the Rust crate that talks to it, with no Tauri, tested on any desktop; `src-tauri/` is the window and its commands; `src/` the views. A change to the `--ipc` messages and to the Companion is one commit. Design: `docs/architecture/companion.md`.
+
 ## Documentation
 
 `docs/` holds only how the system works today (`docs/README.md` is the index). Functional and technical specs for a change go in its GitHub issue, not in `docs/`; once it lands, what stays true moves into `docs/architecture/`.

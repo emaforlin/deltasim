@@ -14,6 +14,7 @@ whatever stays true about the design moves here, and the issue keeps the history
 
 ## Index
 
+- [architecture/companion.md](architecture/companion.md): the Companion app: how it runs the exporter as a child process, restarts and ends it, its events, its log files and the recordings it keeps.
 - [architecture/data-flow.html](architecture/data-flow.html): the telemetry path from game to LCD (open in a browser).
 - [architecture/exporter-ipc.md](architecture/exporter-ipc.md): the exporter's `--ipc` mode: the JSON commands and events the Companion app drives it with, its threads and how it ends.
 - [architecture/firmware-update.md](architecture/firmware-update.md): the XFER bulk transfer and update mode that write an image into the inactive OTA slot, and the exporter's `update-fw` that sends it.
