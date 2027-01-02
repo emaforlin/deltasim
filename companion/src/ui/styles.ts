@@ -9,4 +9,7 @@ export const primaryBtnCls =
 export const selectCls =
   "cursor-pointer rounded-md border border-line bg-control px-2.5 py-1.5 text-ink focus:border-accent focus:outline-none disabled:cursor-default disabled:opacity-50";
 
+export const inputCls =
+  "rounded-md border border-line bg-control px-2.5 py-1.5 text-ink focus:border-accent focus:outline-none disabled:cursor-default disabled:opacity-50";
+
 export const cardCls = "rounded-lg border border-line bg-panel px-4 py-3";

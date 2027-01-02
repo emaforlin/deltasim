@@ -28,7 +28,7 @@ const driving = play(link("running"), settings({ port: "COM5" }), state({ live: 
 describe("the window", () => {
   it("has only the tabs that are built", () => {
     const html = renderToStaticMarkup(<Sidebar tab="dashboard" onTab={nothing} />);
-    expect([...html.matchAll(/<\/svg>([^<]+)</g)].map((match) => match[1])).toEqual(["Dashboard", "Settings"]);
+    expect([...html.matchAll(/<\/svg>([^<]+)</g)].map((match) => match[1])).toEqual(["Dashboard", "Controls", "Settings"]);
   });
 
   it("says in the status bar that the exporter stopped", () => {
